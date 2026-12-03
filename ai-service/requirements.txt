@@ -1,0 +1,17 @@
+fastapi>=0.110.0
+uvicorn>=0.28.0
+pydantic>=2.6.0
+python-multipart>=0.0.9
+pillow>=10.2.0
+numpy>=1.26.0
+opencv-python-headless>=4.9.0.80
+google-genai>=1.0.0
+openai>=1.50.0
+edge-tts>=6.1.12
+python-dotenv>=1.0.1
+requests>=2.31.0
+rapidocr-onnxruntime>=1.4.0
+piper-tts>=1.2.0
+vig2p>=0.1.0
+kokoro-onnx>=0.6.0
+onnxruntime-directml>=1.20.0
