@@ -1,0 +1,258 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlserver"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String           @id @default(uuid())
+  username       String           @unique
+  email          String           @unique
+  passwordHash   String?
+  provider       Int              // 0: Local, 1: Google, 2: Facebook
+  providerId     String?
+  avatar         String?
+  role           Int              @default(0) // 0: User, 1: Manager, 2: Owner
+  createdAt      DateTime         @default(now())
+  refreshTokens  RefreshToken[]
+  bookmarks      Bookmark[]
+  likes          Like[]
+  readingHistory ReadingHistory[]
+  comments       Comment[]
+  settings       UserSettings?
+  wallet         Wallet?
+  notifications  Notification[]
+}
+
+model RefreshToken {
+  id         String   @id @default(uuid())
+  token      String   @unique
+  userId     String
+  expiryDate DateTime
+  isRevoked  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Story {
+  id             String           @id @default(uuid())
+  title          String
+  author         String?
+  description    String?          @db.NVarChar(Max)
+  coverImage     String?
+  category       String?
+  mainCharacter  String?
+  tags           String?          @db.NVarChar(Max)
+  status         Int              // 0: Ongoing, 1: Completed
+  type           Int              @default(0) // 0: Novel, 1: Manga
+  rating         Float            @default(4.5)
+  ratingCount    Int              @default(0)
+  views          Int              @default(0)
+  isVip          Boolean          @default(false) @map("isVIP")
+  isApproved     Boolean          @default(false)
+  sourceUrl      String?          @db.NVarChar(Max)
+  createdAt      DateTime         @default(now())
+  chapters       Chapter[]
+  bookmarks      Bookmark[]
+  likes          Like[]
+  readingHistory ReadingHistory[]
+  comments       Comment[]
+  transactions   Transaction[]
+  glossaries     StoryGlossary[]
+  
+  @@index([title])
+  @@index([author])
+  @@index([category])
+}
+
+model Chapter {
+  id                String           @id @default(uuid())
+  storyId           String
+  chapterNumber     Int
+  title             String
+  contentOriginal   String           @db.NVarChar(Max) // Can be very long for novel
+  contentTranslated String?          @db.NVarChar(Max)
+  translatedAt      DateTime?
+  isVip             Boolean          @default(false) @map("isVIP")
+  views             Int              @default(0)
+  price             Int              @default(0)
+  createdAt         DateTime         @default(now())
+  story             Story            @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  readingHistory    ReadingHistory[]
+  audioUrl          String?          @db.NVarChar(Max)
+  images            ChapterImage[]
+  comments          Comment[]
+  transactions      Transaction[]
+  translationJobs   MangaTranslationJob[]
+
+  @@unique([storyId, chapterNumber])
+  @@index([storyId])
+}
+
+model Wallet {
+  id           String        @id @default(uuid())
+  userId       String        @unique
+  balance      Int           @default(0)
+  updatedAt    DateTime      @updatedAt
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+}
+
+model Transaction {
+  id        String   @id @default(uuid())
+  walletId  String
+  storyId   String?
+  chapterId String?
+  amount    Int
+  type      Int      // 0: DEPOSIT, 1: PURCHASE, 2: REFUND
+  status    Int      @default(1) // 0: FAILED, 1: SUCCESS, 2: PENDING, 3: REFUNDED
+  note      String?  @db.NVarChar(Max)
+  createdAt DateTime @default(now())
+  wallet    Wallet   @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  story     Story?   @relation(fields: [storyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  chapter   Chapter? @relation(fields: [chapterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  type      Int      // 0: SYSTEM, 1: NEW_CHAPTER, 2: PROMOTION
+  title     String
+  content   String   @db.NVarChar(Max)
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  content   String   @db.NVarChar(Max)
+  userId    String
+  storyId   String
+  chapterId String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  chapter   Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model ChapterImage {
+  id        String  @id @default(uuid())
+  chapterId String
+  url       String  @db.NVarChar(Max)
+  order     Int     @default(0)
+  chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+}
+
+model ReadingHistory {
+  id             String   @id @default(uuid())
+  userId         String
+  storyId        String
+  chapterId      String
+  scrollPosition Float    @default(0)
+  lastReadAt     DateTime @default(now())
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  story          Story    @relation(fields: [storyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  chapter        Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([userId, storyId])
+}
+
+model Bookmark {
+  id        String   @id @default(uuid())
+  userId    String
+  storyId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, storyId])
+}
+
+model UserSettings {
+  id           String  @id @default(uuid())
+  userId       String  @unique
+  theme        Int     @default(1) // 0: Light, 1: Dark, 2: System
+  fontSize     Int     @default(16)
+  fontFamily   String  @default("Inter")
+  ttsVoiceType String?
+  autoPlay     Boolean @default(false)
+  user         User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Like {
+  id        String   @id @default(uuid())
+  userId    String
+  storyId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, storyId])
+}
+
+model MangaTranslationJob {
+  id           String             @id @default(uuid())
+  chapterId    String
+  status       String             @default("PENDING") // PENDING, PROCESSING, COMPLETED, FAILED
+  totalPages   Int                @default(0)
+  donePages    Int                @default(0)
+  sourceLang   String             @default("ja") // ja, ko, zh, en
+  targetLang   String             @default("vi")
+  errorMessage String?            @db.NVarChar(Max)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  pageResults  MangaPageResult[]
+  chapter      Chapter            @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([chapterId])
+}
+
+model MangaPageResult {
+  id            String               @id @default(uuid())
+  jobId         String
+  pageIndex     Int
+  originalUrl   String               @db.NVarChar(Max)
+  inpaintedUrl  String?              @db.NVarChar(Max)
+  finalUrl      String?              @db.NVarChar(Max)
+  bubblesData   String?              @db.NVarChar(Max) // JSON: [{ id, x, y, width, height, textOriginal, textTranslated, fontSize, fontColor, ... }]
+  status        String               @default("PENDING") // PENDING, PROCESSING, COMPLETED, FAILED
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  job           MangaTranslationJob  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+}
+
+model StoryGlossary {
+  id          String   @id @default(uuid())
+  storyId     String
+  sourceTerm  String
+  targetTerm  String
+  pronounRule String?
+  note        String?  @db.NVarChar(Max)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  story       Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@index([storyId])
+}
+
+model AITranslationLog {
+  id           String   @id @default(uuid())
+  jobId        String?
+  chapterId    String?
+  provider     String
+  model        String
+  bubbleCount  Int      @default(0)
+  latencyMs    Int      @default(0)
+  status       String   @default("SUCCESS")
+  errorMessage String?  @db.NVarChar(Max)
+  createdAt    DateTime @default(now())
+}
