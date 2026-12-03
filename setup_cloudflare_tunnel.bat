@@ -1,26 +1,42 @@
 @echo off
 chcp 65001 > nul
-title Lumina Studio - Cai dat & Noi Cloudflare Tunnel (luminatruyen.click)
+title Lumina Studio - Cloudflare Tunnel (https://luminatruyen.click)
 setlocal
 
 echo ========================================================================
-echo   LUMINA STUDIO - CLOUDFLARE TUNNEL SETUP (https://luminatruyen.click)
+echo   LUMINA STUDIO - CLOUDFLARE TUNNEL (https://luminatruyen.click)
 echo ========================================================================
 echo.
 
+set "CF_EXE=cloudflared"
 where cloudflared >nul 2>nul
 if %errorlevel% neq 0 (
-    echo [1/3] Dang cai dat Cloudflare Tunnel (cloudflared) qua winget...
-    winget install --id Cloudflare.cloudflared --accept-package-agreements --accept-source-agreements
-    echo.
-    echo [!] Sau khi cai xong, hay dong cua so nay va mo lai file nay 1 lan nua!
-    pause
-    exit /b 0
+    if exist "C:\Program Files (x86)\cloudflared\cloudflared.exe" (
+        set "CF_EXE=C:\Program Files (x86)\cloudflared\cloudflared.exe"
+    ) else if exist "C:\Program Files\cloudflared\cloudflared.exe" (
+        set "CF_EXE=C:\Program Files\cloudflared\cloudflared.exe"
+    ) else (
+        echo [!] Chua tim thay cloudflared. Dang cai dat qua winget...
+        winget install --id Cloudflare.cloudflared --accept-package-agreements --accept-source-agreements
+        pause
+        exit /b 0
+    )
 )
 
-echo [OK] Da tim thay cloudflared:
-cloudflared --version
+echo [OK] Da san sang:
+"%CF_EXE%" --version
 echo.
+
+if exist "%USERPROFILE%\.cloudflared\config.yml" (
+    echo [AUTO] Phat hien cau hinh Tunnel lumina-live da san sang!
+    echo        Dang mo ket noi https://luminatruyen.click -> http://127.0.0.1:3000 ...
+    echo        (Giu cua so nay mo khi muon web chay Online)
+    echo.
+    "%CF_EXE%" tunnel run lumina-live
+    pause
+    goto :eof
+)
+
 echo ========================================================================
 echo   CHON CHE DO CHAY DUONG HAM:
 echo   [1] Test nhanh (Quick Tunnel - cap link *.trycloudflare.com ngay lap tuc)
@@ -31,20 +47,14 @@ set /p choice="Nhap 1 hoac 2 roi nhan Enter: "
 if "%choice%"=="1" (
     echo.
     echo Dang mo Quick Tunnel tro toi http://127.0.0.1:3000 ...
-    cloudflared tunnel --url http://127.0.0.1:3000
+    "%CF_EXE%" tunnel --url http://127.0.0.1:3000
     goto :eof
 )
 
 if "%choice%"=="2" (
     echo.
-    echo Huong dan lay Token (chi lam 1 lan):
-    echo   1. Vao https://one.dash.cloudflare.com -> Networks -> Tunnels -> Create a tunnel
-    echo   2. Chon Cloudflared -> Dat ten: lumina-studio -> Copy chuoi Token (eyJh...)
-    echo   3. Trong muc Public Hostname: them luminatruyen.click -> HTTP -> 127.0.0.1:3000
-    echo      (TUYET DOI KHONG mo cong 8001 va 1433!)
-    echo.
     set /p cf_token="Dan Cloudflare Tunnel Token vao day roi nhan Enter: "
-    cloudflared tunnel run --token %cf_token%
+    "%CF_EXE%" tunnel run --token %cf_token%
     goto :eof
 )
 
