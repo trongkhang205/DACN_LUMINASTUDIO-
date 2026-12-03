@@ -1,0 +1,524 @@
+@import "tailwindcss";
+
+/* ─── Lumina Novel — White-Pink Design System ─────────────────────────────── */
+:root {
+  --font-plus-jakarta: 'Plus Jakarta Sans', sans-serif;
+  /* Primary Colors */
+  --color-primary: #E91E8C;
+  --color-primary-light: #F472B6;
+  --color-primary-dark: #C01278;
+  --color-primary-soft: #FDF2F8;
+  --color-primary-mist: #FCE7F3;
+  --color-primary-pale: #FFF5F9;
+
+  /* Background Scale */
+  --bg-page:       #FFFFFF;
+  --bg-secondary:  #FAFAFA;
+  --bg-tertiary:   #FFF5F9;
+  --bg-card:       #FFFFFF;
+  --bg-input:      #FDF2F8;
+
+  /* Text Scale */
+  --text-main:     #1A0A14;
+  --text-body:     #6B2D50;
+  --text-muted:    #9D5E7B;
+  --text-subtle:   #C4A0B8;
+  --text-disabled: #D4B8C8;
+
+  /* Border */
+  --border-default: rgba(233, 30, 140, 0.12);
+  --border-medium:  rgba(233, 30, 140, 0.22);
+  --border-strong:  rgba(233, 30, 140, 0.40);
+
+  /* Shadows */
+  --shadow-xs:   0 2px 8px  rgba(233, 30, 140, 0.06);
+  --shadow-sm:   0 4px 16px rgba(233, 30, 140, 0.08);
+  --shadow-md:   0 8px 32px rgba(233, 30, 140, 0.10);
+  --shadow-lg:   0 20px 60px rgba(233, 30, 140, 0.14);
+  --shadow-xl:   0 32px 80px rgba(233, 30, 140, 0.18);
+  --shadow-glow: 0 0 30px rgba(233, 30, 140, 0.25);
+
+  /* Legacy compat (được dùng ở nhiều chỗ trong Tailwind classes) */
+  --color-nebula: #E91E8C;
+
+  /* Glass Backgrounds */
+  --glass-bg: rgba(255, 255, 255, 0.85);
+  --glass-pink-bg: rgba(253, 242, 248, 0.90);
+  --glass-elite-bg: rgba(255, 255, 255, 0.92);
+}
+
+/* ─── Base Styles ────────────────────────────────────────────────────────── */
+body {
+  background-color: var(--bg-page);
+  color: var(--text-main);
+  font-family: 'Plus Jakarta Sans', sans-serif;
+}
+
+/* Xóa bỏ Light Mode invert trick — trang đã là light mặc định */
+html[data-theme='light'] {
+  filter: none !important;
+  background-color: var(--bg-page) !important;
+}
+
+html[data-theme='dark'], html.dark {
+  background-color: #0B0D17 !important;
+}
+
+html[data-theme='light'] img,
+html[data-theme='light'] video,
+html[data-theme='light'] .no-invert,
+html[data-theme='light'] [style*="background-image"] {
+  filter: none;
+}
+
+/* ─── Links ─────────────────────────────────────────────────────────────── */
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ─── Layouts ────────────────────────────────────────────────────────────── */
+.container-nebula {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding-left: 2rem;
+  padding-right: 2rem;
+}
+
+.layout-elite {
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 5%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* ─── Buttons ────────────────────────────────────────────────────────────── */
+/* Primary — hồng đậm, text trắng */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 32px;
+  background-color: var(--color-primary);
+  color: #FFFFFF;
+  font-weight: 900;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  border-radius: 14px;
+  border: none;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  box-shadow: var(--shadow-md);
+}
+.btn-primary:hover {
+  background-color: var(--color-primary-dark);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
+}
+.btn-primary:active {
+  transform: scale(0.97);
+}
+
+/* Secondary — outline hồng */
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 30px;
+  background-color: transparent;
+  color: var(--color-primary);
+  font-weight: 900;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  border-radius: 14px;
+  border: 2px solid var(--color-primary);
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+.btn-secondary:hover {
+  background-color: var(--color-primary-soft);
+  transform: translateY(-2px);
+}
+
+/* Ghost — nền hồng nhạt */
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 28px;
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-weight: 900;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  border-radius: 14px;
+  border: 1px solid var(--border-default);
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+.btn-ghost:hover {
+  background-color: var(--color-primary-mist);
+  border-color: var(--border-medium);
+  transform: translateY(-1px);
+}
+
+/* Legacy — dùng ở nhiều nơi, map sang btn-primary */
+.btn-nebula {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 32px;
+  background-color: var(--color-primary);
+  color: #FFFFFF;
+  font-weight: 900;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  border-radius: 14px;
+  border: none;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  box-shadow: var(--shadow-md);
+}
+.btn-nebula:hover {
+  background-color: var(--color-primary-dark);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
+}
+
+/* ─── Cards ──────────────────────────────────────────────────────────────── */
+.card-lumina {
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: 20px;
+  box-shadow: var(--shadow-sm);
+  transition: all 0.3s ease;
+}
+.card-lumina:hover {
+  border-color: var(--border-medium);
+  box-shadow: var(--shadow-lg);
+  transform: translateY(-4px);
+}
+
+/* ─── Glass Effects ──────────────────────────────────────────────────────── */
+.glass-crystal {
+  background: var(--glass-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-default);
+}
+
+.glass-pink {
+  background: var(--glass-pink-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-default);
+}
+
+.glass-elite {
+  background: var(--glass-elite-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--border-default);
+}
+
+/* ─── Gradients ──────────────────────────────────────────────────────────── */
+.text-gradient-nebula {
+  background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-light) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.bg-mesh-pink {
+  background-color: var(--bg-page);
+  background-image:
+    radial-gradient(ellipse at 10% 0%,   rgba(233, 30, 140, 0.06) 0%, transparent 60%),
+    radial-gradient(ellipse at 90% 100%, rgba(244, 114, 182, 0.06) 0%, transparent 60%);
+}
+
+/* ─── Scrollbar ──────────────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: var(--bg-secondary); }
+::-webkit-scrollbar-thumb { background: var(--color-primary-light); border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: var(--color-primary); }
+
+/* ─── Animations ─────────────────────────────────────────────────────────── */
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50%       { transform: translateY(-8px); }
+}
+
+@keyframes nebula-pulse {
+  0%, 100% { opacity: 0.4; transform: scale(1); }
+  50%       { opacity: 0.7; transform: scale(1.05); }
+}
+
+@keyframes shimmer-pink {
+  0%   { background-position: -200% center; }
+  100% { background-position:  200% center; }
+}
+
+@keyframes glow-pulse {
+  0%, 100% { box-shadow: 0 0 20px rgba(233, 30, 140, 0.15); }
+  50%       { box-shadow: 0 0 40px rgba(233, 30, 140, 0.35); }
+}
+
+@keyframes infinite-scroll {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(200%); }
+}
+
+@keyframes slide-in-up {
+  from { opacity: 0; transform: translateY(20px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.animate-float          { animation: float 4s ease-in-out infinite; }
+.animate-pulse-slow     { animation: nebula-pulse 4s ease-in-out infinite; }
+.animate-glow-pulse     { animation: glow-pulse 3s ease-in-out infinite; }
+.animate-infinite-scroll{ animation: infinite-scroll 2s ease-in-out infinite; }
+.animate-slide-in-up    { animation: slide-in-up 0.5s ease-out; }
+
+/* ─── Badges ─────────────────────────────────────────────────────────────── */
+.badge-primary {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.badge-hot {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  background: var(--color-primary);
+  color: #FFFFFF;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.badge-completed {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  background: #ECFDF5;
+  color: #059669;
+  border: 1px solid rgba(5, 150, 105, 0.2);
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.badge-ongoing {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+/* ─── Section Divider ────────────────────────────────────────────────────── */
+.section-divider {
+  width: 100%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--border-medium), transparent);
+  margin: 4rem 0;
+}
+
+/* ─── Reading Progress Bar ───────────────────────────────────────────────── */
+.reading-progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--color-primary), var(--color-primary-light));
+  z-index: 9999;
+  transition: width 0.1s linear;
+  box-shadow: 0 0 8px rgba(233, 30, 140, 0.5);
+}
+
+/* ─── Novel Content Text (Light Mode Reader) ─────────────────────────────── */
+.novel-content-text {
+  color: rgba(26, 10, 20, 0.85);
+}
+
+.novel-content-text p {
+  margin-bottom: 2rem;
+  line-height: 2.4;
+  font-size: inherit;
+  font-weight: 500;
+  color: rgba(26, 10, 20, 0.85);
+  letter-spacing: 0.01em;
+}
+
+.novel-content-text span {
+  /* Karaoke spans — dùng font hỗ trợ đầy đủ dấu Tiếng Việt mở rộng (tránh lỗi tách dấu của Georgia trên Windows) */
+  font-family: 'Times New Roman', 'Noto Serif', var(--font-plus-jakarta), serif;
+}
+
+/* ─── Lumina Novel — Dark Theme Overrides (Midnight Dark Navy #0B0D17) ───── */
+[data-theme='dark'], .dark {
+  --bg-page:       #0B0D17; /* Midnight Dark Navy — ảnh 2 */
+  --bg-secondary:  #101322;
+  --bg-tertiary:   #15192D;
+  --bg-card:       #121627;
+  --bg-input:      #161B30;
+
+  /* Text Scale */
+  --text-main:     #FFF0F7; /* Hồng trắng nhạt dễ chịu */
+  --text-body:     #E5C5D8; /* Hồng xám nhạt */
+  --text-muted:    #B68AA4;
+  --text-subtle:   #8C5D79;
+  --text-disabled: #5E3C51;
+
+  /* Border */
+  --border-default: rgba(233, 30, 140, 0.15);
+  --border-medium:  rgba(233, 30, 140, 0.30);
+  --border-strong:  rgba(233, 30, 140, 0.50);
+
+  /* Glass background dark equivalents */
+  --glass-bg: rgba(14, 17, 30, 0.85);
+  --glass-pink-bg: rgba(18, 22, 38, 0.90);
+  --glass-elite-bg: rgba(16, 19, 34, 0.92);
+
+  /* Shadow overrides */
+  --shadow-xs:   0 2px 8px  rgba(0, 0, 0, 0.4);
+  --shadow-sm:   0 4px 16px rgba(0, 0, 0, 0.5);
+  --shadow-md:   0 8px 32px rgba(0, 0, 0, 0.6);
+  --shadow-lg:   0 20px 60px rgba(0, 0, 0, 0.8);
+  --shadow-xl:   0 32px 80px rgba(0, 0, 0, 0.9);
+  --shadow-glow: 0 0 30px rgba(233, 30, 140, 0.4);
+}
+
+[data-theme='dark'] body,
+.dark body {
+  background-color: #0B0D17 !important;
+}
+
+[data-theme='dark'] .bg-mesh-pink,
+.dark .bg-mesh-pink {
+  background-color: #0B0D17 !important;
+  background-image: none !important;
+}
+
+/* Apply Dark theme variations to hardcoded Light Theme utility classes */
+[data-theme='dark'] .bg-white {
+  background-color: var(--bg-card) !important;
+}
+[data-theme='dark'] .bg-\[\#FFF5F9\] {
+  background-color: var(--bg-secondary) !important;
+}
+[data-theme='dark'] .bg-\[\#FDF2F8\] {
+  background-color: var(--bg-tertiary) !important;
+}
+[data-theme='dark'] .bg-white\/92 {
+  background-color: rgba(24, 15, 21, 0.92) !important;
+}
+[data-theme='dark'] .bg-white\/80 {
+  background-color: rgba(24, 15, 21, 0.80) !important;
+}
+[data-theme='dark'] .bg-\[\#FFF5F9\]\/80 {
+  background-color: rgba(22, 13, 18, 0.80) !important;
+}
+[data-theme='dark'] .bg-\[\#FFF5F9\]\/90 {
+  background-color: rgba(22, 13, 18, 0.90) !important;
+}
+
+/* Borders */
+[data-theme='dark'] .border-pink-100 {
+  border-color: var(--border-default) !important;
+}
+[data-theme='dark'] .border-pink-200 {
+  border-color: var(--border-medium) !important;
+}
+
+/* Text Colors */
+[data-theme='dark'] .text-\[\#1A0A14\] {
+  color: var(--text-main) !important;
+}
+[data-theme='dark'] .text-\[\#6B2D50\] {
+  color: var(--text-body) !important;
+}
+[data-theme='dark'] .text-\[\#9D5E7B\] {
+  color: var(--text-muted) !important;
+}
+[data-theme='dark'] .text-slate-900,
+[data-theme='dark'] .text-slate-950 {
+  color: var(--text-main) !important;
+}
+[data-theme='dark'] .text-slate-400 {
+  color: var(--text-muted) !important;
+}
+[data-theme='dark'] .text-slate-500,
+[data-theme='dark'] .text-slate-600 {
+  color: var(--text-body) !important;
+}
+
+/* ─── Lumina Header Borders & Styling ───────────────────────────── */
+.lumina-header-bar {
+  border-color: #FCE7F3 !important;
+}
+.lumina-header-bar.scrolled {
+  border-color: #FBCFE8 !important;
+}
+[data-theme="dark"] .lumina-header-bar {
+  border-color: rgba(236, 72, 153, 0.20) !important;
+}
+[data-theme="dark"] .lumina-header-bar.scrolled {
+  border-color: rgba(236, 72, 153, 0.20) !important;
+}
+
+.lumina-header-search {
+  border-color: #FCE7F3 !important;
+}
+.lumina-header-search:focus {
+  border-color: rgba(233, 30, 140, 0.50) !important;
+}
+[data-theme="dark"] .lumina-header-search {
+  border-color: rgba(236, 72, 153, 0.25) !important;
+}
+
+.lumina-header-studio-btn {
+  border-color: #FBCFE8 !important;
+}
+[data-theme="dark"] .lumina-header-studio-btn {
+  border-color: rgba(236, 72, 153, 0.35) !important;
+}
+
+.lumina-header-theme-toggle {
+  border-color: #FBCFE8 !important;
+}
+[data-theme="dark"] .lumina-header-theme-toggle {
+  border-color: rgba(236, 72, 153, 0.25) !important;
+}
+
+.lumina-header-logo-box {
+  border-color: #FBCFE8 !important;
+}
+[data-theme="dark"] .lumina-header-logo-box {
+  border-color: rgba(236, 72, 153, 0.30) !important;
+}
