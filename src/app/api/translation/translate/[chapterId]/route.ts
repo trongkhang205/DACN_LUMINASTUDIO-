@@ -42,11 +42,12 @@ export async function POST(
 
   const encoder = new TextEncoder();
 
-  // Đọc body gửi từ client (targetLang, sourceLang, force, mode: 'nmt' | 'ai')
+  // Đọc body gửi từ client (targetLang, sourceLang, force, mode: 'nmt' | 'ai', previewOnly)
   let targetLang = 'vi';
   let sourceLang = 'auto';
   let forceRefresh = false;
   let translateMode: 'nmt' | 'ai' = 'nmt';
+  let previewOnly = false;
 
   try {
     const body = await request.json().catch(() => ({}));
@@ -54,6 +55,7 @@ export async function POST(
     if (body.sourceLang) sourceLang = body.sourceLang;
     if (body.force) forceRefresh = true;
     if (body.mode === 'ai') translateMode = 'ai';
+    if (body.previewOnly === true) previewOnly = true;
   } catch (_) {}
 
   // Bảo vệ quota AI & chống spam dịch lặp
@@ -74,12 +76,48 @@ export async function POST(
   }
 
   const rlKey = `translate:${userId || getClientIp(request)}`;
-  const rl = checkRateLimit(rlKey, 10, 60_000);
+  const rl = checkRateLimit(rlKey, 20, 60_000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: `Bạn thao tác dịch quá nhanh. Vui lòng thử lại sau ${rl.retryAfterSec} giây.` },
       { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
     );
+  }
+
+  // Nhánh Pre-Translate ngầm đoạn mở đầu (~1,200 ký tự, 0 tốn quota Gemini, 0 ghi DB) để đổi ngôn ngữ & Audio có sẵn tức thì!
+  if (previewOnly) {
+    try {
+      const chapter = await prisma.chapter.findUnique({ where: { id: chapterId } });
+      if (!chapter) {
+        return NextResponse.json({ error: 'Không tìm thấy chương truyện.' }, { status: 404 });
+      }
+      const sourceText =
+        targetLang === 'vi'
+          ? (chapter.contentOriginal || (chapter as any).content || chapter.contentTranslated || '')
+          : (chapter.contentOriginal || (chapter as any).content || chapter.contentTranslated || '');
+      if (!sourceText.trim()) {
+        return NextResponse.json({ success: false }, { status: 400 });
+      }
+      const detectedLang = detectContentLanguage(sourceText.slice(0, 1200));
+      const effectiveSource = sourceLang === 'auto' ? detectedLang : sourceLang;
+      if (effectiveSource === targetLang && effectiveSource !== 'auto') {
+        return NextResponse.json({ success: true, title: chapter.title, previewContent: sourceText.slice(0, 1400) });
+      }
+      const cleaned = preprocessBeforeTranslation(sourceText, chapter.title);
+      const previewSlice = cleaned.slice(0, 1250);
+      const [trTitle, trBody] = await SmartFreeTranslator.translateTexts(
+        [chapter.title || '', previewSlice],
+        effectiveSource,
+        targetLang
+      );
+      return NextResponse.json({
+        success: true,
+        title: (trTitle || chapter.title || '').trim(),
+        previewContent: postprocessAfterTranslation(trBody || previewSlice),
+      });
+    } catch {
+      return NextResponse.json({ success: false }, { status: 500 });
+    }
   }
 
   try {

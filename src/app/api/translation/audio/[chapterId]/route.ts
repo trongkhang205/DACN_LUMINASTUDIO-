@@ -228,8 +228,8 @@ export async function POST(
     const session = await getServerSession(authOptions);
     const isPrewarmQuery = request.nextUrl.searchParams.get("prewarm") === "1";
     const rateKey = `audio:${(session?.user as any)?.id || getClientIp(request)}`;
-    // Mở rộng giới hạn hợp lý (40 req/phút) để hỗ trợ prewarm ngầm + đổi qua lại 6 giọng & ngôn ngữ tức thì
-    const rl = checkRateLimit(rateKey, 40, 60_000);
+    // Mở rộng giới hạn hợp lý (60 req/phút) để hỗ trợ prewarm ngầm 2 giọng thay thế + đổi qua lại giọng & ngôn ngữ tức thì
+    const rl = checkRateLimit(rateKey, 60, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: `Bạn thao tác quá nhanh, vui lòng thử lại sau ${rl.retryAfterSec} giây.` },

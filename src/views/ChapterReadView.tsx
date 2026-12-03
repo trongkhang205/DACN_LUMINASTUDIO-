@@ -218,8 +218,12 @@ export default function ChapterReadView({
   const [currentContent, setCurrentContent] = useState(chapter.content || "");
   const [currentTitle, setCurrentTitle] = useState(chapter.title || "");
   const [hasTranslated, setHasTranslated] = useState(false);
+  const previewTranslationsRef = useRef<Record<string, { title: string; content: string }>>({});
+  const userScrollLockUntilRef = useRef<number>(0);
+  const touchStartPosRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
 
   useEffect(() => {
+    previewTranslationsRef.current = {};
     originalTitleRef.current = chapter.title || "";
     originalContentRef.current = (chapter as any).contentOriginal || chapter.content || "";
     translationsCache.current = {};
@@ -420,28 +424,82 @@ export default function ChapterReadView({
   const fullCleanText = useMemo(() => paragraphs.join(" "), [paragraphs]);
   const mangaImages: any[] = (chapter as any).images || [];
 
-  // ── Karaoke Sync: Lắng nghe sự kiện từ AudioPlayer ────────────────────
+  // ── Karaoke Sync: Lắng nghe sự kiện từ AudioPlayer (tự nhường 4s nếu người đọc đang vuốt tay/cuộn!) ──
   useEffect(() => {
+    const pauseAutoScroll = () => {
+      userScrollLockUntilRef.current = Date.now() + 4000;
+    };
     const handleWordSync = (e: Event) => {
       const { index } = (e as CustomEvent).detail;
       setActiveWordIndex(index);
-      
-      // Smart auto-scroll: chỉ cuộn khi từ đang phát sắp ra khỏi viewport
-      // Thay vì cuộn cứng mỗi 3 từ, kiểm tra vị trí thực tế của element
+
+      if (Date.now() < userScrollLockUntilRef.current) return;
+
       const el = document.getElementById(`word-${index}`);
       if (el) {
         const rect = el.getBoundingClientRect();
         const viewportHeight = window.innerHeight;
-        // Cuộn khi từ nằm ngoài vùng an toàn (20%-80% viewport)
         const isOutOfSafeZone = rect.top < viewportHeight * 0.2 || rect.bottom > viewportHeight * 0.8;
         if (isOutOfSafeZone) {
           el.scrollIntoView({ behavior: "smooth", block: "center" });
         }
       }
     };
+    window.addEventListener("wheel", pauseAutoScroll, { passive: true });
+    window.addEventListener("touchmove", pauseAutoScroll, { passive: true });
     window.addEventListener("nebula-word-sync", handleWordSync);
-    return () => window.removeEventListener("nebula-word-sync", handleWordSync);
+    return () => {
+      window.removeEventListener("wheel", pauseAutoScroll);
+      window.removeEventListener("touchmove", pauseAutoScroll);
+      window.removeEventListener("nebula-word-sync", handleWordSync);
+    };
   }, []);
+
+  // ── Pre-Translate ngầm đoạn mở đầu (~1,200 ký tự, 0 tốn quota Gemini) + Pre-Warm sẵn Chunk 0 Audio cho ngôn ngữ tiếp theo ──
+  useEffect(() => {
+    if (isManga || !chapter?.id || isTranslating) return;
+    const rawSample = (chapter.content || "").slice(0, 600);
+    if (rawSample.trim().length < 40) return;
+    const isViSrc = /[ăđơưạảãằắặẳẵầấậẩẫẹẻẽềếệểễịỉĩọỏõồốộổỗờớợởỡụủũừứựửữỳỵỷỹ]/i.test(rawSample);
+    const preloadLang = isViSrc ? "en" : "vi";
+    if (translationsCache.current[preloadLang] || previewTranslationsRef.current[preloadLang]) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (cancelled || isTranslating) return;
+      try {
+        const res = await fetch(`/api/translation/translate/${chapter.id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ targetLang: preloadLang, previewOnly: true }),
+        });
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (cancelled || !data?.previewContent) return;
+        previewTranslationsRef.current[preloadLang] = {
+          title: data.title || chapter.title || "",
+          content: data.previewContent,
+        };
+        // Pre-warm sẵn Chunk 0 Audio cho đoạn mở đầu vừa dịch ngầm (lưu vào Disk Cache, 0 cản trở phát chính)
+        fetch(`/api/translation/audio/${chapter.id}?prewarm=1`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            language: preloadLang,
+            engine: "NEURAL",
+            speed: 1.0,
+            prewarm: true,
+            text: data.previewContent,
+          }),
+        }).catch(() => {});
+      } catch {}
+    }, 2500);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [chapter.id, isManga]);
 
   // ── Smart Resume ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -1249,8 +1307,13 @@ export default function ChapterReadView({
     try {
       setIsTranslating(true);
       setSelectedLang(targetLang);
-      // Chỉ xóa nội dung nếu chưa có bản dịch (tránh màn hình trắng khi dịch lại)
-      if (!hasTranslated) {
+      // Nếu đã dịch ngầm sẵn đoạn mở đầu -> hiển thị ngay tức thì trong lúc phần còn lại stream ngầm phía sau!
+      const preview = previewTranslationsRef.current[targetLang];
+      if (preview && preview.content) {
+        setCurrentTitle(preview.title);
+        setCurrentContent(preview.content + "\n\n...");
+        setHasTranslated(true);
+      } else if (!hasTranslated) {
         setCurrentContent("Đang tải bản dịch...");
       }
       
@@ -1408,6 +1471,11 @@ export default function ChapterReadView({
   // ── Render Word-by-Word (Karaoke) ──────────────────────────────────────
   const handleWordClick = (e: React.MouseEvent, gIdx: number, pIndex: number) => {
     e.stopPropagation();
+    // Chặn kích hoạt nhầm khi người dùng đang vuốt cuộn trang trên điện thoại!
+    if (touchStartPosRef.current?.moved) {
+      touchStartPosRef.current = null;
+      return;
+    }
     setActiveParagraphIndex(pIndex);
     
     // Gửi tín hiệu Seek đến AudioPlayer
@@ -1482,6 +1550,17 @@ export default function ChapterReadView({
               <span
                 key={gIdx}
                 id={`word-${gIdx}`}
+                onTouchStart={(e) => {
+                  const t = e.touches?.[0];
+                  if (t) touchStartPosRef.current = { x: t.clientX, y: t.clientY, moved: false };
+                }}
+                onTouchMove={(e) => {
+                  const t = e.touches?.[0];
+                  const st = touchStartPosRef.current;
+                  if (t && st && (Math.abs(t.clientX - st.x) > 8 || Math.abs(t.clientY - st.y) > 8)) {
+                    st.moved = true;
+                  }
+                }}
                 onClick={(e) => handleWordClick(e, gIdx, pIndex)}
                 style={{
                   display: "inline-block",

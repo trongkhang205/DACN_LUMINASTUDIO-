@@ -16,7 +16,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useDragControls } from "framer-motion";
 import { toast } from "sonner";
 import {
   EMOTION_MODES,
@@ -173,6 +173,7 @@ export function AudioPlayer({
   }, []);
   
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const dragControls = useDragControls();
   const isFirstMount = useRef(true);
   const playSessionIdRef = useRef(0);
   const isPlayingRef = useRef(false);
@@ -185,17 +186,35 @@ export function AudioPlayer({
   const hotSwappingRef = useRef(false);
   const blobUrlRef = useRef<string | null>(null);
   const preloadedChunk0Ref = useRef<{ key: string; chunk: any; blobUrl: string } | null>(null);
+  const preloadedPoolRef = useRef<Map<string, { key: string; chunk: any; blobUrl: string }>>(new Map());
+  const [readyVoices, setReadyVoices] = useState<Record<string, boolean>>({});
   const nextPrewarmedRef = useRef<string>("");
-  const pendingSeekRef = useRef<number | null>(null);
+  const pendingSeekMsRef = useRef<number | null>(null);
+  const lastDispatchedViewIdxRef = useRef<number>(-1);
   const constraintsRef = useRef<HTMLDivElement>(null);
   const prewarmKeyRef = useRef<string>("");
 
-  const currentPrewarmKey = `${chapterId}|${voice}|${engine}|${emotionMode}|${content.slice(0, 120)}|${content.length}`;
+  const buildPrewarmKey = (vId: string, eng: string = engine, emo: EmotionMode = emotionMode) =>
+    `${chapterId}|${vId}|${eng}|${emo}|${content.slice(0, 120)}|${content.length}`;
+
+  const currentPrewarmKey = buildPrewarmKey(voice);
+
+  const ensureUnlockedAudioElement = () => {
+    if (!audioRef.current) {
+      audioRef.current = new Audio();
+      (audioRef.current as any).playsInline = true;
+    }
+    return audioRef.current;
+  };
 
   const revokeSessionBlobs = () => {
-    const keepUrl = preloadedChunk0Ref.current?.blobUrl;
+    const keepUrls = new Set<string>();
+    if (preloadedChunk0Ref.current?.blobUrl) keepUrls.add(preloadedChunk0Ref.current.blobUrl);
+    preloadedPoolRef.current.forEach((v) => {
+      if (v?.blobUrl) keepUrls.add(v.blobUrl);
+    });
     for (const url of chunkBlobUrlsRef.current) {
-      if (url && url.startsWith("blob:") && url !== keepUrl) {
+      if (url && url.startsWith("blob:") && !keepUrls.has(url)) {
         try { URL.revokeObjectURL(url); } catch {}
       }
     }
@@ -204,6 +223,7 @@ export function AudioPlayer({
 
   const stopActiveSession = (clearSrc: boolean = false) => {
     playSessionIdRef.current += 1;
+    lastDispatchedViewIdxRef.current = -1;
     if ((window as any)._audioAbortController) {
       try { (window as any)._audioAbortController.abort(); } catch {}
       (window as any)._audioAbortController = null;
@@ -215,6 +235,7 @@ export function AudioPlayer({
     if (audioRef.current) {
       audioRef.current.oncanplay = null;
       audioRef.current.onloadeddata = null;
+      audioRef.current.onloadedmetadata = null;
       audioRef.current.onerror = null;
       audioRef.current.onended = null;
       audioRef.current.pause();
@@ -238,6 +259,10 @@ export function AudioPlayer({
 
   useEffect(() => {
     if (isFirstMount.current) return;
+    // Khi đang dịch stream từng đoạn -> KHÔNG ngắt/khởi động lại liên tục hàng chục lần! Chờ dịch xong hẳn mới nạp Audio 1 lần.
+    if (isTranslating) {
+      return;
+    }
     const contentChanged = prevContentRef.current !== content;
     prevContentRef.current = content;
 
@@ -246,10 +271,10 @@ export function AudioPlayer({
       ? currentPlayingIndexRef.current
       : 0;
 
-    // Luôn ngắt ngay luồng cũ trên server (:8001) để KHÔNG bị kẹt hàng đợi sau lưng giọng mới!
-    stopActiveSession(true);
+    // Giữ nguyên phần tử <audio> (clearSrc=false) để KHÔNG làm mất quyền phát tự động trên trình duyệt di động!
+    stopActiveSession(false);
 
-    if (wasActive && !isTranslating && content.trim().length >= 20) {
+    if (wasActive && content.trim().length >= 20) {
       // ĐỔI GIỌNG / CẢM XÚC / ENGINE LIỀN MẠCH: phát tiếp ngay tại chunk hiện tại (không xoay đợi từ đầu, không bị tắt tiếng!)
       hotSwappingRef.current = true;
       setSettingsChanged(false);
@@ -264,7 +289,7 @@ export function AudioPlayer({
     setIsLoading(false);
     isPlayingRef.current = false;
     isLoadingRef.current = false;
-  }, [voice, engine, emotionMode, content]);
+  }, [voice, engine, emotionMode, content, isTranslating]);
 
   // ── Pre-Warm ngầm Chunk 0 (+ inline Blob URL RAM -> bấm Play phát liền <15ms!) + Chunk 1 ──
   useEffect(() => {
@@ -301,6 +326,12 @@ export function AudioPlayer({
             chunk: data.chunk0,
             blobUrl: nextBlob,
           };
+          preloadedPoolRef.current.set(currentPrewarmKey, {
+            key: currentPrewarmKey,
+            chunk: data.chunk0,
+            blobUrl: nextBlob,
+          });
+          setReadyVoices((prev) => ({ ...prev, [voice]: true }));
           if (data.chunk0.emotionLabel) setEmotion(data.chunk0.emotionLabel);
           if (data.chunk0.engine) {
             const eng = String(data.chunk0.engine);
@@ -319,6 +350,55 @@ export function AudioPlayer({
       clearTimeout(timer);
     };
   }, [chapterId, voice, activeVoiceOption.gender, engine, emotionMode, language, content, isTranslating, isPlaying, isLoading, currentPrewarmKey]);
+
+  // ── Smart Bounded Preload (V15): Trong lúc đang nghe giọng mặc định, tải ngầm Chunk 0 của 2 giọng thay thế gần nhất
+  //    (nối tiếp nhau, 0 nghẽn CPU) để mở Cài đặt đổi giọng phát liền < 50ms! ──
+  useEffect(() => {
+    if (!isPlaying || isTranslating || !chapterId || !content || content.trim().length < 20) return;
+    let cancelled = false;
+    const altCandidates = useKokoroViVoices
+      ? KOKORO_VI_VOICE_OPTIONS.filter((v) => v.id !== voice).slice(0, 2).map((v) => ({ id: v.id, gender: v.gender }))
+      : [gender === "male" ? voicePair.female : voicePair.male];
+
+    const timer = setTimeout(async () => {
+      for (const alt of altCandidates) {
+        if (cancelled) return;
+        const altKey = buildPrewarmKey(alt.id);
+        if (preloadedPoolRef.current.has(altKey)) {
+          setReadyVoices((prev) => (prev[alt.id] ? prev : { ...prev, [alt.id]: true }));
+          continue;
+        }
+        try {
+          const r = await fetch(`/api/translation/audio/${chapterId}?prewarm=1&inline=1`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              voice: alt.id,
+              gender: alt.gender,
+              speed: 1.0,
+              engine,
+              language,
+              emotionMode,
+              prewarm: true,
+              inline: true,
+              text: content,
+            }),
+          });
+          if (!r.ok || cancelled) continue;
+          const data = await r.json();
+          if (cancelled || !data?.chunk0?.audio) continue;
+          const bUrl = dataUrlToBlobUrl(data.chunk0.audio);
+          preloadedPoolRef.current.set(altKey, { key: altKey, chunk: data.chunk0, blobUrl: bUrl });
+          setReadyVoices((prev) => ({ ...prev, [alt.id]: true }));
+        } catch {}
+      }
+    }, 1800);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isPlaying, isTranslating, chapterId, voice, gender, engine, emotionMode, language, content, useKokoroViVoices]);
 
   // ── Tự phát ngay khi dịch xong nếu người dùng đang nghe hoặc đã bấm Play lúc đang dịch ──
   useEffect(() => {
@@ -374,6 +454,13 @@ export function AudioPlayer({
         URL.revokeObjectURL(preloadedChunk0Ref.current.blobUrl);
         preloadedChunk0Ref.current = null;
       }
+      preloadedPoolRef.current.forEach((v) => {
+        if (v?.blobUrl && v.blobUrl.startsWith("blob:")) {
+          try { URL.revokeObjectURL(v.blobUrl); } catch {}
+        }
+      });
+      preloadedPoolRef.current.clear();
+      setReadyVoices({});
     };
   }, [chapterId]);
 
@@ -401,45 +488,62 @@ export function AudioPlayer({
     return () => window.removeEventListener("nebula-force-play", forcePlay);
   }, [isPlaying, isLoading, content, voice, engine]);
 
-  // ── Nhận tín hiệu Click-to-Seek từ Karaoke ──────────────────────────────
+  // ── Nhận tín hiệu Click-to-Seek từ Karaoke (chính xác tới từng chữ trên cả Desktop & Mobile!) ──
   useEffect(() => {
      const handleSeek = (e: any) => {
         const { offsetMs } = e.detail;
+        if (typeof offsetMs !== "number" || !Number.isFinite(offsetMs) || offsetMs < 0) return;
+        ensureUnlockedAudioElement();
+
         const metadata = (window as any).NEBULA_AUDIO_METADATA;
-        const targetMeta = metadata?.find((m: any) => m.offset >= offsetMs);
+        const targetMeta = metadata?.find((m: any) => m.offset >= offsetMs)
+          || (Array.isArray(metadata) && metadata.length > 0 ? metadata[metadata.length - 1] : null);
         
         if (targetMeta) {
            const targetChunkIndex = targetMeta.chunkIndex;
            const targetChunk = (window as any)._allChunks?.find((c: any) => c.chunkIndex === targetChunkIndex);
            
            if (!targetChunk) {
-              toast.error("Đoạn này đang được AI tải xuống. Vui lòng đợi...");
+              // Chunk chưa tải xong -> xếp hàng đợi tự nhảy đúng giây ngay khi chunk đó về tới!
+              pendingSeekMsRef.current = offsetMs;
+              toast.info("Đang đồng bộ đoạn bạn vừa chọn...");
+              if (!isPlayingRef.current && !isLoadingRef.current) {
+                void handlePlay();
+              }
               return;
            }
 
-           const targetLocalTime = (offsetMs - (targetChunk.baseOffset || 0)) / 1000;
+           pendingSeekMsRef.current = null;
+           const targetLocalTime = Math.max(0, (offsetMs - (targetChunk.baseOffset || 0)) / 1000);
            const currentPlayingIndex = (window as any)._currentPlayingIndex;
            
-           // Nếu đang phát đúng chunk đó thì chỉ cần thay đổi currentTime
+           // Nếu đang phát đúng chunk đó -> tua ngay tới đúng giây
            if (audioRef.current && currentPlayingIndex === targetChunkIndex) {
-              audioRef.current.currentTime = Math.max(0, targetLocalTime);
-              if (!isPlaying) handlePlay();
+              const dur = audioRef.current.duration;
+              const safeSec = isFinite(dur) && dur > 0.15 ? Math.min(targetLocalTime, Math.max(0, dur - 0.12)) : targetLocalTime;
+              audioRef.current.currentTime = safeSec;
+              if (audioRef.current.paused) {
+                audioRef.current.play().then(() => {
+                  setIsPlaying(true);
+                  isPlayingRef.current = true;
+                }).catch(() => {});
+              }
            } else {
               // Nhảy sang chunk khác
               if ((window as any)._playChunk) {
-                 (window as any)._playChunk(targetChunkIndex, Math.max(0, targetLocalTime));
-                 if (!isPlaying) setIsPlaying(true);
+                 void (window as any)._playChunk(targetChunkIndex, targetLocalTime);
+                 setIsPlaying(true);
+                 isPlayingRef.current = true;
               }
            }
         } else {
-           pendingSeekRef.current = offsetMs;
-           handlePlay();
+           pendingSeekMsRef.current = offsetMs;
+           void handlePlay();
         }
      };
-     window.dispatchEvent(new Event("resize")); // Trigger resize to fix layout
      window.addEventListener("nebula-audio-seek", handleSeek);
      return () => window.removeEventListener("nebula-audio-seek", handleSeek);
-  }, [isPlaying]);
+  }, []);
 
   // ── Fetch audio và phát (hỗ trợ cả phát mới lẫn đổi giọng liền mạch giữa chương!) ──
   const handlePlay = async (opts?: { hotSwapFromChunk?: number }) => {
@@ -602,6 +706,22 @@ export function AudioPlayer({
         audio.onended = null;
 
         let started = false;
+        let seekApplied = startTimeSec <= 0;
+        const applyTargetSeek = () => {
+           if (startTimeSec <= 0) return;
+           const dur = audio.duration;
+           if (!isFinite(dur) || dur <= 0) return;
+           const safeSec = Math.min(Math.max(0, startTimeSec), Math.max(0, dur - 0.12));
+           if (Math.abs(audio.currentTime - safeSec) > 0.2) {
+             try {
+               audio.currentTime = safeSec;
+               seekApplied = true;
+             } catch {}
+           } else {
+             seekApplied = true;
+           }
+        };
+
         const startPlayback = () => {
            if (started || sessionId !== playSessionIdRef.current) return;
            started = true;
@@ -612,11 +732,13 @@ export function AudioPlayer({
              ? Math.max(0.75, Math.min(1.0, targetChunk.clientVolume))
              : 0.96;
 
-           if (startTimeSec > 0 && isFinite(audio.duration) && startTimeSec < Math.max(0, audio.duration - 0.25)) {
-              audio.currentTime = startTimeSec;
-           }
+           applyTargetSeek();
            audio.play().then(() => {
               if (sessionId !== playSessionIdRef.current) return;
+              // Trên iOS Safari / Chrome Android, đôi khi browser reset currentTime về 0 lúc bắt đầu play() -> ép lại 1 nhịp nếu lệch!
+              if (startTimeSec > 0 && (!seekApplied || Math.abs(audio.currentTime - startTimeSec) > 0.35)) {
+                applyTargetSeek();
+              }
               setIsPlaying(true);
               isPlayingRef.current = true;
            }).catch((e: any) => {
@@ -625,9 +747,13 @@ export function AudioPlayer({
               console.warn("Playback error:", e);
               setIsPlaying(false);
               isPlayingRef.current = false;
+              if (e?.name === "NotAllowedError") {
+                toast.info("Bấm nút Phát để trình duyệt điện thoại mở tiếng!");
+              }
            });
         };
 
+        audio.onloadedmetadata = applyTargetSeek;
         audio.onloadeddata = startPlayback;
         audio.oncanplay = startPlayback;
 
@@ -709,7 +835,10 @@ export function AudioPlayer({
                  }
                  if (idx !== -1) {
                    const viewIdx = currentMetadata[idx].viewIdx !== undefined ? currentMetadata[idx].viewIdx : idx;
-                   window.dispatchEvent(new CustomEvent("nebula-word-sync", { detail: { index: viewIdx } }));
+                   if (viewIdx !== lastDispatchedViewIdxRef.current) {
+                     lastDispatchedViewIdxRef.current = viewIdx;
+                     window.dispatchEvent(new CustomEvent("nebula-word-sync", { detail: { index: viewIdx } }));
+                   }
                  }
               }
             }
@@ -765,19 +894,20 @@ export function AudioPlayer({
           viewWords.length - 1,
           chunkStartIdx + Math.max(1, chunkTokensCount)
         );
+        // Khóa trần tìm kiếm theo độ dài thực của chunk hiện tại (tránh cửa sổ 360 từ khớp nhầm sang cuối trang!)
+        const maxSearchAhead = Math.max(24, chunkTokensCount * 2);
 
         const mappedMeta = rawList.map((m: any, mPos: number) => {
           const cleanM = normalizeKaraokeToken(m.text || "");
           let foundIdx = -1;
           if (cleanM && viewWords.length > 0) {
-            const searchWindow = Math.min(vIdx + 360, viewWords.length);
+            const searchWindow = Math.min(vIdx + maxSearchAhead, estimatedChunkEnd + 16, viewWords.length);
             for (let i = vIdx; i < searchWindow; i++) {
               const cleanV = normalizedViewWords[i];
               if (!cleanV) continue;
               const isExactMatch = cleanV === cleanM;
               const isContainsMatch =
-                (cleanV.length >= 2 && cleanM.length >= 2 && (cleanV.includes(cleanM) || cleanM.includes(cleanV))) ||
-                (cleanV.length === 1 && cleanM.length >= 1 && cleanM.includes(cleanV));
+                cleanV.length >= 2 && cleanM.length >= 2 && (cleanV.includes(cleanM) || cleanM.includes(cleanV));
               if (isExactMatch || isContainsMatch) {
                 foundIdx = i;
                 break;
@@ -786,13 +916,13 @@ export function AudioPlayer({
           }
 
           let viewIdx = vIdx;
-          if (foundIdx !== -1) {
+          if (foundIdx !== -1 && foundIdx <= estimatedChunkEnd + 12) {
             viewIdx = foundIdx;
             vIdx = Math.min(viewWords.length - 1, foundIdx + 1);
           } else if (totalMeta > 0 && viewWords.length > 0) {
             const ratio = mPos / Math.max(1, totalMeta - 1);
             const fallbackIdx = Math.min(
-              viewWords.length - 1,
+              estimatedChunkEnd,
               Math.max(vIdx, Math.round(chunkStartIdx + ratio * Math.max(0, estimatedChunkEnd - chunkStartIdx)))
             );
             viewIdx = fallbackIdx;
@@ -802,14 +932,16 @@ export function AudioPlayer({
           return { ...m, chunkIndex: data.chunkIndex, viewIdx };
         });
 
-        (window as any)._lastVIdx = Math.max(vIdx, Math.min(viewWords.length - 1, chunkStartIdx + chunkTokensCount));
+        (window as any)._lastVIdx = Math.min(viewWords.length - 1, Math.max(vIdx, chunkStartIdx + chunkTokensCount));
         return mappedMeta;
       };
 
-      // ═══ NHÁNH PHÁT TỨC THÌ (< 15 ms, 0 vòng xoay!): Dùng ngay Chunk 0 đã nạp sẵn thành Blob URL trong RAM trình duyệt! ═══
+      // ═══ NHÁNH PHÁT TỨC THÌ (< 15 ms, 0 vòng xoay!): Dùng Chunk 0 từ RAM Pool (kể cả giọng vừa đổi trong Cài đặt!) ═══
       let startFromChunk = isHotSwap ? hotSwapChunk : 0;
-      const preloaded = preloadedChunk0Ref.current;
-      if (!isHotSwap && preloaded && preloaded.key === currentPrewarmKey && globalResumeMs <= 0) {
+      const preloaded =
+        preloadedPoolRef.current.get(currentPrewarmKey) ||
+        (preloadedChunk0Ref.current?.key === currentPrewarmKey ? preloadedChunk0Ref.current : null);
+      if (preloaded && (startFromChunk === 0) && globalResumeMs <= 0) {
         const c0Meta = alignChunkMetadata(preloaded.chunk);
         accumulatedMetadata = [...c0Meta];
         (window as any).NEBULA_AUDIO_METADATA = accumulatedMetadata;
@@ -821,7 +953,7 @@ export function AudioPlayer({
         }
         startFromChunk = 1;
       } else {
-        // Chỉ hiện vòng xoay nếu thực sự đợi >180ms
+        // Chỉ hiện vòng xoay nếu thực sự đợi >180ms (kèm timeout an toàn 12s chống kẹt spinner!)
         spinnerTimer = setTimeout(() => {
           if (sessionId === playSessionIdRef.current) {
             setIsLoading(true);
@@ -868,6 +1000,18 @@ export function AudioPlayer({
         if (data.chunkIndex === startFromChunk) {
           setIsLoading(false);
           isLoadingRef.current = false;
+        }
+
+        // Kiểm tra nếu người dùng vừa bấm tua vào đúng chunk đang tải về tới
+        const qMs = pendingSeekMsRef.current;
+        if (qMs !== null) {
+          const chunkStartMs = data.baseOffset ?? 0;
+          const chunkDurMs = Number(data.durationMs) || Math.max(2000, (data.chunkText?.length || 120) * 65);
+          if (qMs >= chunkStartMs && qMs < chunkStartMs + chunkDurMs) {
+            pendingSeekMsRef.current = null;
+            void playChunk(data.chunkIndex, Math.max(0, (qMs - chunkStartMs) / 1000));
+            return;
+          }
         }
 
         // Logic phát / nối chunk / resume chính xác (dùng durationMs thực, KHÔNG BAO GIỜ dùng Infinity!)
@@ -936,10 +1080,9 @@ export function AudioPlayer({
         }
       }
 
-      // Xử lý pendingSeek (click-to-seek từ karaoke)
-      if (pendingSeekRef.current !== null && sessionId === playSessionIdRef.current) {
-         audio.currentTime = pendingSeekRef.current;
-         pendingSeekRef.current = null;
+      // Dọn pendingSeekMsRef nếu vẫn còn sót sau khi stream hoàn tất
+      if (pendingSeekMsRef.current !== null && sessionId === playSessionIdRef.current) {
+         pendingSeekMsRef.current = null;
       }
 
     } catch (error: any) {
@@ -965,6 +1108,7 @@ export function AudioPlayer({
 
 
   const togglePlay = () => {
+    ensureUnlockedAudioElement();
     if (isTranslating) {
       setPendingPlayOnTranslate((prev) => {
         const next = !prev;
@@ -1006,15 +1150,16 @@ export function AudioPlayer({
 
       <AnimatePresence>
         <motion.div
-          layout
           drag
+          dragListener={false}
+          dragControls={dragControls}
           dragConstraints={constraintsRef}
           dragElastic={0.15}
-          dragMomentum={true}
+          dragMomentum={false}
           initial={{ y: 100, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: 100, opacity: 0 }}
-          className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[2000] cursor-grab active:cursor-grabbing select-none ${
+          className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[2000] select-none ${
             isMinimized ? "w-auto max-w-[90vw]" : "w-[95%] max-w-[960px]"
           }`}
         >
@@ -1032,8 +1177,9 @@ export function AudioPlayer({
           {/* Left: Engine Status / Mini Play Button */}
           <div className="flex items-center gap-3 shrink-0">
             <div
+              onPointerDown={(e) => dragControls.start(e)}
               onClick={() => isMinimized && togglePlay()}
-              className="relative cursor-pointer transition-transform hover:scale-105 active:scale-95 group"
+              className="relative cursor-grab active:cursor-grabbing transition-transform hover:scale-105 active:scale-95 group touch-none"
             >
               <div
                 className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center text-white shadow-md transition-all ${
@@ -1206,12 +1352,13 @@ export function AudioPlayer({
                                 <button
                                   key={opt.id}
                                   onClick={() => {
+                                    ensureUnlockedAudioElement();
                                     setKokoroViVoice(opt.id);
                                     setGender(opt.gender);
                                     localStorage.setItem("nebula_kokoro_vi_voice", opt.id);
                                     localStorage.setItem("nebula_voice_gender", opt.gender);
                                   }}
-                                  className={`py-1.5 px-2 rounded-xl text-[9px] font-bold transition-all cursor-pointer truncate ${
+                                  className={`py-1.5 px-2 rounded-xl text-[9px] font-bold transition-all cursor-pointer truncate flex items-center justify-center gap-1 ${
                                     active
                                       ? isDark
                                         ? "bg-[#EC4899] text-white shadow-md shadow-[#EC4899]/30"
@@ -1221,7 +1368,10 @@ export function AudioPlayer({
                                       : "bg-[#FDF2F8] text-[#9D5E7B] border border-pink-100 hover:bg-pink-100/50"
                                   }`}
                                 >
-                                  {opt.label}
+                                  {readyVoices[opt.id] && !active && (
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" title="Đã tải ngầm sẵn" />
+                                  )}
+                                  <span className="truncate">{opt.label}</span>
                                 </button>
                               );
                             })}
@@ -1234,10 +1384,11 @@ export function AudioPlayer({
                                 <button
                                   key={opt.id}
                                   onClick={() => {
+                                    ensureUnlockedAudioElement();
                                     setGender(opt.gender);
                                     localStorage.setItem("nebula_voice_gender", opt.gender);
                                   }}
-                                  className={`py-2 px-1.5 rounded-xl text-[9px] font-bold transition-all cursor-pointer truncate ${
+                                  className={`py-2 px-1.5 rounded-xl text-[9px] font-bold transition-all cursor-pointer truncate flex items-center justify-center gap-1 ${
                                     active
                                       ? isDark
                                         ? "bg-[#EC4899] text-white shadow-md shadow-[#EC4899]/30"
@@ -1247,7 +1398,10 @@ export function AudioPlayer({
                                       : "bg-[#FDF2F8] text-[#9D5E7B] border border-pink-100 hover:bg-pink-100/50"
                                   }`}
                                 >
-                                  {opt.label}
+                                  {readyVoices[opt.id] && !active && (
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" title="Đã tải ngầm sẵn" />
+                                  )}
+                                  <span className="truncate">{opt.label}</span>
                                 </button>
                               );
                             })}
