@@ -51,7 +51,7 @@ export const LANG_VOICE_PAIRS: Record<string, LangVoicePair> = {
   en: {
     lang: "en",
     female: { id: "en-US-AriaNeural", label: "Nữ (Aria)", gender: "female" },
-    male: { id: "en-US-AndrewMultilingualNeural", label: "Nam (Andrew)", gender: "male" },
+    male: { id: "en-US-GuyNeural", label: "Nam (Guy)", gender: "male" },
   },
   ja: {
     lang: "ja",
@@ -256,4 +256,77 @@ export function formatEdgeProsody(baseSpeed: number, prosody: ChunkProsody): { r
     rate: `${combinedPct >= 0 ? "+" : ""}${combinedPct}%`,
     pitch: `${clampedPitch >= 0 ? "+" : ""}${clampedPitch}Hz`,
   };
+}
+
+// ═══ [V18-Fix] Chia chunk dùng chung 1-1 giữa Backend TTS & Frontend AudioPlayer để tua chính xác tới bất kỳ từ nào (kể cả chunk chưa tải!) ═══
+export interface SmartAudioChunk {
+  text: string;
+  emotionId: string;
+  emotionLabel: string;
+  rateStr: string;
+  pitchStr: string;
+  clientVolume: number;
+}
+
+export function splitAudioSentences(text: string): string[] {
+  const clean = text.replace(/<[^>]*>?/gm, " ").replace(/\r\n/g, "\n").trim();
+  if (!clean) return [];
+  const raw = clean.match(/[^.!?\n。！？]+[.!?\n。！？]*/g) || [clean];
+  return raw.map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
+}
+
+export function splitEmotionAwareChunks(
+  text: string,
+  speed: number,
+  emotionMode: EmotionMode
+): SmartAudioChunk[] {
+  const sentences = splitAudioSentences(text);
+  if (sentences.length === 0) return [];
+
+  const chunks: SmartAudioChunk[] = [];
+  let current = "";
+  let currentEmotion = "";
+
+  const pushChunk = (chunkText: string) => {
+    const trimmed = chunkText.trim();
+    if (!trimmed) return;
+    const prosody = analyzeChunkEmotion(trimmed, emotionMode);
+    const { rate, pitch } = formatEdgeProsody(speed, prosody);
+    chunks.push({
+      text: trimmed,
+      emotionId: prosody.emotionId,
+      emotionLabel: prosody.emotionLabel,
+      rateStr: rate,
+      pitchStr: pitch,
+      clientVolume: prosody.clientVolume,
+    });
+  };
+
+  for (const s of sentences) {
+    const isFirstChunk = chunks.length === 0;
+    const maxLen = isFirstChunk ? 140 : chunks.length === 1 ? 240 : 320;
+    const sentProsody = analyzeChunkEmotion(s, emotionMode);
+
+    const emotionSwitched =
+      emotionMode === "auto" &&
+      !isFirstChunk &&
+      currentEmotion &&
+      currentEmotion !== sentProsody.emotionId &&
+      current.length >= 110;
+
+    if (current.length > 0 && (current.length + s.length + 1 > maxLen || emotionSwitched)) {
+      pushChunk(current);
+      current = s;
+      currentEmotion = sentProsody.emotionId;
+    } else {
+      current = current ? `${current} ${s}` : s;
+      if (!currentEmotion) currentEmotion = sentProsody.emotionId;
+    }
+  }
+
+  if (current.trim()) {
+    pushChunk(current);
+  }
+
+  return chunks;
 }

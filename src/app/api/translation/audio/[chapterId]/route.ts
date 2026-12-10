@@ -5,25 +5,15 @@ import { prisma } from "@/lib/prisma";
 import { verifyChapterAccess } from "@/lib/auth-utils";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
-  analyzeChunkEmotion,
   EmotionMode,
-  formatEdgeProsody,
   getVoicePairForLang,
   LANG_VOICE_PAIRS,
+  splitEmotionAwareChunks,
 } from "@/lib/audio-emotion";
 import axios from "axios";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
-
-interface SmartAudioChunk {
-  text: string;
-  emotionId: string;
-  emotionLabel: string;
-  rateStr: string;
-  pitchStr: string;
-  clientVolume: number;
-}
 
 interface SynthChunkResult {
   audioBase64: string | null;
@@ -39,67 +29,6 @@ const gAudio = globalThis as unknown as {
 };
 const INFLIGHT_CHUNKS: Map<string, Promise<SynthChunkResult>> =
   gAudio.__luminaInflightChunks ?? (gAudio.__luminaInflightChunks = new Map());
-
-function splitSentences(text: string): string[] {
-  const clean = text.replace(/<[^>]*>?/gm, " ").replace(/\r\n/g, "\n").trim();
-  if (!clean) return [];
-  const raw = clean.match(/[^.!?\n。！？]+[.!?\n。！？]*/g) || [clean];
-  return raw.map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
-}
-
-function splitEmotionAwareChunks(text: string, speed: number, emotionMode: EmotionMode): SmartAudioChunk[] {
-  const sentences = splitSentences(text);
-  if (sentences.length === 0) return [];
-
-  const chunks: SmartAudioChunk[] = [];
-  let current = "";
-  let currentEmotion = "";
-
-  const pushChunk = (chunkText: string) => {
-    const trimmed = chunkText.trim();
-    if (!trimmed) return;
-    const prosody = analyzeChunkEmotion(trimmed, emotionMode);
-    const { rate, pitch } = formatEdgeProsody(speed, prosody);
-    chunks.push({
-      text: trimmed,
-      emotionId: prosody.emotionId,
-      emotionLabel: prosody.emotionLabel,
-      rateStr: rate,
-      pitchStr: pitch,
-      clientVolume: prosody.clientVolume,
-    });
-  };
-
-  for (const s of sentences) {
-    // Chunk 0 siêu gọn (~140 ký tự -> phát liền), Chunk 1 (~240 ký tự -> sẵn sàng trước khi Chunk 0 hết), Chunk 2+ (~320 ký tự -> nhanh gấp 7-9x thời gian thực, 0 khựng giữa chương!)
-    const isFirstChunk = chunks.length === 0;
-    const maxLen = isFirstChunk ? 140 : chunks.length === 1 ? 240 : 320;
-    const sentProsody = analyzeChunkEmotion(s, emotionMode);
-
-    // Nếu đang ở chế độ tự động và cảm xúc chuyển hẳn (vd: kịch tính <-> trầm lắng) và đoạn hiện tại đã đủ dài (>110 ký tự) -> tách chunk để đổi sắc thái giọng rõ rệt!
-    const emotionSwitched =
-      emotionMode === "auto" &&
-      !isFirstChunk &&
-      currentEmotion &&
-      currentEmotion !== sentProsody.emotionId &&
-      current.length >= 110;
-
-    if ((current.length > 0 && (current.length + s.length + 1 > maxLen || emotionSwitched))) {
-      pushChunk(current);
-      current = s;
-      currentEmotion = sentProsody.emotionId;
-    } else {
-      current = current ? `${current} ${s}` : s;
-      if (!currentEmotion) currentEmotion = sentProsody.emotionId;
-    }
-  }
-
-  if (current.trim()) {
-    pushChunk(current);
-  }
-
-  return chunks;
-}
 
 async function synthesizeWithFPT(text: string, speed: number): Promise<string | null> {
   const fptApiKey = process.env.FPTAI_API_KEY || process.env.FPT_API_KEY;
@@ -296,7 +225,8 @@ export async function POST(
 
     const cacheDir = path.join(process.cwd(), "public", "audio", "cache");
     const preferLocal = detectedLang === "vi" && engine !== "EDGE" && engine !== "GOOGLE";
-    const cacheKeyBase = `${chapterId}|v91|${engine || "NEURAL"}|${targetVoice}|${spd}|${emotionMode}|${safeText.slice(0, 500)}|${safeText.length}`;
+    // [V18-Fix2] Nâng phiên bản cache v91 -> v92 để dùng mốc thời gian sóng âm thật từng câu của Kokoro-VI
+    const cacheKeyBase = `${chapterId}|v92|${engine || "NEURAL"}|${targetVoice}|${spd}|${emotionMode}|${safeText.slice(0, 500)}|${safeText.length}`;
     const cacheHash = crypto.createHash("sha256").update(cacheKeyBase).digest("hex").slice(0, 24);
     const cachePath = path.join(cacheDir, `${cacheHash}.ndjson`);
 
@@ -307,7 +237,7 @@ export async function POST(
 
     const getChunkCacheKey = (idx: number) => {
       const ch = chunks[idx];
-      const raw = `ck|v91|${preferLocal ? "kokoro" : engine || "EDGE"}|${targetVoice}|${ch.rateStr}|${ch.pitchStr}|${ch.text}`;
+      const raw = `ck|v92|${preferLocal ? "kokoro" : engine || "EDGE"}|${targetVoice}|${ch.rateStr}|${ch.pitchStr}|${ch.text}`;
       return crypto.createHash("sha256").update(raw).digest("hex").slice(0, 24);
     };
     const chunk0CachePath = path.join(cacheDir, `ck_${getChunkCacheKey(0)}.json`);
@@ -353,11 +283,20 @@ export async function POST(
     }
 
     // 2. Engine Edge-TTS 3 Tầng + Cảm xúc động qua Python AI Microservice (:8001)
+    // [V18-GĐ4] Cache trạng thái /health 8 giây trên globalThis (tránh gọi /health lặp lại chặn cache đĩa!)
     const aiServiceUrl = process.env.AI_SERVICE_URL || "http://127.0.0.1:8001";
-    const aiHealthy = await axios
-      .get(`${aiServiceUrl}/health`, { timeout: 1500 })
-      .then((r) => r.status === 200)
-      .catch(() => false);
+    const gAudioHealth = globalThis as unknown as { __luminaAiHealth?: { ok: boolean; expiresAt: number } };
+    const nowHealth = Date.now();
+    let aiHealthy = false;
+    if (gAudioHealth.__luminaAiHealth && gAudioHealth.__luminaAiHealth.expiresAt > nowHealth) {
+      aiHealthy = gAudioHealth.__luminaAiHealth.ok;
+    } else {
+      aiHealthy = await axios
+        .get(`${aiServiceUrl}/health`, { timeout: 2000 })
+        .then((r) => r.status === 200)
+        .catch(() => false);
+      gAudioHealth.__luminaAiHealth = { ok: aiHealthy, expiresAt: nowHealth + (aiHealthy ? 8000 : 2000) };
+    }
 
     if (aiHealthy) {
       const totalChunks = chunks.length;
@@ -380,10 +319,11 @@ export async function POST(
         const ckKey = getChunkCacheKey(idx);
         const ckPath = path.join(cacheDir, `ck_${ckKey}.json`);
 
-        // 1. Kiểm tra Disk Cache cho từng chunk (đổi qua lại giữa các giọng đã nghe -> tức thì <10ms!)
-        if (!forceSkipTier && fs.existsSync(ckPath)) {
+        // 1. Kiểm tra Disk Cache bất đồng bộ cho từng chunk (đổi qua lại giữa các giọng đã nghe -> tức thì <10ms!)
+        if (!forceSkipTier) {
           try {
-            const cached = JSON.parse(fs.readFileSync(ckPath, "utf-8"));
+            const rawCached = await fs.promises.readFile(ckPath, "utf-8");
+            const cached = JSON.parse(rawCached);
             if (cached?.audioBase64) {
               return {
                 audioBase64: cached.audioBase64 as string,
@@ -396,7 +336,8 @@ export async function POST(
           } catch {}
         }
 
-        // 2. In-Flight Deduplication: nếu Pre-warm đang sinh đúng chunk này -> dùng chung Promise, KHÔNG chờ gấp đôi!
+        // 2. In-Flight Deduplication an toàn: KHÔNG gắn abortSignal của 1 khách vào jobPromise dùng chung
+        // để tránh 1 tab đóng làm văng lỗi "aborted" cho tab khác đang chờ cùng chunk!
         if (!forceSkipTier && INFLIGHT_CHUNKS.has(ckKey)) {
           return INFLIGHT_CHUNKS.get(ckKey)!;
         }
@@ -413,7 +354,7 @@ export async function POST(
                 prefer_local: preferLocal,
                 ...(forceSkipTier ? { force_skip_tier: forceSkipTier } : {}),
               },
-              { timeout: 22000, headers, signal: abortSignal }
+              { timeout: 22000, headers }
             );
             if (res.data?.audio_base64) {
               const payload: SynthChunkResult = {
@@ -425,14 +366,16 @@ export async function POST(
               };
               if (!forceSkipTier) {
                 try {
-                  if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
-                  fs.writeFileSync(ckPath, JSON.stringify(payload), "utf-8");
+                  await fs.promises.mkdir(cacheDir, { recursive: true });
+                  const tmpPath = `${ckPath}.${process.pid}.${Date.now()}.tmp`;
+                  await fs.promises.writeFile(tmpPath, JSON.stringify(payload), "utf-8");
+                  await fs.promises.rename(tmpPath, ckPath);
                 } catch {}
               }
               return payload;
             }
           } catch (err: any) {
-            if (err?.code === "ERR_CANCELED" || abortSignal?.aborted) {
+            if (err?.code === "ERR_CANCELED") {
               return {
                 audioBase64: null,
                 rawMeta: [],

@@ -19,7 +19,8 @@ from gpu_lock import (
 MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "manga_v11")
 LAMA_ONNX_PATH = os.path.join(MODEL_DIR, "lama-manga-dynamic.onnx")
 
-IDLE_UNLOAD_SECONDS = 180.0
+# [V19-MangaSpeed] Giữ LaMa ấm trên VRAM 15 phút (900s) thay vì 180s -> tránh mất 6.3s nạp lại mỗi lần sang chương mới
+IDLE_UNLOAD_SECONDS = 900.0
 MAX_CROP_SIDE = 512
 
 _LAMA_SESS: Optional[ort.InferenceSession] = None
@@ -44,7 +45,7 @@ def _idle_unload_loop():
                 if _LAMA_SESS is not None and (time.monotonic() - _LAST_USED_MONO) >= IDLE_UNLOAD_SECONDS:
                     _LAMA_SESS = None
                     gc.collect()
-                    print("[MangaV13/LaMa] Auto-unloaded after 180s idle (RAM/VRAM released).")
+                    print(f"[MangaV13/LaMa] Auto-unloaded after {int(IDLE_UNLOAD_SECONDS)}s idle (RAM/VRAM released).")
 
 
 def _ensure_lama_loaded() -> Optional[ort.InferenceSession]:

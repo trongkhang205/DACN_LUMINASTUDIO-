@@ -106,7 +106,7 @@ export async function downloadImageToBuffer(imageUrl: string): Promise<{ buffer:
       });
 
       if (resp.status === 200 && resp.data) {
-        let mimeType = resp.headers["content-type"] || "image/jpeg";
+        let mimeType = String(resp.headers["content-type"] || "image/jpeg");
         if (!mimeType.startsWith("image/")) {
           if (targetUrl.includes(".png")) mimeType = "image/png";
           else if (targetUrl.includes(".webp")) mimeType = "image/webp";

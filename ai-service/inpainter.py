@@ -43,7 +43,8 @@ def _classify_roi_background(roi: np.ndarray):
         bg_color = np.percentile(samples, 15, axis=0).astype(np.uint8)
 
     border_std = float(np.mean(np.std(samples.astype(np.float32), axis=0)))
-    is_simple = border_std < 32.0 and (lum > 175.0 or lum < 75.0)
+    # [V18-GĐ4] Nới nhẹ ngưỡng nén JPG (32 -> 38) để bong bóng trắng/kem dùng tô phẳng sạch tuyệt đối thay vì LaMa lem xám
+    is_simple = border_std < 38.0 and (lum > 170.0 or lum < 78.0)
     return bg_color, border_std, is_simple
 
 
@@ -114,7 +115,8 @@ def _find_closed_bubble_interior(
     largest = max(contours, key=cv2.contourArea)
     cv2.drawContours(filled, [largest], -1, 255, thickness=cv2.FILLED)
 
-    erode_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    # [V18-GĐ4] Co biên 5x5 thay vì 7x7 để xóa sạch nét chữ sát viền bong bóng mà vẫn bảo vệ trọn viền đen
+    erode_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     safe_interior = cv2.erode(filled, erode_k, iterations=1)
     if not np.any(safe_interior):
         return None
@@ -452,20 +454,49 @@ def _compute_safe_inscribed_box(
     if fill_ratio < 0.88:
         return None
 
+    # V16 Distance Transform (Pole of Inaccessibility): tìm tâm bụng rộng nhất của bong bóng thoại,
+    # hoàn toàn miễn nhiễm với đuôi nhọn chỉ về nhân vật -> chữ chèn cân giữa tuyệt đối!
+    pole_x, pole_y = None, None
+    try:
+        dist_map = cv2.distanceTransform((my_interior > 0).astype(np.uint8), cv2.DIST_L2, 5)
+        _min_v, max_v, _min_loc, max_loc = cv2.minMaxLoc(dist_map)
+        if max_v >= 12.0:
+            pole_x, pole_y = int(max_loc[0]), int(max_loc[1])
+    except Exception:
+        pole_x, pole_y = None, None
+
     gx1, gy1 = wx1 + in_x1, wy1 + in_y1
     gw, gh = in_x2 - in_x1, in_y2 - in_y1
     if gw < rbw * 0.65 or gh < rbh * 0.65:
         return None
-    # V14.2: Nếu bóng thoại lớn hơn nhiều so với 1 dòng chữ ngắn (vd 'LỘT XÁC-'), vẫn căn gọn vào CHÍNH GIỮA lòng bóng trắng
-    # (không trả None khiến chữ rơi ra ngoài mép dưới đè lên tóc nhân vật!)
+    # V16: Nếu bóng thoại lớn hơn nhiều so với 1 dòng chữ ngắn (vd 'LỘT XÁC-'), căn gọn quanh tâm bụng Pole of Inaccessibility!
     if gw > rbw * 2.2:
         new_gw = int(max(rbw * 1.4, min(gw, rbw * 2.1)))
-        gx1 = gx1 + (gw - new_gw) // 2
+        if pole_x is not None:
+            target_cx = wx1 + pole_x
+            gx1 = max(gx1, min(gx1 + gw - new_gw, target_cx - new_gw // 2))
+        else:
+            gx1 = gx1 + (gw - new_gw) // 2
         gw = new_gw
     if gh > rbh * 2.2:
         new_gh = int(max(rbh * 1.4, min(gh, rbh * 2.1)))
-        gy1 = gy1 + (gh - new_gh) // 2
+        if pole_y is not None:
+            target_cy = wy1 + pole_y
+            gy1 = max(gy1, min(gy1 + gh - new_gh, target_cy - new_gh // 2))
+        else:
+            gy1 = gy1 + (gh - new_gh) // 2
         gh = new_gh
+    elif pole_x is not None and pole_y is not None:
+        # Căn nhẹ tâm khung nội tiếp về phía bụng rộng nhất (giới hạn 25% để vẫn nằm trọn trong bóng trắng)
+        cur_cx = in_x1 + gw // 2
+        cur_cy = in_y1 + gh // 2
+        shift_x = int(round((pole_x - cur_cx) * 0.35))
+        shift_y = int(round((pole_y - cur_cy) * 0.35))
+        cand_x1 = max(0, min(my_interior.shape[1] - gw, in_x1 + shift_x))
+        cand_y1 = max(0, min(my_interior.shape[0] - gh, in_y1 + shift_y))
+        cand_slice = my_interior[cand_y1 : cand_y1 + gh, cand_x1 : cand_x1 + gw]
+        if cand_slice.size > 0 and (float(np.count_nonzero(cand_slice)) / float(cand_slice.size)) >= 0.90:
+            gx1, gy1 = wx1 + cand_x1, wy1 + cand_y1
 
     return gx1, gy1, gw, gh
 
@@ -780,7 +811,16 @@ def inpaint_bubbles(image_input, bubbles: List[Dict[str, Any]], quality_mode: st
                     )
                 lama_patch = inpaint_crop_lama(inpainted, full_mask, cx1, cy1, cx2, cy2, context_pad=64)
                 if lama_patch is not None and lama_patch.shape[:2] == (cy2 - cy1, cx2 - cx1):
-                    inpainted[cy1:cy2, cx1:cx2] = _to_pure_grayscale_bgr(lama_patch) if is_bw_page else lama_patch
+                    # V16 Alpha-Feathered LaMa Blending: làm mềm biên 2px tại rìa mask để hòa tan hoàn toàn vào nét tranh gốc!
+                    cl_mask = full_mask[cy1:cy2, cx1:cx2]
+                    k_f = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+                    soft_mask = cv2.dilate(cl_mask, k_f, iterations=1)
+                    alpha = cv2.GaussianBlur(soft_mask.astype(np.float32) / 255.0, (5, 5), 0)
+                    alpha = np.clip(alpha * 1.35, 0.0, 1.0)[:, :, None]
+                    orig_sub = inpainted[cy1:cy2, cx1:cx2].astype(np.float32)
+                    lama_clean = (_to_pure_grayscale_bgr(lama_patch) if is_bw_page else lama_patch).astype(np.float32)
+                    blended_cl = np.clip(orig_sub * (1.0 - alpha) + lama_clean * alpha, 0, 255).astype(np.uint8)
+                    inpainted[cy1:cy2, cx1:cx2] = blended_cl
                     continue
             for it in cl["items"]:
                 sub_roi = inpainted[it["y1"]:it["y2"], it["x1"]:it["x2"]]

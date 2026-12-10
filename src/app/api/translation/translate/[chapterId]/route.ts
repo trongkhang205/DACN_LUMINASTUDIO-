@@ -10,6 +10,10 @@ import {
   preprocessBeforeTranslation,
   postprocessAfterTranslation
 } from '@/lib/text-preprocessor';
+import {
+  getCachedChapterTranslation,
+  saveCachedChapterTranslation,
+} from '@/lib/chapter-translation-cache';
 
 function detectContentLanguage(text: string): string {
   if (!text) return 'auto';
@@ -92,11 +96,21 @@ export async function POST(
         return NextResponse.json({ error: 'Không tìm thấy chương truyện.' }, { status: 404 });
       }
       const sourceText =
-        targetLang === 'vi'
-          ? (chapter.contentOriginal || (chapter as any).content || chapter.contentTranslated || '')
-          : (chapter.contentOriginal || (chapter as any).content || chapter.contentTranslated || '');
+        chapter.contentOriginal || (chapter as any).content || chapter.contentTranslated || '';
       if (!sourceText.trim()) {
         return NextResponse.json({ success: false }, { status: 400 });
+      }
+      // [V19-DB] Kiểm tra cache đa ngôn ngữ trong DB trước khi gọi NMT (trả về 0ms!)
+      if (!forceRefresh) {
+        const cachedMulti = await getCachedChapterTranslation(chapterId, targetLang);
+        if (cachedMulti) {
+          return NextResponse.json({
+            success: true,
+            cached: true,
+            title: (cachedMulti.title || chapter.title || '').trim(),
+            previewContent: postprocessAfterTranslation(cachedMulti.content).slice(0, 1800),
+          });
+        }
       }
       const detectedLang = detectContentLanguage(sourceText.slice(0, 1200));
       const effectiveSource = sourceLang === 'auto' ? detectedLang : sourceLang;
@@ -105,26 +119,60 @@ export async function POST(
       }
       const cleaned = preprocessBeforeTranslation(sourceText, chapter.title);
       const previewSlice = cleaned.slice(0, 1250);
-      const [trTitle, trBody] = await SmartFreeTranslator.translateTexts(
-        [chapter.title || '', previewSlice],
-        effectiveSource,
-        targetLang
-      );
-      return NextResponse.json({
-        success: true,
-        title: (trTitle || chapter.title || '').trim(),
-        previewContent: postprocessAfterTranslation(trBody || previewSlice),
-      });
+      try {
+        const [trTitle, trBody] = await SmartFreeTranslator.translateTexts(
+          [chapter.title || '', previewSlice],
+          effectiveSource,
+          targetLang
+        );
+        return NextResponse.json({
+          success: true,
+          title: (trTitle || chapter.title || '').trim(),
+          previewContent: postprocessAfterTranslation(trBody || previewSlice),
+        });
+      } catch {
+        // [V18-Fix3] Fallback Gemini khi mọi kênh NMT miễn phí tạm bị rate-limit
+        const fallbackBody = await askGemini(
+          `Dịch đoạn tiểu thuyết sau sang '${targetLang}', chỉ trả về bản dịch thuần túy:\n\n${previewSlice}`
+        );
+        return NextResponse.json({
+          success: true,
+          title: (chapter.title || '').trim(),
+          previewContent: postprocessAfterTranslation(fallbackBody || previewSlice),
+        });
+      }
     } catch {
       return NextResponse.json({ success: false }, { status: 500 });
     }
   }
 
+  // ═══ [V18-GĐ4] Bắt request.signal + ReadableStream.cancel() để dừng ngay Gemini/NMT khi client ngắt/đổi ngôn ngữ ═══
   try {
+    let closed = false;
+    const onAbort = () => {
+      closed = true;
+    };
+    request.signal?.addEventListener?.("abort", onAbort, { once: true });
+
     const stream = new ReadableStream({
+      cancel() {
+        closed = true;
+      },
       async start(controller) {
         const send = (obj: object) => {
-          controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+          if (closed || request.signal?.aborted) return;
+          try {
+            controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+          } catch {
+            closed = true;
+          }
+        };
+        const safeClose = () => {
+          if (closed) return;
+          closed = true;
+          try {
+            controller.close();
+          } catch {}
         };
 
         try {
@@ -163,17 +211,29 @@ export async function POST(
             return;
           }
 
-          // Cache check: Nếu dịch sang Tiếng Việt và đã có bản dịch hợp lệ trong DB
+          // [V19-DB] Cache đa ngôn ngữ trên SQL Server: kiểm tra ChapterTranslation cho MỌI ngôn ngữ trước!
           const originalLength = (chapter.contentOriginal || (chapter as any).content || "").length;
+          if (!forceRefresh) {
+            const cachedMulti = await getCachedChapterTranslation(chapterId, targetLang);
+            if (cachedMulti && (originalLength === 0 || cachedMulti.content.length > originalLength * 0.2)) {
+              const cleanedMulti = postprocessAfterTranslation(cachedMulti.content);
+              send({ status: "title_translated", title: cachedMulti.title || chapter.title, cached: true });
+              send({ chunk: cleanedMulti, progress: 100, done: true, cached: true });
+              safeClose();
+              return;
+            }
+          }
+
+          // Cache fallback: Nếu dịch sang Tiếng Việt và đã có bản dịch hợp lệ trong cột cũ Chapter.contentTranslated
           const translatedLength = chapter.contentTranslated?.length || 0;
           const hasValidViTranslation = translatedLength > 100 && (originalLength === 0 || translatedLength > originalLength * 0.3);
 
           if (targetLang === 'vi' && hasValidViTranslation && !forceRefresh) {
             const cachedContent = chapter.contentTranslated!;
             const cleanedCache = postprocessAfterTranslation(cachedContent);
-            send({ status: "title_translated", title: chapter.title });
-            send({ chunk: cleanedCache, progress: 100 });
-            controller.close();
+            send({ status: "title_translated", title: chapter.title, cached: true });
+            send({ chunk: cleanedCache, progress: 100, done: true, cached: true });
+            safeClose();
             return;
           }
 
@@ -200,6 +260,7 @@ export async function POST(
               let prevTail = '';
 
               for (let idx = 0; idx < chunks.length; idx++) {
+                if (closed || request.signal?.aborted) break;
                 const prompt = `Bạn là dịch giả tiểu thuyết chuyên nghiệp sang '${targetLang}'.
 ${glossaryText}${prevTail ? `NGỮ CẢNH ĐOẠN TRƯỚC (giữ đồng nhất xưng hô):\n${prevTail}\n\n` : ''}QUY TẮC:
 1. Dịch mượt mà, văn phong văn học, giữ nhất quán đại từ xưng hô nhân vật.
@@ -208,6 +269,7 @@ ${glossaryText}${prevTail ? `NGỮ CẢNH ĐOẠN TRƯỚC (giữ đồng nhất
 ĐOẠN CẦN DỊCH:
 ${chunks[idx]}`;
                 const translatedPart = await askGemini(prompt);
+                if (closed || request.signal?.aborted) break;
                 const cleanPart = postprocessAfterTranslation(translatedPart);
                 translatedParts.push(cleanPart);
                 prevTail = cleanPart.slice(-300);
@@ -217,17 +279,30 @@ ${chunks[idx]}`;
                 });
               }
 
-              if (targetLang === 'vi' && translatedParts.length > 0) {
-                await prisma.chapter
-                  .update({
-                    where: { id: chapterId },
-                    data: { contentTranslated: translatedParts.join("\n\n"), translatedAt: new Date() },
-                  })
-                  .catch(() => {});
+              if (closed || request.signal?.aborted) {
+                safeClose();
+                return;
               }
-              controller.close();
+              if (translatedParts.length > 0) {
+                const aiFullContent = translatedParts.join("\n\n");
+                // [V19-DB] Lưu cache bản dịch AI cho MỌI ngôn ngữ
+                await saveCachedChapterTranslation(chapterId, targetLang, chapter.title, aiFullContent);
+                if (targetLang === 'vi') {
+                  await prisma.chapter
+                    .update({
+                      where: { id: chapterId },
+                      data: { contentTranslated: aiFullContent, translatedAt: new Date() },
+                    })
+                    .catch(() => {});
+                }
+              }
+              safeClose();
               return;
             } catch (aiErr) {
+              if (closed || request.signal?.aborted) {
+                safeClose();
+                return;
+              }
               console.warn("[Translate AI Mode fallback to NMT]:", (aiErr as any)?.message);
             }
           }
@@ -265,8 +340,10 @@ ${chunks[idx]}`;
 
           const BATCH_SIZE = 15; // 15 đoạn mỗi lượt để dịch mượt mà và nhanh chóng
           const allTranslatedParagraphs: string[] = [];
+          let succeededBatches = 0;
 
           for (let i = 0; i < rawParagraphs.length; i += BATCH_SIZE) {
+            if (closed || request.signal?.aborted) break;
             const batch = rawParagraphs.slice(i, i + BATCH_SIZE);
             const progress = Math.min(99, Math.round(((i + batch.length) / rawParagraphs.length) * 100));
 
@@ -276,26 +353,52 @@ ${chunks[idx]}`;
                 effectiveSourceLang,
                 targetLang
               );
+              if (closed || request.signal?.aborted) break;
 
+              succeededBatches++;
               allTranslatedParagraphs.push(...batchResult);
-              // Gửi chunk đoạn đã dịch về client để đọc tức thì
               send({
                 chunk: batchResult.join("\n\n") + "\n\n",
                 progress,
               });
             } catch (batchErr: any) {
-              console.warn(`[Translate] Lỗi batch ${i}, giữ nguyên text gốc:`, batchErr.message);
-              allTranslatedParagraphs.push(...batch);
-              send({
-                chunk: batch.join("\n\n") + "\n\n",
-                progress,
-              });
+              if (closed || request.signal?.aborted) break;
+              // [V18-Fix3] Thử cứu hộ batch qua Gemini trước khi đành giữ nguyên text gốc
+              try {
+                const aiBatchText = await askGemini(
+                  `Dịch đoạn tiểu thuyết sau sang '${targetLang}'. Giữ nguyên xuống dòng giữa các đoạn. Chỉ trả về bản dịch thuần túy:\n\n${batch.join("\n\n")}`
+                );
+                if (closed || request.signal?.aborted) break;
+                if (aiBatchText && aiBatchText.trim()) {
+                  succeededBatches++;
+                  allTranslatedParagraphs.push(aiBatchText.trim());
+                  send({
+                    chunk: aiBatchText.trim() + "\n\n",
+                    progress,
+                  });
+                } else {
+                  throw batchErr;
+                }
+              } catch {
+                if (closed || request.signal?.aborted) break;
+                console.warn(`[Translate] Lỗi batch ${i}, giữ nguyên text gốc:`, batchErr.message);
+                allTranslatedParagraphs.push(...batch);
+                send({
+                  chunk: batch.join("\n\n") + "\n\n",
+                  progress,
+                });
+              }
             }
 
-            // Nghỉ nhẹ 300ms giữa các batch
-            if (i + BATCH_SIZE < rawParagraphs.length) {
-              await new Promise((r) => setTimeout(r, 300));
+            // [V18-GĐ4] Rút ngắn nghỉ cố định 300ms -> 40ms cho tốc độ stream mượt hơn gấp 5 lần
+            if (i + BATCH_SIZE < rawParagraphs.length && !closed) {
+              await new Promise((r) => setTimeout(r, 40));
             }
+          }
+
+          if (closed || request.signal?.aborted) {
+            safeClose();
+            return;
           }
 
           const fullResult = allTranslatedParagraphs.join("\n\n");
@@ -303,8 +406,13 @@ ${chunks[idx]}`;
 
           send({ chunk: "", progress: 100, done: true });
 
-          // Lưu vào CSDL nếu đích là Tiếng Việt
-          if (targetLang === 'vi' && finalContent.length > cleanedText.length * 0.2) {
+          // [V19-DB] Lưu cache vào bảng ChapterTranslation cho MỌI ngôn ngữ khi có batch thành công
+          if (succeededBatches > 0 && finalContent.length > cleanedText.length * 0.2) {
+            await saveCachedChapterTranslation(chapterId, targetLang, translatedTitle, finalContent);
+          }
+
+          // [V18-Fix3] Giữ tương thích ngược cập nhật Chapter.contentTranslated cho Tiếng Việt
+          if (targetLang === 'vi' && succeededBatches > 0 && finalContent.length > cleanedText.length * 0.2) {
             try {
               await prisma.chapter.update({
                 where: { id: chapterId },
@@ -319,11 +427,13 @@ ${chunks[idx]}`;
             }
           }
 
-          controller.close();
+          safeClose();
         } catch (e: any) {
           console.error("[Translate] Translation Error:", e.message);
-          controller.enqueue(encoder.encode(JSON.stringify({ error: e.message }) + "\n"));
-          controller.close();
+          send({ error: e.message });
+          safeClose();
+        } finally {
+          request.signal?.removeEventListener?.("abort", onAbort);
         }
       },
     });

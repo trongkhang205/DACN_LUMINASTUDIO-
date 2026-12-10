@@ -74,19 +74,17 @@ _model_rr_lock = threading.Lock()
 _model_rr_idx = 0
 _pair_rr_idx = 0
 
-# V13.4: Chỉ giữ nhóm model SIÊU TỐC ĐÃ ĐO THỰC TẾ (1.5s-2.7s trên ảnh manga thật) trong tầng ưu tiên 1:
-# - gemini-3.5-flash-lite (4 key = 4 bể, 1.5-2.7s)
-# - gemini-flash-lite-latest (4 key = 4 bể, 1.5-2.2s)
-# - gemini-2.5-flash (2 key cũ = 2 bể, 1.8-2.7s; 2 key mới tự cooldown 404 3600s ngay lần chạm đầu)
-# => 10 bể siêu tốc độc lập!
-# Loại bỏ hẳn gemini-3.1-flash-lite-preview (liên tục 503/504/9.5s) và đẩy gemini-3.1-flash-lite (6.2-11.5s) xuống dự phòng!
+# [V19-MangaSpeed] Đo thực tế trên 4 API keys:
+# - gemini-flash-lite-latest: 4/4 OK, 1.26s-1.77s (nhanh nhất & ổn định nhất)
+# - gemini-3.5-flash-lite: 4/4 OK, 1.28s-2.21s (8 bể siêu tốc 100% sống!)
+# - gemini-2.5-flash: đẩy sang backup (chỉ 2/4 key hỗ trợ, 2 key mới trả 404 mất 850ms)
+# - Đã loại bỏ hoàn toàn gemini-3.1-flash-lite (4/4 FAIL: 504 9.0s & 503 UNAVAILABLE)
 GEMINI_FAST_POOL = [
-    "gemini-3.5-flash-lite",
     "gemini-flash-lite-latest",
-    "gemini-2.5-flash",
+    "gemini-3.5-flash-lite",
 ]
 GEMINI_BACKUP_POOL: List[str] = [
-    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash",
 ]
 GEMINI_FAST_CASCADE = GEMINI_FAST_POOL + GEMINI_BACKUP_POOL
 

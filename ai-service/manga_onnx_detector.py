@@ -255,7 +255,8 @@ def _run_ctd(img: np.ndarray) -> Tuple[List[Dict[str, Any]], Optional[np.ndarray
     obj_conf = preds[:, 4]
     cls_conf = np.max(preds[:, 5:], axis=1)
     scores = obj_conf * cls_conf
-    keep_mask = scores >= 0.32
+    # [V18-GĐ4] Hạ nhẹ ngưỡng CTD 0.32 -> 0.26 để bắt trọn bóng thoại nhỏ / chữ phụ hay bị sót
+    keep_mask = scores >= 0.26
     preds = preds[keep_mask]
     scores = scores[keep_mask]
 
@@ -424,38 +425,92 @@ def is_promo_page_by_text(bubbles: List[Dict[str, Any]]) -> Tuple[bool, str]:
     return False, ""
 
 
-def _dedup_box_dicts(lst: List[Dict[str, Any]], iou_t: float = 0.45) -> List[Dict[str, Any]]:
+def _wbf_box_dicts(lst: List[Dict[str, Any]], iou_t: float = 0.46) -> List[Dict[str, Any]]:
+    """
+    V16 Weighted Boxes Fusion (WBF):
+    - Thay vì NMS cứng vứt bỏ 1 trong 2 khung chồng lấn giữa các lát cắt,
+      WBF gom cụm các khung trùng nhau (IoU >= iou_t) và tính tọa độ trung bình có trọng số theo `score`.
+    - Cho biên bóng thoại và chữ khít hơn, triệt tiêu lệch khung tại ranh giới lát cắt.
+    """
     if len(lst) <= 1:
         return lst
-    arr = np.array([[d["x1"], d["y1"], d["x2"], d["y2"]] for d in lst], dtype=np.float32)
-    sc_arr = np.array([d["score"] for d in lst], dtype=np.float32)
-    return [lst[i] for i in _nms_xyxy(arr, sc_arr, iou_thresh=iou_t)]
+    ordered = sorted(lst, key=lambda d: float(d.get("score", 0.0)), reverse=True)
+    clusters: List[List[Dict[str, Any]]] = []
+    cluster_rep: List[Tuple[int, int, int, int]] = []
+
+    for item in ordered:
+        box = (int(item["x1"]), int(item["y1"]), int(item["x2"]), int(item["y2"]))
+        best_idx = -1
+        best_iou = 0.0
+        for ci, rep in enumerate(cluster_rep):
+            iou, cov_a, cov_b = _box_iou(box, rep)
+            if iou >= iou_t or max(cov_a, cov_b) >= 0.82:
+                if iou > best_iou:
+                    best_iou = iou
+                    best_idx = ci
+        if best_idx >= 0:
+            clusters[best_idx].append(item)
+            members = clusters[best_idx]
+            w_sum = sum(max(1e-3, float(m.get("score", 0.5))) for m in members)
+            fx1 = int(round(sum(m["x1"] * max(1e-3, float(m.get("score", 0.5))) for m in members) / w_sum))
+            fy1 = int(round(sum(m["y1"] * max(1e-3, float(m.get("score", 0.5))) for m in members) / w_sum))
+            fx2 = int(round(sum(m["x2"] * max(1e-3, float(m.get("score", 0.5))) for m in members) / w_sum))
+            fy2 = int(round(sum(m["y2"] * max(1e-3, float(m.get("score", 0.5))) for m in members) / w_sum))
+            cluster_rep[best_idx] = (fx1, fy1, fx2, fy2)
+        else:
+            clusters.append([item])
+            cluster_rep.append(box)
+
+    fused: List[Dict[str, Any]] = []
+    for members, (fx1, fy1, fx2, fy2) in zip(clusters, cluster_rep):
+        top = dict(members[0])
+        top["x1"], top["y1"], top["x2"], top["y2"] = fx1, fy1, fx2, fy2
+        # Khung được xác nhận ở nhiều lát cắt nhận boost nhẹ confidence (giới hạn <= 0.99)
+        top["score"] = min(0.99, float(top.get("score", 0.5)) * (1.0 + 0.04 * (len(members) - 1)))
+        fused.append(top)
+    return fused
 
 
 def _run_dual_models_adaptive(
     img: np.ndarray,
 ) -> Tuple[List[Dict[str, Any]], Optional[np.ndarray], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
-    V14.2 Adaptive 2-Slice HD Detector cho ảnh truyện dài ghép 2 trang (vd 1200x2700, h > 1900 & h/w > 1.75):
-    - Thay vì nén cả dải dài 2700px xuống 640x640 (khiến bóng thoại nhỏ bị sót hoặc lệch `bubbleBox`),
-      tự động tách thành 2 lát chồng biên (0..56% và 44..100%) chạy siêu tốc trên RTX 4060 CUDA (+65ms)
-      để tăng GẤP ĐÔI độ nét nhận diện bóng thoại & chữ!
+    V16 Multi-Scale Overlap Tiling + Weighted Boxes Fusion (WBF):
+    - Trang dài (h > 1600 & h/w > 1.55): cắt động 2 lát (1600..3100px) hoặc 3 lát (>3100px) chồng biên 15%.
+    - Trang đôi trải ngang (w > 1450 & w/h > 1.25): cắt 2 lát ngang chồng biên 15% (0..58% và 42..100%).
+    - Gộp kết quả bằng WBF giúp bắt trọn chữ nhỏ sát mép & giữ biên bóng thoại cực khít trên GPU CUDA.
     """
     h, w = img.shape[:2]
-    if h <= 1900 or (float(h) / max(1, w)) <= 1.75:
+    is_tall = h > 1600 and (float(h) / max(1, w)) > 1.55
+    is_wide_spread = (not is_tall) and w > 1450 and (float(w) / max(1, h)) > 1.25
+
+    if not is_tall and not is_wide_spread:
         f_ctd = _DUAL_EXEC.submit(_run_ctd, img)
         f_rt = _DUAL_EXEC.submit(_run_rtdetr, img)
         ctd_blocks, seg_u8 = f_ctd.result()
         rtdetr_bubbles, rt_text_in, rt_text_free = f_rt.result()
         return ctd_blocks, seg_u8, rtdetr_bubbles, rt_text_in, rt_text_free
 
-    y_mid_bot = min(h, int(h * 0.56))
-    y_mid_top = max(0, int(h * 0.44))
-    slices = [(0, y_mid_bot, img[0:y_mid_bot, :]), (y_mid_top, h, img[y_mid_top:h, :])]
+    # Danh sách tile dạng (x0, y0, x1, y1, sub_img)
+    tiles: List[Tuple[int, int, int, int, np.ndarray]] = []
+    if is_tall:
+        n_slices = 3 if h > 3100 else 2
+        overlap_ratio = 0.15
+        step = float(h) / n_slices
+        ov_px = int(round(step * overlap_ratio))
+        for si in range(n_slices):
+            y0 = max(0, int(round(si * step)) - (ov_px if si > 0 else 0))
+            y1 = min(h, int(round((si + 1) * step)) + (ov_px if si < n_slices - 1 else 0))
+            tiles.append((0, y0, w, y1, img[y0:y1, :]))
+    else:
+        x_mid_r = min(w, int(round(w * 0.58)))
+        x_mid_l = max(0, int(round(w * 0.42)))
+        tiles.append((0, 0, x_mid_r, h, img[:, 0:x_mid_r]))
+        tiles.append((x_mid_l, 0, w, h, img[:, x_mid_l:w]))
 
     futs = [
-        (_DUAL_EXEC.submit(_run_ctd, sl_img), _DUAL_EXEC.submit(_run_rtdetr, sl_img), y0, y1)
-        for (y0, y1, sl_img) in slices
+        (_DUAL_EXEC.submit(_run_ctd, sub_img), _DUAL_EXEC.submit(_run_rtdetr, sub_img), x0, y0, x1, y1)
+        for (x0, y0, x1, y1, sub_img) in tiles
     ]
 
     all_ctd: List[Dict[str, Any]] = []
@@ -465,32 +520,34 @@ def _run_dual_models_adaptive(
     seg_full = np.zeros((h, w), dtype=np.uint8)
     has_seg = False
 
-    def _shift(items: List[Dict[str, Any]], dy: int) -> List[Dict[str, Any]]:
+    def _shift_xy(items: List[Dict[str, Any]], dx: int, dy: int) -> List[Dict[str, Any]]:
         out = []
         for it in items:
             c = dict(it)
+            c["x1"] = int(it["x1"]) + dx
+            c["x2"] = int(it["x2"]) + dx
             c["y1"] = int(it["y1"]) + dy
             c["y2"] = int(it["y2"]) + dy
             out.append(c)
         return out
 
-    for f_c, f_r, y0, y1 in futs:
+    for f_c, f_r, x0, y0, x1, y1 in futs:
         c_blks, c_seg = f_c.result()
         r_bub, r_tin, r_tfr = f_r.result()
-        all_ctd.extend(_shift(c_blks, y0))
-        all_bub.extend(_shift(r_bub, y0))
-        all_tin.extend(_shift(r_tin, y0))
-        all_tfree.extend(_shift(r_tfr, y0))
-        if c_seg is not None and c_seg.shape[0] == (y1 - y0) and c_seg.shape[1] == w:
-            seg_full[y0:y1, :] = np.maximum(seg_full[y0:y1, :], c_seg)
+        all_ctd.extend(_shift_xy(c_blks, x0, y0))
+        all_bub.extend(_shift_xy(r_bub, x0, y0))
+        all_tin.extend(_shift_xy(r_tin, x0, y0))
+        all_tfree.extend(_shift_xy(r_tfr, x0, y0))
+        if c_seg is not None and c_seg.shape[0] == (y1 - y0) and c_seg.shape[1] == (x1 - x0):
+            seg_full[y0:y1, x0:x1] = np.maximum(seg_full[y0:y1, x0:x1], c_seg)
             has_seg = True
 
     return (
-        _dedup_box_dicts(all_ctd, 0.40),
+        _wbf_box_dicts(all_ctd, 0.42),
         (seg_full if has_seg else None),
-        _dedup_box_dicts(all_bub, 0.50),
-        _dedup_box_dicts(all_tin, 0.40),
-        _dedup_box_dicts(all_tfree, 0.40),
+        _wbf_box_dicts(all_bub, 0.48),
+        _wbf_box_dicts(all_tin, 0.42),
+        _wbf_box_dicts(all_tfree, 0.42),
     )
 
 

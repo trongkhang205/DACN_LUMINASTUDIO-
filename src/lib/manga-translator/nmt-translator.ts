@@ -149,7 +149,13 @@ export abstract class NMTBaseTranslator {
       try {
         return await this.requestApi(text);
       } catch (e: any) {
-        if (e instanceof EdgeAuthError || e?.message?.includes('Edge Translate Auth') || e?.message?.includes('Edge Auth')) {
+        if (
+          e instanceof EdgeAuthError ||
+          e instanceof RateLimitError ||
+          e?.message?.includes('Edge Translate Auth') ||
+          e?.message?.includes('Edge Auth') ||
+          e?.message?.includes('HTTP error 429')
+        ) {
           throw e;
         }
         console.warn(`[NMT] Lỗi kết nối (thử lại ${attempt + 1}/${retries}):`, e.message || e);
@@ -167,10 +173,22 @@ export abstract class NMTBaseTranslator {
 }
 
 // ==========================================
-// 2. KÊNH GOOGLE DỊCH (Google Free GTX Client)
+// 2. KÊNH GOOGLE DỊCH (Google Free GTX Client + Circuit Breaker 429) [V18-Fix3]
 // ==========================================
+export class RateLimitError extends Error {}
+
 export class GoogleFreeTranslator extends NMTBaseTranslator {
+  private static rateLimitedUntil = 0;
+
+  static isAvailable(): boolean {
+    return Date.now() >= GoogleFreeTranslator.rateLimitedUntil;
+  }
+
   async requestApi(text: string): Promise<string> {
+    if (!GoogleFreeTranslator.isAvailable()) {
+      throw new RateLimitError("Google GTX đang tạm nghỉ sau 429");
+    }
+
     const sl = mapGoogleLang(this.sourceLang);
     const tl = mapGoogleLang(this.targetLang);
 
@@ -178,8 +196,10 @@ export class GoogleFreeTranslator extends NMTBaseTranslator {
       sl
     )}&tl=${encodeURIComponent(tl)}&dt=t`;
 
+    // [V18-GĐ4] Thêm AbortSignal.timeout(12000) tránh treo socket Google Translate vô hạn
     const response = await fetch(url, {
       method: "POST",
+      signal: AbortSignal.timeout(12_000),
       headers: {
         "User-Agent": DEFAULT_USER_AGENT,
         "Content-Type": "application/x-www-form-urlencoded",
@@ -187,6 +207,11 @@ export class GoogleFreeTranslator extends NMTBaseTranslator {
       },
       body: `q=${encodeURIComponent(text)}`,
     });
+
+    if (response.status === 429) {
+      GoogleFreeTranslator.rateLimitedUntil = Date.now() + 5 * 60 * 1000;
+      throw new RateLimitError("Google Translate HTTP error 429");
+    }
 
     if (!response.ok) {
       throw new Error(`Google Translate HTTP error ${response.status}`);
@@ -204,6 +229,59 @@ export class GoogleFreeTranslator extends NMTBaseTranslator {
       .map((chunk: any) => chunk[0]);
 
     return translatedChunks.join("");
+  }
+}
+
+// ==========================================
+// 2B. KÊNH GOOGLE CHROME DICT MIRROR (clients5.google.com) [V18-Fix3]
+// ==========================================
+export class GoogleChromeDictTranslator extends NMTBaseTranslator {
+  private static rateLimitedUntil = 0;
+
+  static isAvailable(): boolean {
+    return Date.now() >= GoogleChromeDictTranslator.rateLimitedUntil;
+  }
+
+  async requestApi(text: string): Promise<string> {
+    if (!GoogleChromeDictTranslator.isAvailable()) {
+      throw new RateLimitError("Google Chrome Dict đang tạm nghỉ sau 429");
+    }
+
+    const sl = mapGoogleLang(this.sourceLang);
+    const tl = mapGoogleLang(this.targetLang);
+
+    const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(
+      sl
+    )}&tl=${encodeURIComponent(tl)}`;
+
+    const response = await fetch(url, {
+      method: "POST",
+      signal: AbortSignal.timeout(12_000),
+      headers: {
+        "User-Agent": DEFAULT_USER_AGENT,
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "*/*",
+      },
+      body: `q=${encodeURIComponent(text)}`,
+    });
+
+    if (response.status === 429) {
+      GoogleChromeDictTranslator.rateLimitedUntil = Date.now() + 5 * 60 * 1000;
+      throw new RateLimitError("Google Chrome Dict HTTP error 429");
+    }
+
+    if (!response.ok) {
+      throw new Error(`Google Chrome Dict HTTP error ${response.status}`);
+    }
+
+    const data = await response.json();
+    // Khi sl xác định: ["translated text"]; khi sl=auto: [["translated text", "detected_lang"]]
+    if (Array.isArray(data) && data.length > 0) {
+      const first = data[0];
+      if (typeof first === "string") return first;
+      if (Array.isArray(first) && typeof first[0] === "string") return first[0];
+    }
+    throw new Error("Dữ liệu trả về từ Google Chrome Dict không đúng định dạng");
   }
 }
 
@@ -240,6 +318,7 @@ export class EdgeFreeTranslator extends NMTBaseTranslator {
     try {
       const resp = await fetch(authUrl, {
         method: "GET",
+        signal: AbortSignal.timeout(8_000),
         headers: {
           "User-Agent": DEFAULT_USER_AGENT,
         },
@@ -293,6 +372,7 @@ export class EdgeFreeTranslator extends NMTBaseTranslator {
 
     const resp = await fetch(url, {
       method: "POST",
+      signal: AbortSignal.timeout(12_000),
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
@@ -336,6 +416,7 @@ export class EdgeFreeTranslator extends NMTBaseTranslator {
 
     const resp = await fetch(url, {
       method: "POST",
+      signal: AbortSignal.timeout(12_000),
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
@@ -379,20 +460,40 @@ export class SmartFreeTranslator {
       return texts;
     }
 
-    // Ưu tiên Google Free Translator trực tiếp (Edge Translate Auth hiện bị Microsoft chặn 404 gây trễ thừa)
-    try {
-      const google = new GoogleFreeTranslator(sourceLang, targetLang);
-      return await google.translateTexts(texts);
-    } catch (googleError: any) {
-      if (EdgeFreeTranslator.isAvailable()) {
-        try {
-          const edge = new EdgeFreeTranslator(sourceLang, targetLang);
-          return await edge.translateBatchDirect(texts);
-        } catch {}
+    // [V18-Fix3] Chuỗi 3 tầng có circuit-breaker 429: GTX -> clients5 dict-chrome-ex -> Edge
+    let lastError: any = null;
+
+    if (GoogleFreeTranslator.isAvailable()) {
+      try {
+        const google = new GoogleFreeTranslator(sourceLang, targetLang);
+        return await google.translateTexts(texts);
+      } catch (err: any) {
+        lastError = err;
+        console.warn("[SmartFreeTranslator] Google GTX lỗi, chuyển sang clients5 mirror:", err?.message);
       }
-      console.error("[SmartFreeTranslator] Google Translator cũng thất bại:", googleError);
-      throw new Error(`Không thể dịch nội dung: ${googleError.message}`);
     }
+
+    if (GoogleChromeDictTranslator.isAvailable()) {
+      try {
+        const chromeDict = new GoogleChromeDictTranslator(sourceLang, targetLang);
+        return await chromeDict.translateTexts(texts);
+      } catch (err: any) {
+        lastError = err;
+        console.warn("[SmartFreeTranslator] Google Chrome Dict lỗi, chuyển sang Edge:", err?.message);
+      }
+    }
+
+    if (EdgeFreeTranslator.isAvailable()) {
+      try {
+        const edge = new EdgeFreeTranslator(sourceLang, targetLang);
+        return await edge.translateBatchDirect(texts);
+      } catch (err: any) {
+        lastError = err;
+      }
+    }
+
+    console.error("[SmartFreeTranslator] Toàn bộ kênh NMT miễn phí thất bại:", lastError);
+    throw new Error(`Không thể dịch nội dung: ${lastError?.message || "NMT unavailable"}`);
   }
 
   /**

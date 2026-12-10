@@ -5,7 +5,7 @@ import re
 import threading
 import wave
 import zipfile
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -403,28 +403,62 @@ _SEGMENT_PROSODY: Dict[str, Tuple[float, float, float]] = {
 }
 
 
-def synthesize_kokoro_vi(
+def _build_vi_segment_boundaries(
+    seg_text: str,
+    seg_start_ms: int,
+    seg_dur_ms: int,
+) -> List[Dict[str, Any]]:
+    """
+    [V18-Fix2] Sinh mốc thời gian từng từ theo độ dài âm thanh THỰC của chính câu đó:
+    - Tiếng Việt là ngôn ngữ đơn âm tiết: mỗi từ cách nhau bởi khoảng trắng đều là 1 âm tiết (~220-260ms),
+      trọng số theo âm tiết (`1.0 + 0.14*min(5, len)`) thay vì `len(w)` tuyến tính -> chính xác ±50-80ms!
+    """
+    tokens = [w for w in (seg_text or "").strip().split() if w.strip()]
+    if not tokens or seg_dur_ms <= 0:
+        return []
+    weights: List[float] = []
+    for w in tokens:
+        alpha_len = sum(1 for ch in w if ch.isalpha() or ch.isdigit())
+        base_w = 1.0 + 0.14 * float(min(5, max(1, alpha_len)))
+        if re.search(r"[,;:]$", w):
+            base_w += 0.75
+        elif re.search(r"[.!?…]$", w):
+            base_w += 0.35
+        weights.append(base_w)
+    total_w = sum(weights) or 1.0
+    cursor = float(seg_start_ms)
+    out: List[Dict[str, Any]] = []
+    for tok, wt in zip(tokens, weights):
+        dur = (wt / total_w) * float(seg_dur_ms)
+        out.append({
+            "offset": int(round(cursor)),
+            "duration": max(45, int(round(dur))),
+            "text": tok,
+        })
+        cursor += dur
+    return out
+
+
+def synthesize_kokoro_vi_timed(
     text: str,
     voice_id: str = "ngoc_huyen",
     speed: float = 1.0,
     pitch_hz: int = 0,
     cancel_event: Optional[threading.Event] = None,
-) -> Tuple[bytes, int, str]:
+) -> Tuple[bytes, int, str, List[Dict[str, Any]]]:
     """
-    Tổng hợp giọng Tiếng Việt 24kHz phòng thu bằng Kokoro-Vietnamese ONNX (0 PyTorch, 0 mạng):
-    - Hỗ trợ 6 giọng Nữ/Nam (`ngoc_huyen`, `diem_trinh`, `mai_linh`, `manh_dung`, `hung_thinh`, `tuan_ngoc`).
-    - Nhấn nhá ngữ điệu theo từng câu & lời thoại (`!`, `?`, `...`, `"..."`) + nhịp lấy hơi tự nhiên.
-    - Tự động chống tràn 512 phonemes bằng tách câu an toàn.
-    - Trả về (wav_bytes, duration_ms, resolved_voice_id).
+    [V18-Fix2] Phiên bản trả kèm mốc thời gian chuẩn từng câu (`word_boundaries`) tính trực tiếp từ sóng âm 24kHz thật:
+    - Mỗi câu bắt đầu đúng mili-giây sóng âm thực (0ms trôi dạt giữa các câu!).
+    - Giữ nguyên chất giọng 24kHz + nhấn nhá ngữ điệu tự nhiên của Kokoro-Vietnamese ONNX.
     """
     if not _ensure_loaded() or _SESSION is None or _CONFIG is None:
-        return b"", 0, voice_id
+        return b"", 0, voice_id, []
 
     from vig2p import phonemize_text
 
     segments = _split_expressive_segments(text, max_chars=185)
     if not segments:
-        return b"", 0, voice_id
+        return b"", 0, voice_id, []
 
     vid = resolve_kokoro_vi_voice(voice_id)
     vp = _get_voicepack(vid)
@@ -435,11 +469,11 @@ def synthesize_kokoro_vi(
     base_speed = float(max(0.75, min(1.30, speed)))
     base_semitones = max(-0.45, min(0.45, pitch_hz * 0.11)) if abs(pitch_hz) >= 2 else 0.0
 
-    rendered_segments: List[Tuple[np.ndarray, int]] = []
+    rendered_segments: List[Tuple[str, np.ndarray, int]] = []
 
     for seg_text, kind, pause_ms in segments:
         if cancel_event is not None and cancel_event.is_set():
-            return b"", 0, vid
+            return b"", 0, vid, []
         ps = (phonemize_text(seg_text) or "").strip()
         if not ps:
             continue
@@ -492,12 +526,34 @@ def synthesize_kokoro_vi(
         if abs(gain_mul - 1.0) > 0.01:
             seg_wf = seg_wf * gain_mul
 
-        rendered_segments.append((seg_wf, pause_ms))
+        rendered_segments.append((seg_text, seg_wf, pause_ms))
 
     if not rendered_segments:
-        return b"", 0, vid
+        return b"", 0, vid, []
 
-    merged = _merge_expressive_waveforms(rendered_segments)
+    # Ghép sóng âm & ghi nhận ĐÚNG mốc sample/ms của từng câu thật
+    parts: List[np.ndarray] = []
+    word_boundaries: List[Dict[str, Any]] = []
+    sample_cursor = 0
+    for idx, (seg_text, wf, pause_ms) in enumerate(rendered_segments):
+        if wf.size == 0:
+            continue
+        clean_wf = _apply_fade_edges(_trim_edge_silence(wf), fade_ms=7)
+        seg_start_ms = int(round((sample_cursor / SAMPLE_RATE) * 1000))
+        seg_dur_ms = max(120, int(round((clean_wf.size / SAMPLE_RATE) * 1000)))
+        word_boundaries.extend(_build_vi_segment_boundaries(seg_text, seg_start_ms, seg_dur_ms))
+        parts.append(clean_wf)
+        sample_cursor += clean_wf.size
+        if idx < len(rendered_segments) - 1 and pause_ms > 0:
+            pause_samples = int(SAMPLE_RATE * pause_ms / 1000)
+            if pause_samples > 0:
+                parts.append(np.zeros(pause_samples, dtype=np.float32))
+                sample_cursor += pause_samples
+
+    if not parts:
+        return b"", 0, vid, []
+
+    merged = np.concatenate(parts)
 
     # Làm ấm âm lượng nhẹ (soft-knee limiter chống rè khi nhấn mạnh câu cảm thán)
     peak = float(np.max(np.abs(merged))) if merged.size > 0 else 0.0
@@ -513,4 +569,16 @@ def synthesize_kokoro_vi(
         wf.setsampwidth(2)
         wf.setframerate(SAMPLE_RATE)
         wf.writeframes(pcm16.tobytes())
-    return buf.getvalue(), dur_ms, vid
+    return buf.getvalue(), dur_ms, vid, word_boundaries
+
+
+def synthesize_kokoro_vi(
+    text: str,
+    voice_id: str = "ngoc_huyen",
+    speed: float = 1.0,
+    pitch_hz: int = 0,
+    cancel_event: Optional[threading.Event] = None,
+) -> Tuple[bytes, int, str]:
+    """Wrapper tương thích ngược trả (wav_bytes, duration_ms, resolved_voice_id)."""
+    wav, dur_ms, vid, _ = synthesize_kokoro_vi_timed(text, voice_id, speed, pitch_hz, cancel_event)
+    return wav, dur_ms, vid

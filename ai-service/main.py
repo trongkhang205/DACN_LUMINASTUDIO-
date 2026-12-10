@@ -23,7 +23,24 @@ from inpainter import inpaint_bubbles
 from typesetter import typeset_image
 from translator import translate_bubbles_context, translate_batch_text_only
 from key_router import get_gemini_keys
+import httpx
 from tts_engine import synthesize_tts, warmup_local_tts_background
+from crawler_engine import (
+    fetch_chapters_batch as crawl_fetch_chapters_batch,
+    fetch_html_fast as crawl_fetch_html_fast,
+    fetch_paginated_toc_html as crawl_fetch_paginated_toc,
+    is_safe_http_url as crawl_is_safe_url,
+    HAS_CURL_CFFI,
+)
+from mangadex_adapter import (
+    search_mangadex,
+    get_mangadex_metadata,
+    fetch_mangadex_chapters_images,
+)
+from lncrawl_adapter import (
+    inspect_lncrawl_novel,
+    fetch_lncrawl_chapters_batch,
+)
 from manga_onnx_detector import warmup_manga_v11_sync
 from lama_onnx_inpainter import warmup_lama_256_sync
 
@@ -53,19 +70,28 @@ load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 load_dotenv()
 
 AI_SERVICE_SECRET = os.getenv("AI_SERVICE_SECRET", "")
-# V13 Native CUDA 1-Wave 5-Pool: cho phép 5 lô Manga AI song song khớp 1-1 với 5 bể Gemini Vision độc lập!
-# Tensor chạy trên 8 GB VRAM RTX 4060 (kSameAsRequested), RAM 16 GB chỉ dùng ~1.1 GB -> trọn 24-30 trang < 10s!
-AI_SEMAPHORE = asyncio.Semaphore(6)
+# ═══ [V19-Bulkhead] Cô lập 3 hàng đợi độc lập theo đặc tính tài nguyên ═══
+# 1) GPU Manga (CTD + RT-DETR + LaMa + Gemini Vision): tối đa 5 luồng song song vừa khít 8GB VRAM
+# 2) TTS CPU (Kokoro-VI + Edge-TTS): tối đa 6 luồng, KHÔNG BAO GIỜ bị Manga GPU hay Crawler chặn
+# 3) Crawler I/O (curl_cffi / lncrawl / MangaDex): tối đa 6 luồng tránh cạn socket/RAM
+GPU_MANGA_SEMAPHORE = asyncio.Semaphore(5)
+TEXT_TYPESET_SEMAPHORE = asyncio.Semaphore(12)  # [V21-PreTranslateTurbo] Dịch text & Typeset CPU không đụng GPU
+TTS_CPU_SEMAPHORE = asyncio.Semaphore(6)
+CRAWLER_IO_SEMAPHORE = asyncio.Semaphore(6)
+AI_SEMAPHORE = GPU_MANGA_SEMAPHORE  # Tương thích ngược
+
+_raw_cors = os.getenv("AI_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+CORS_ORIGINS = [o.strip() for o in _raw_cors.split(",") if o.strip()]
 
 app = FastAPI(
     title="Lumina Studio AI Microservice",
-    description="Hệ thống Tự động Dịch thuật & Bản địa hóa Truyện Tranh Đa Ngôn Ngữ + Edge-TTS WordBoundary (v2.1)",
-    version="2.1.0",
+    description="Hệ thống Tự động Dịch thuật & Bản địa hóa Truyện Tranh Đa Ngôn Ngữ + Edge-TTS WordBoundary (v2.2 Bulkhead)",
+    version="2.2.0",
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "X-Internal-API-Key"],
@@ -140,10 +166,15 @@ def health_check():
     return {
         "status": "healthy",
         "service": "Lumina Studio AI Pipeline",
-        "version": "2.1.0",
+        "version": "2.2.0",
         "auth_protected": bool(AI_SERVICE_SECRET),
         "gemini_keys_pool": len(get_gemini_keys()),
-        "max_concurrency": 6,
+        "max_concurrency": 5,
+        "bulkheads": {
+            "gpu_manga": {"limit": 5, "free": getattr(GPU_MANGA_SEMAPHORE, "_value", None)},
+            "tts_cpu": {"limit": 6, "free": getattr(TTS_CPU_SEMAPHORE, "_value", None)},
+            "crawler_io": {"limit": 6, "free": getattr(CRAWLER_IO_SEMAPHORE, "_value", None)},
+        },
         "models": [
             "Hybrid-Vision/OpenCV-Detector",
             "Webtoon-Auto-Slicer",
@@ -151,7 +182,7 @@ def health_check():
             "Multi-Lang-Context-Translator+Glossary",
             "Oval-Aware-Adaptive-Inpainter",
             "Multi-Lang-Oval-Typesetter",
-            "Edge-TTS-WordBoundary-Python",
+            "Kokoro-VI-24kHz+Edge-TTS-WordBoundary",
         ],
     }
 
@@ -215,13 +246,14 @@ async def api_inpaint(
     contents = await _read_bounded_upload(file)
     img = _decode_valid_image(contents)
     bubbles = _parse_json_param(bubbles_json, "bubbles_json") or []
-    try:
-        inpainted = await asyncio.to_thread(inpaint_bubbles, img, bubbles, quality_mode)
-        ok, buf = cv2.imencode(".jpg", inpainted)
-        b64 = base64.b64encode(buf).decode("utf-8") if ok else ""
-        return {"status": "SUCCESS", "inpainted_image_base64": f"data:image/jpeg;base64,{b64}"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    async with GPU_MANGA_SEMAPHORE:
+        try:
+            inpainted = await asyncio.to_thread(inpaint_bubbles, img, bubbles, quality_mode)
+            ok, buf = cv2.imencode(".jpg", inpainted)
+            b64 = base64.b64encode(buf).decode("utf-8") if ok else ""
+            return {"status": "SUCCESS", "inpainted_image_base64": f"data:image/jpeg;base64,{b64}"}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/api/v1/typeset")
@@ -235,14 +267,15 @@ async def api_typeset(
     img = _decode_valid_image(contents)
     bubbles = _parse_json_param(bubbles_json, "bubbles_json") or []
     text_style = _parse_json_param(text_style_json, "text_style_json")
-    try:
-        final_pil = await asyncio.to_thread(typeset_image, img, bubbles, target_lang, text_style)
-        out = io.BytesIO()
-        final_pil.save(out, format="JPEG", quality=92)
-        b64 = base64.b64encode(out.getvalue()).decode("utf-8")
-        return {"status": "SUCCESS", "final_image_base64": f"data:image/jpeg;base64,{b64}", "bubbles": bubbles}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    async with TEXT_TYPESET_SEMAPHORE:
+        try:
+            final_pil = await asyncio.to_thread(typeset_image, img, bubbles, target_lang, text_style)
+            out = io.BytesIO()
+            final_pil.save(out, format="JPEG", quality=92)
+            b64 = base64.b64encode(out.getvalue()).decode("utf-8")
+            return {"status": "SUCCESS", "final_image_base64": f"data:image/jpeg;base64,{b64}", "bubbles": bubbles}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/api/v1/pipeline/process-page")
@@ -292,7 +325,7 @@ class TranslateBatchRequest(BaseModel):
 @app.post("/api/v1/translate-batch")
 async def api_translate_batch(req: TranslateBatchRequest):
     """Dịch gộp văn bản tối đa 8 trang đã cache nền (Tầng Cache 1) trong 1 lượt LLM -> đổi ngôn ngữ 24 trang trong ~4-6s!"""
-    async with AI_SEMAPHORE:
+    async with TEXT_TYPESET_SEMAPHORE:
         res = await asyncio.to_thread(
             translate_batch_text_only,
             req.pages_bubbles,
@@ -394,15 +427,20 @@ async def api_edge_tts(req: EdgeTTSRequest, request: Request):
 
     watcher = asyncio.create_task(_watch_disconnect())
     try:
-        return await synthesize_tts(
-            text=text,
-            voice=req.voice,
-            rate=req.rate,
-            pitch=req.pitch,
-            prefer_local=req.prefer_local,
-            force_skip_tier=req.force_skip_tier,
-            cancel_event=cancel_event,
-        )
+        async with TTS_CPU_SEMAPHORE:
+            if cancel_event.is_set() or await request.is_disconnected():
+                raise HTTPException(status_code=499, detail="Client disconnected")
+            return await synthesize_tts(
+                text=text,
+                voice=req.voice,
+                rate=req.rate,
+                pitch=req.pitch,
+                prefer_local=req.prefer_local,
+                force_skip_tier=req.force_skip_tier,
+                cancel_event=cancel_event,
+            )
+    except HTTPException:
+        raise
     except asyncio.CancelledError:
         raise HTTPException(status_code=499, detail="Client disconnected")
     except Exception as e:
@@ -410,6 +448,170 @@ async def api_edge_tts(req: EdgeTTSRequest, request: Request):
     finally:
         cancel_event.set()
         watcher.cancel()
+
+
+class CrawlFetchHtmlRequest(BaseModel):
+    url: str
+    referer: str = ""
+    cookie: str = ""
+    user_agent: str = ""
+    allow_playwright: bool = False
+
+
+class CrawlChapterItem(BaseModel):
+    url: str
+    title: str = ""
+
+
+class CrawlChaptersBatchRequest(BaseModel):
+    chapters: List[CrawlChapterItem]
+    story_type: int = 0
+    referer: str = ""
+    cookie: str = ""
+    user_agent: str = ""
+    custom_content_selector: str = ""
+    concurrency: int = 8
+    filter_banners: bool = True
+
+
+@app.post("/api/v1/crawl/fetch-html")
+async def api_crawl_fetch_html(req: CrawlFetchHtmlRequest):
+    ok, reason = crawl_is_safe_url(req.url)
+    if not ok:
+        raise HTTPException(status_code=403, detail=reason)
+    async with CRAWLER_IO_SEMAPHORE:
+        async with httpx.AsyncClient(http2=True, follow_redirects=True, verify=False) as client:
+            html, status = await crawl_fetch_html_fast(
+                client,
+                req.url,
+                referer=req.referer,
+                cookie=req.cookie,
+                user_agent=req.user_agent,
+                allow_playwright=req.allow_playwright,
+            )
+            return {"ok": status == 200 and len(html) > 200, "status": status, "html": html}
+
+
+@app.post("/api/v1/crawl/fetch-chapters-batch")
+async def api_crawl_chapters_batch(req: CrawlChaptersBatchRequest):
+    if not req.chapters or len(req.chapters) > 60:
+        raise HTTPException(status_code=400, detail="Batch hỗ trợ từ 1 đến 60 chương mỗi lượt")
+    payload = [{"url": c.url, "title": c.title} for c in req.chapters]
+    async with CRAWLER_IO_SEMAPHORE:
+        return await crawl_fetch_chapters_batch(
+            chapters=payload,
+            story_type=req.story_type,
+            referer=req.referer,
+            cookie=req.cookie,
+            user_agent=req.user_agent,
+            custom_content_selector=req.custom_content_selector,
+            concurrency=req.concurrency,
+            filter_banners=req.filter_banners,
+        )
+
+
+class CrawlPaginatedTocRequest(BaseModel):
+    url: str
+    referer: str = ""
+    cookie: str = ""
+    user_agent: str = ""
+    max_pages: int = 12
+    allow_playwright: bool = True
+
+
+class MangaDexMetadataRequest(BaseModel):
+    url: str
+    lang: str = "vi"
+    max_chapters: int = 0
+
+
+class MangaDexChapterItem(BaseModel):
+    id: str = ""
+    url: str = ""
+    title: str = ""
+
+
+class MangaDexChaptersImagesRequest(BaseModel):
+    chapters: List[MangaDexChapterItem]
+    data_saver: bool = False
+
+
+class LnCrawlInspectRequest(BaseModel):
+    url: str
+    max_chapters: int = 0
+    allow_generic: bool = False
+
+
+class LnCrawlFetchChaptersRequest(BaseModel):
+    novel_url: str
+    chapters: List[CrawlChapterItem]
+
+
+@app.post("/api/v1/crawl/fetch-paginated-toc")
+async def api_crawl_paginated_toc(req: CrawlPaginatedTocRequest):
+    ok, reason = crawl_is_safe_url(req.url)
+    if not ok:
+        raise HTTPException(status_code=403, detail=reason)
+    async with CRAWLER_IO_SEMAPHORE:
+        return await crawl_fetch_paginated_toc(
+            start_url=req.url,
+            referer=req.referer,
+            cookie=req.cookie,
+            user_agent=req.user_agent,
+            max_pages=req.max_pages,
+            allow_playwright=req.allow_playwright,
+        )
+
+
+@app.get("/api/v1/crawl/mangadex/search")
+async def api_crawl_mangadex_search(q: str = "", lang: str = "vi", limit: int = 10):
+    async with CRAWLER_IO_SEMAPHORE:
+        items = await search_mangadex(query=q, lang=lang, limit=limit)
+        return {"ok": True, "items": items}
+
+
+@app.post("/api/v1/crawl/mangadex/metadata")
+async def api_crawl_mangadex_metadata(req: MangaDexMetadataRequest):
+    async with CRAWLER_IO_SEMAPHORE:
+        return await get_mangadex_metadata(
+            url_or_id=req.url,
+            lang=req.lang,
+            max_chapters=req.max_chapters,
+        )
+
+
+@app.post("/api/v1/crawl/mangadex/chapter-images")
+async def api_crawl_mangadex_chapter_images(req: MangaDexChaptersImagesRequest):
+    if not req.chapters or len(req.chapters) > 30:
+        raise HTTPException(status_code=400, detail="Batch MangaDex hỗ trợ 1-30 chương mỗi lượt")
+    payload = [{"id": c.id, "url": c.url, "title": c.title} for c in req.chapters]
+    async with CRAWLER_IO_SEMAPHORE:
+        return await fetch_mangadex_chapters_images(chapters=payload, data_saver=req.data_saver)
+
+
+@app.post("/api/v1/crawl/lncrawl/inspect")
+async def api_crawl_lncrawl_inspect(req: LnCrawlInspectRequest):
+    ok, reason = crawl_is_safe_url(req.url)
+    if not ok:
+        raise HTTPException(status_code=403, detail=reason)
+    async with CRAWLER_IO_SEMAPHORE:
+        return await inspect_lncrawl_novel(
+            url=req.url,
+            max_chapters=req.max_chapters,
+            allow_generic=req.allow_generic,
+        )
+
+
+@app.post("/api/v1/crawl/lncrawl/fetch-chapters")
+async def api_crawl_lncrawl_fetch_chapters(req: LnCrawlFetchChaptersRequest):
+    ok, reason = crawl_is_safe_url(req.novel_url)
+    if not ok:
+        raise HTTPException(status_code=403, detail=reason)
+    if not req.chapters or len(req.chapters) > 40:
+        raise HTTPException(status_code=400, detail="Batch lncrawl hỗ trợ 1-40 chương mỗi lượt")
+    payload = [{"url": c.url, "title": c.title} for c in req.chapters]
+    async with CRAWLER_IO_SEMAPHORE:
+        return await fetch_lncrawl_chapters_batch(novel_url=req.novel_url, chapters=payload)
 
 
 if __name__ == "__main__":

@@ -289,9 +289,21 @@ class MangaLocalizationPipeline:
 
             def _do_batch_inpaint():
                 ti = time.perf_counter()
-                out_imgs = []
-                for p in active_pages:
-                    out_imgs.append(inpaint_bubbles(p["img_cv"], p["inpaint_bubbles"], quality_mode=self.quality_mode))
+                # [V19-MangaSpeed] Chạy song song bước phân tích/tô bóng đơn sắc trên CPU nhiều luồng
+                # (LaMa GPU vẫn tự đồng bộ an toàn tuyệt đối qua LAMA_GPU_LOCK bên trong)
+                if len(active_pages) > 1:
+                    with ThreadPoolExecutor(max_workers=min(4, len(active_pages))) as inp_pool:
+                        out_imgs = list(
+                            inp_pool.map(
+                                lambda p: inpaint_bubbles(p["img_cv"], p["inpaint_bubbles"], quality_mode=self.quality_mode),
+                                active_pages,
+                            )
+                        )
+                else:
+                    out_imgs = [
+                        inpaint_bubbles(p["img_cv"], p["inpaint_bubbles"], quality_mode=self.quality_mode)
+                        for p in active_pages
+                    ]
                 return out_imgs, int((time.perf_counter() - ti) * 1000)
 
             with ThreadPoolExecutor(max_workers=2) as pool:

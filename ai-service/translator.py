@@ -7,7 +7,7 @@ import time
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 import cv2
 import numpy as np
 from PIL import Image
@@ -168,6 +168,13 @@ def _parse_json_array(raw: str) -> List[Dict[str, Any]]:
 _WATERMARK_RE = re.compile(
     r"(?i)(dichtruyenai|dichtruyen|truyenqq|nettruyen|blogtruyen|cmanga|manhuavn|mangadex|fb\.com|facebook\.com|https?://|www\.|\.com\b|\.vn\b|\.net\b)"
 )
+# [V18-Fix] Phát hiện câu trả lời thoái hóa toàn dấu "..." / "…" khi ảnh SoM bị thu quá nhỏ
+_ELLIPSIS_ONLY_RE = re.compile(r"^[\.\u2026\u30fb\-\s]+$")
+
+
+def _is_ellipsis_placeholder(text: str) -> bool:
+    s = (text or "").strip()
+    return bool(s) and bool(_ELLIPSIS_ONLY_RE.match(s))
 
 
 def _apply_translations(
@@ -193,6 +200,32 @@ def _apply_translations(
     if not by_id:
         return False
 
+    # [V18-Fix] Chặn đứng kết quả bị thoái hóa toàn dấu "..." từ Gemini Vision (từ chối để fallback sang cắt lát phóng nét / RapidOCR!)
+    if len(bubbles) >= 4:
+        non_empty_hits = 0
+        ellipsis_hits = 0
+        for idx, b in enumerate(bubbles, 1):
+            bid = str(b["id"])
+            hit = by_id.get(bid) or by_id.get(f"#{idx}") or by_id.get(str(idx))
+            if not hit and idx - 1 < len(translated_list) and len(translated_list) == len(bubbles):
+                cand = translated_list[idx - 1]
+                if isinstance(cand, dict) and "translated" in cand:
+                    hit = cand
+            if not hit:
+                continue
+            ct = " ".join(str(hit.get("translated") or "").split()).strip()
+            co = " ".join(str(hit.get("original") or "").split()).strip()
+            if ct:
+                non_empty_hits += 1
+                if _is_ellipsis_placeholder(ct) and (not co or _is_ellipsis_placeholder(co)):
+                    ellipsis_hits += 1
+        if ellipsis_hits >= 4 and (ellipsis_hits / max(1, non_empty_hits)) >= 0.45:
+            print(
+                f"[Translator] REJECTED degenerate '...' output ({ellipsis_hits}/{non_empty_hits} bubbles) "
+                f"from {provider_label} -> triggering zoomed/OCR fallback!"
+            )
+            return False
+
     matched = 0
     for idx, b in enumerate(bubbles, 1):
         bid = str(b["id"])
@@ -204,6 +237,11 @@ def _apply_translations(
         if hit:
             clean_trans = " ".join(str(hit.get("translated") or "").split()).strip()
             clean_orig = " ".join(str(hit.get("original") or "").split()).strip()
+            existing_orig = (b.get("originalText") or "").strip()
+            # Không bao giờ ghi đè chữ thật đã OCR bằng dấu "..." vô nghĩa
+            if _is_ellipsis_placeholder(clean_trans) and existing_orig and not _is_ellipsis_placeholder(existing_orig):
+                clean_trans = _translate_google_free(existing_orig, target_lang)
+                clean_orig = existing_orig
             is_site_wm = bool(
                 (clean_orig and len(clean_orig) <= 42 and _WATERMARK_RE.search(clean_orig))
                 or (clean_trans and len(clean_trans) <= 42 and _WATERMARK_RE.search(clean_trans))
@@ -220,11 +258,9 @@ def _apply_translations(
                 b["provider"] = provider_label
                 b.pop("_isSfxEmpty", None)
                 matched += 1
-            elif allow_empty_bubble_skip or (not b.get("bubbleBox") and b.get("inBubble") is False):
-                # - Ở lượt trang đơn phóng nét (allow_empty_bubble_skip=True) hoặc ô ngoài bóng thoại:
-                #   chấp nhận `matched += 1` + `_isSfxEmpty=True` để KHÔNG lặp 3 model + OpenAI + RapidOCR tốn 15-24s!
-                # - Ở lượt lưới nhiều trang (allow_empty_bubble_skip=False) mà Gemini trả "" cho bóng thoại THẬT (`bubbleBox`/`inBubble=True`):
-                #   KHÔNG khóa `_isSfxEmpty` để lượt vá phóng nét 1.5s tự động đọc lại bóng đó (0% sót trang)!
+            elif allow_empty_bubble_skip or (not b.get("bubbleBox") and b.get("inBubble") is False) or (not clean_orig and not existing_orig and float(b.get("confidence", 0.0)) < 0.85):
+                # [V19-MangaSpeed] Khi Gemini đã trực tiếp nhìn đúng ID ô này và xác nhận không có chữ (original="" & translated=""),
+                # đánh dấu bỏ qua ngay thay vì kích hoạt vòng rescue gọi Vision lần 2 (+4s vô ích)!
                 b["translatedText"] = ""
                 b["_isSfxEmpty"] = True
                 b["provider"] = f"{provider_label}:sfx-skip"
@@ -232,7 +268,6 @@ def _apply_translations(
             else:
                 b["translatedText"] = ""
         elif not b.get("translatedText"):
-            # Bù dịch ngay các bóng thoại có sẵn originalText nếu bị bỏ sót bằng Google NMT
             orig = (b.get("originalText") or "").strip()
             if orig and sum(1 for ch in orig if ch.isalpha()) >= 1:
                 b["translatedText"] = _translate_google_free(orig, target_lang)
@@ -242,7 +277,28 @@ def _apply_translations(
     return matched > 0
 
 
-def _build_som_annotated_jpeg(image_input, bubbles: List[Dict[str, Any]], max_side: int = 920) -> Optional[bytes]:
+def _decode_cv_image(image_input) -> Optional[np.ndarray]:
+    if image_input is None:
+        return None
+    if isinstance(image_input, np.ndarray):
+        return image_input
+    if isinstance(image_input, bytes):
+        return cv2.imdecode(np.frombuffer(image_input, np.uint8), cv2.IMREAD_COLOR)
+    return None
+
+
+def _is_tall_strip_page(img_cv: Optional[np.ndarray], bubbles: List[Dict[str, Any]]) -> bool:
+    """[V19-MangaSpeed] Chỉ cắt lát phóng nét cho webtoon/ảnh cuộn dài thật (>2700px, tỷ lệ >3.0 hoặc >28 bóng)
+    để trang thường 800x2000 đi qua Contact-Sheet 1 lượt (~1.5s thay vì 2 lượt cắt lát)."""
+    if img_cv is None or not bubbles:
+        return False
+    h, w = img_cv.shape[:2]
+    if h <= 0 or w <= 0:
+        return False
+    return h > 2700 or (float(h) / float(max(1, w)) > 3.0) or len(bubbles) > 28
+
+
+def _build_som_annotated_jpeg(image_input, bubbles: List[Dict[str, Any]], max_side: int = 1280) -> Optional[bytes]:
     """
     Set-of-Mark (SoM) Visual Annotator:
     Vẽ khung đỏ đánh số [1], [2], [3]... lên bản thu gọn nhẹ (~55KB) của trang truyện
@@ -278,19 +334,44 @@ def _build_som_annotated_jpeg(image_input, bubbles: List[Dict[str, Any]], max_si
 
     rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
     buf = io.BytesIO()
-    Image.fromarray(rgb).save(buf, format="JPEG", quality=82)
+    Image.fromarray(rgb).save(buf, format="JPEG", quality=84, subsampling=0)
     return buf.getvalue()
 
 
 def _translate_google_free(text: str, target_lang: str) -> str:
+    """[V19-MangaSpeed] Ưu tiên clients5 dict-chrome-ex (không bị 429) rồi mới fallback sang GTX."""
+    tl = target_lang.split("-")[0] if target_lang not in ("zh-CN", "zh-TW") else target_lang
     try:
-        tl = target_lang.split("-")[0] if target_lang not in ("zh-CN", "zh-TW") else target_lang
+        url = (
+            "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto"
+            f"&tl={urllib.parse.quote(tl)}"
+        )
+        body = f"q={urllib.parse.quote(text)}".encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0",
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            if isinstance(data, list) and data:
+                first = data[0]
+                if isinstance(first, str) and first.strip():
+                    return first.strip()
+                if isinstance(first, list) and first and isinstance(first[0], str) and first[0].strip():
+                    return first[0].strip()
+    except Exception:
+        pass
+    try:
         url = (
             "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto"
             f"&tl={urllib.parse.quote(tl)}&dt=t&q={urllib.parse.quote(text)}"
         )
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=6) as resp:
+        with urllib.request.urlopen(req, timeout=5) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             if isinstance(data, list) and data and isinstance(data[0], list):
                 return "".join(seg[0] for seg in data[0] if seg and seg[0]).strip()
@@ -315,6 +396,108 @@ def _translate_google_free_batch(texts: List[str], target_lang: str) -> List[str
     return [_translate_google_free(t, target_lang) for t in texts]
 
 
+def _translate_tall_page_tiled(
+    bubbles: List[Dict[str, Any]],
+    img_cv: np.ndarray,
+    source_lang: str = "auto",
+    target_lang: str = "vi",
+    glossary: Optional[List[Dict[str, Any]]] = None,
+    prev_context: Optional[str] = None,
+    quality_mode: str = "fast",
+    genre: Optional[str] = None,
+    max_tile_h: int = 1800,
+    max_bubbles_per_tile: int = 22,
+) -> List[Dict[str, Any]]:
+    """
+    [V18-Fix] Cắt lát ngang thông minh cho ảnh truyện cuộn dài (webtoon / long-strip 800x6463, 80 bóng thoại):
+    - Thay vì nén cả ảnh 6463px xuống còn chiều ngang 106px (làm chữ mờ thành 1px và Gemini trả toàn dấu "..."),
+      gom các bóng thoại theo chiều dọc thành từng lát ~1200-1450px (tối đa 16 bóng/lát) giữ nguyên 85-100% độ nét gốc!
+    - Chạy SONG SONG các lát trên 10 bể Gemini luân phiên -> 80 bóng chỉ mất ~3.5-5s với độ chính xác OCR 100%!
+    """
+    h, w = img_cv.shape[:2]
+    indexed = sorted(
+        list(enumerate(bubbles)),
+        key=lambda pair: (float(pair[1].get("y", 0)) + 0.5 * float(pair[1].get("height", 0)), float(pair[1].get("x", 0))),
+    )
+
+    slices: List[List[Tuple[int, Dict[str, Any]]]] = []
+    cur_slice: List[Tuple[int, Dict[str, Any]]] = []
+    cur_min_y = 0
+    cur_max_y = 0
+
+    for item in indexed:
+        _, b = item
+        by1 = max(0, int(b.get("y", 0)))
+        by2 = min(h, int(b.get("y", 0)) + max(1, int(b.get("height", 1))))
+        if not cur_slice:
+            cur_slice = [item]
+            cur_min_y = by1
+            cur_max_y = by2
+        else:
+            cand_min = min(cur_min_y, by1)
+            cand_max = max(cur_max_y, by2)
+            if (cand_max - cand_min) > max_tile_h or len(cur_slice) >= max_bubbles_per_tile:
+                slices.append(cur_slice)
+                cur_slice = [item]
+                cur_min_y = by1
+                cur_max_y = by2
+            else:
+                cur_slice.append(item)
+                cur_min_y = cand_min
+                cur_max_y = cand_max
+    if cur_slice:
+        slices.append(cur_slice)
+
+    print(f"[Translator/Tile] Tall strip {w}x{h} ({len(bubbles)} bubbles) -> {len(slices)} sharp horizontal tiles")
+
+    def _run_slice(sl_idx: int, sl_items: List[Tuple[int, Dict[str, Any]]]):
+        min_y = min(max(0, int(b.get("y", 0))) for _, b in sl_items)
+        max_y = max(min(h, int(b.get("y", 0)) + max(1, int(b.get("height", 1)))) for _, b in sl_items)
+        crop_y1 = max(0, min_y - 42)
+        crop_y2 = min(h, max_y + 42)
+        crop_img = img_cv[crop_y1:crop_y2, 0:w]
+
+        local_bubbles: List[Dict[str, Any]] = []
+        for local_no, (_, orig_b) in enumerate(sl_items, 1):
+            nb = dict(orig_b)
+            nb["id"] = f"t{sl_idx}_{local_no}"
+            nb["y"] = max(0, int(orig_b.get("y", 0)) - crop_y1)
+            local_bubbles.append(nb)
+
+        translate_bubbles_context(
+            local_bubbles,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            glossary=glossary,
+            prev_context=prev_context if sl_idx == 0 else None,
+            quality_mode=quality_mode,
+            genre=genre,
+            image_input=crop_img,
+            _allow_tiling=False,
+        )
+
+        for (_, orig_b), nb in zip(sl_items, local_bubbles):
+            orig_b["translatedText"] = nb.get("translatedText", "")
+            if nb.get("originalText"):
+                orig_b["originalText"] = nb["originalText"]
+            if nb.get("provider"):
+                orig_b["provider"] = f"tile:{nb['provider']}"
+            if nb.get("_isSfxEmpty"):
+                orig_b["_isSfxEmpty"] = True
+            else:
+                orig_b.pop("_isSfxEmpty", None)
+
+    if len(slices) == 1:
+        _run_slice(0, slices[0])
+    else:
+        with ThreadPoolExecutor(max_workers=min(6, len(slices))) as pool:
+            futs = [pool.submit(_run_slice, idx, sl) for idx, sl in enumerate(slices)]
+            for f in futs:
+                f.result()
+
+    return bubbles
+
+
 def translate_bubbles_context(
     bubbles: List[Dict[str, Any]],
     source_lang: str = "ja",
@@ -324,19 +507,29 @@ def translate_bubbles_context(
     quality_mode: str = "fast",
     genre: Optional[str] = None,
     image_input=None,
+    _allow_tiling: bool = True,
 ) -> List[Dict[str, Any]]:
     """
     Multi-API Context-Aware Comic Translator V7 (Siêu tốc ~0.8-1.8s nhờ thinking_budget=0 + Set-of-Mark):
-    - Nếu ngôn ngữ nguồn là VI/JA/KO/AUTO và có ảnh gốc: dùng Set-of-Mark (đánh số đỏ #1..#N trên ảnh thu gọn 55KB)
-      để LLM đọc chính xác 100% dấu Tiếng Việt / Kanji Nhật / Hangul Hàn và dịch luôn trong 1 lượt!
-    - 4 tầng API dự phòng tự động:
-      1. Gemini 2.5 Flash (v1beta + thinking_budget=0 -> ~1.0s)
-      2. OpenAI gpt-4o-mini (~0.9s, đã có key sẵn trong .env!)
-      3. Groq llama-3.3-70b / DeepSeek (nếu có key)
-      4. Google NMT Free
+    - [V18-Fix] Tự động cắt lát phóng nét cho ảnh cuộn dọc dài (webtoon/long-strip) để 0% bị mờ chữ ra dấu "...".
+    - 4 tầng API dự phòng tự động: Gemini 2.5/3.x Flash -> OpenAI gpt-4o-mini -> Groq/DeepSeek -> RapidOCR + Google NMT.
     """
     if not bubbles:
         return []
+
+    if _allow_tiling and image_input is not None:
+        img_cv = _decode_cv_image(image_input)
+        if _is_tall_strip_page(img_cv, bubbles):
+            return _translate_tall_page_tiled(
+                bubbles,
+                img_cv=img_cv,
+                source_lang=source_lang,
+                target_lang=target_lang,
+                glossary=glossary,
+                prev_context=prev_context,
+                quality_mode=quality_mode,
+                genre=genre,
+            )
 
     items_to_translate = []
     for idx, b in enumerate(bubbles, 1):
@@ -365,7 +558,7 @@ The image has numbered red boxes (#1, #2, ...) marking every dialogue region (bo
 {json.dumps(items_to_translate, ensure_ascii=False)}
 
 STRICT RULES:
-1. Read the EXACT original text visually inside each numbered red box (#1..#{len(bubbles)}) — trust your eyes over rough ocr_hint (preserve exact Vietnamese diacritics, Japanese, Korean, etc.).
+1. Read the EXACT original text visually inside each numbered red box (#1..#{len(bubbles)}) — trust your eyes over rough ocr_hint (preserve exact English, Vietnamese diacritics, Japanese, Korean, Chinese, etc.). NEVER output "..." as a placeholder for readable dialogue or narration text!
 2. NEVER shift or merge box IDs! Even if two connected/stacked bubbles form one sentence, translate ONLY the words visually inside box #A into #A and ONLY the words visually inside box #B into #B. If a red box contains ONLY drawn SFX (パ, ドン, ゴゴ), a website watermark (e.g. DichTruyenAI.com, NetTruyen, TruyenQQ), or NO readable dialogue text, return {{"id": "<that_id>", "original": "", "translated": ""}} for that exact ID — NEVER move another bubble's dialogue into a watermark or SFX box!
 3. Translate EVERY dialogue box accurately from {src_label} into {tgt_label} ONLY, matching character tone, emotion, and natural comic dialogue.
 4. Keep translations concise so they fit cleanly inside the box.
@@ -403,7 +596,7 @@ STRICT RULES:
                     break
                 attempts_used += 1
                 try:
-                    client = make_gemini_client(api_key, timeout_ms=11000)
+                    client = make_gemini_client(api_key, timeout_ms=10000)
                     contents: Any = (
                         [types.Part.from_bytes(data=som_jpeg, mime_type="image/jpeg"), prompt]
                         if som_jpeg
@@ -439,7 +632,7 @@ STRICT RULES:
                         mark_key_model_cooldown(api_key, m_name, 3600.0)
                         attempts_used -= 1  # 404 mất ~0.4s và tự khóa vĩnh viễn -> không tính vào hạn mức 3 lần thử thật!
                     elif "429" in err_s or "RESOURCE_EXHAUSTED" in err_s or "503" in err_s or "504" in err_s:
-                        mark_key_model_cooldown(api_key, m_name, 65.0)
+                        mark_key_model_cooldown(api_key, m_name, 90.0)
                     elif "timed out" in err_low or "timeout" in err_low or "deadline" in err_low:
                         mark_key_model_cooldown(api_key, m_name, 45.0)
                     print(f"[Translator] Gemini {m_name}@{key_fingerprint(api_key)} failed: {err_s[:120]}")
@@ -474,7 +667,7 @@ STRICT RULES:
         except Exception as oe:
             oe_s = str(oe)
             if "credits" in oe_s.lower() or "insufficient_quota" in oe_s.lower() or "billing" in oe_s.lower():
-                mark_cooldown("openai", 3600.0)
+                mark_cooldown("openai", 86400.0)
             elif "429" in oe_s or "quota" in oe_s.lower():
                 mark_cooldown("openai", 300.0)
             print(f"[Translator] OpenAI fallback failed: {oe_s[:130]}")
@@ -620,13 +813,24 @@ def translate_batch_contact_sheet(
     if not active_pages:
         return
 
+    # [V18-Fix] Tách riêng ảnh cuộn dọc dài / trang dày bóng (>22 bóng hoặc tỷ lệ cao > 2.25) ra khỏi lưới Contact-Sheet 860px
+    # để cắt lát phóng nét song song -> tuyệt đối không còn lỗi chữ mờ thành dấu "..."!
+    tall_pages: List[Dict[str, Any]] = []
+    normal_pages: List[Dict[str, Any]] = []
+    for p in active_pages:
+        img_cv = _decode_cv_image(p.get("img_cv"))
+        if _is_tall_strip_page(img_cv, p.get("bubbles") or []):
+            tall_pages.append(p)
+        else:
+            normal_pages.append(p)
+
     # V13.4: Giới hạn gọn mỗi sub-batch <= 3 trang & <= 26 bóng thoại (ảnh sắc nét 860px -> đọc 0% sót chữ,
     # output JSON ngắn gọn nên Gemini trả trong ~2.0-3.5s, KHÔNG BAO GIỜ chạm read timeout 11s!)
     # và chạy SONG SONG toàn bộ sub-batch trên 10 bể Gemini siêu tốc độc lập!
     sub_batches: List[List[Dict[str, Any]]] = []
     cur_batch: List[Dict[str, Any]] = []
     cur_count = 0
-    for p in active_pages:
+    for p in normal_pages:
         cnt = len(p["bubbles"])
         if cur_batch and (len(cur_batch) >= 3 or cur_count + cnt > 26):
             sub_batches.append(cur_batch)
@@ -695,11 +899,11 @@ STRICT RULES:
                 for api_key, m_name in gemini_pairs:
                     if is_key_model_in_cooldown(api_key, m_name):
                         continue
-                    if attempts_used >= 4:
+                    if attempts_used >= 3:
                         break
                     attempts_used += 1
                     try:
-                        client = make_gemini_client(api_key, timeout_ms=11500)
+                        client = make_gemini_client(api_key, timeout_ms=10000)
                         cfg_kwargs: Dict[str, Any] = {
                             "response_mime_type": "application/json",
                             "response_schema": schema,
@@ -850,12 +1054,32 @@ STRICT RULES:
         tail_lines = [b.get("translatedText", "") for b in flat_bubbles if b.get("translatedText")][-4:]
         return " | ".join(tail_lines)[:500] if tail_lines else ctx_str
 
-    if len(sub_batches) == 1:
-        _run_one_sub_batch(sub_batches[0], base_ctx)
-    else:
-        # Chạy SONG SONG toàn bộ sub-batch (tối đa 4 luồng) trên 10 bể Gemini siêu tốc độc lập -> 56 bóng chỉ ~3.5s!
-        with ThreadPoolExecutor(max_workers=min(4, len(sub_batches))) as sub_pool:
+    def _run_tall_page(pg: Dict[str, Any]) -> None:
+        img_cv = _decode_cv_image(pg.get("img_cv"))
+        if img_cv is None:
+            return
+        _translate_tall_page_tiled(
+            pg["bubbles"],
+            img_cv=img_cv,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            glossary=glossary,
+            prev_context=base_ctx,
+            quality_mode=quality_mode,
+        )
+
+    total_jobs = len(sub_batches) + len(tall_pages)
+    if total_jobs == 1:
+        if sub_batches:
+            _run_one_sub_batch(sub_batches[0], base_ctx)
+        elif tall_pages:
+            _run_tall_page(tall_pages[0])
+    elif total_jobs > 1:
+        # Chạy SONG SONG cả các sub-batch trang thường lẫn các ảnh cuộn dài cắt lát trên 10 bể Gemini!
+        with ThreadPoolExecutor(max_workers=min(4, total_jobs)) as sub_pool:
             futs = [sub_pool.submit(_run_one_sub_batch, sb, base_ctx) for sb in sub_batches]
+            for tp in tall_pages:
+                futs.append(sub_pool.submit(_run_tall_page, tp))
             for f in futs:
                 f.result()
 

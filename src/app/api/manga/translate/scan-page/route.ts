@@ -100,6 +100,7 @@ function saveBase64ToFile(dataUrl: string | undefined, absPath: string): boolean
   return true;
 }
 
+// ═══ [V18-GĐ4] Hỗ trợ chuẩn PNG + JPEG + WebP (VP8 / VP8L / VP8X) để tính tọa độ % bóng thoại chuẩn xác 100% ═══
 function getImageDimensions(buf: Buffer): { width: number; height: number } {
   if (buf.length > 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
     return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
@@ -113,10 +114,56 @@ function getImageDimensions(buf: Buffer): { width: number; height: number } {
         return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
       }
       const segLen = buf.readUInt16BE(i + 2);
+      if (segLen < 2) break;
       i += 2 + segLen;
     }
   }
+  if (
+    buf.length >= 30 &&
+    buf.toString("ascii", 0, 4) === "RIFF" &&
+    buf.toString("ascii", 8, 12) === "WEBP"
+  ) {
+    const chunk = buf.toString("ascii", 12, 16);
+    if (chunk === "VP8X" && buf.length >= 30) {
+      const w = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
+      const h = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
+      if (w > 0 && h > 0) return { width: w, height: h };
+    } else if (chunk === "VP8 " && buf.length >= 30) {
+      const w = buf.readUInt16LE(26) & 0x3fff;
+      const h = buf.readUInt16LE(28) & 0x3fff;
+      if (w > 0 && h > 0) return { width: w, height: h };
+    } else if (chunk === "VP8L" && buf.length >= 25) {
+      const bits = buf.readUInt32LE(21);
+      const w = (bits & 0x3fff) + 1;
+      const h = ((bits >> 14) & 0x3fff) + 1;
+      if (w > 0 && h > 0) return { width: w, height: h };
+    }
+  }
   return { width: 1000, height: 1400 };
+}
+
+function withFileVersion(publicUrl: string, absPath: string): string {
+  // [V18-Fix2] Gắn ?v=<mtimeMs> để phá triệt để cache immutable cũ của trình duyệt
+  try {
+    const st = fs.statSync(absPath);
+    return `${publicUrl.split("?")[0]}?v=${Math.floor(st.mtimeMs)}`;
+  } catch {
+    return `${publicUrl.split("?")[0]}?v=${Date.now()}`;
+  }
+}
+
+function isPoisonedEllipsisBubbles(bubbles: any[], field: "translatedText" | "originalText" = "translatedText"): boolean {
+  // [V18-Fix] Tự động phát hiện & loại bỏ cache bị nhiễm toàn dấu "..." của bản cũ (ảnh cuộn dài)
+  if (!Array.isArray(bubbles) || bubbles.length < 4) return false;
+  let nonEmpty = 0;
+  let ellipsis = 0;
+  for (const b of bubbles) {
+    const val = String(b?.[field] || "").trim();
+    if (!val) continue;
+    nonEmpty++;
+    if (/^[\.\u2026\u30fb\-\s]+$/.test(val)) ellipsis++;
+  }
+  return ellipsis >= 4 && ellipsis / Math.max(1, nonEmpty) >= 0.45;
 }
 
 function toPercentBubbles(rawBubbles: any[], imgW: number, imgH: number) {
@@ -225,7 +272,7 @@ export async function POST(req: NextRequest) {
     const imgData = await loadImageBuffer(imageUrl, storySourceUrl);
 
     if (imgData) {
-      const imgHash = "v14_" + crypto.createHash("sha256").update(imgData.buffer).digest("hex").slice(0, 20);
+      const imgHash = "v16_" + crypto.createHash("sha256").update(imgData.buffer).digest("hex").slice(0, 20);
       const safeLang = String(targetLang).replace(/[^a-zA-Z0-9_-]/g, "");
       const pageCacheDir = path.join(process.cwd(), "public", "uploads", "manga", "cache", imgHash);
       const analysisJsonPath = path.join(pageCacheDir, "analysis.json");
@@ -251,8 +298,10 @@ export async function POST(req: NextRequest) {
       if (!forceRefresh && fs.existsSync(langJsonPath) && fs.existsSync(finalAbsPath)) {
         try {
           const cached = JSON.parse(fs.readFileSync(langJsonPath, "utf-8"));
-          if ((Array.isArray(cached.bubbles) && cached.bubbles.length > 0) || cached.skippedReason) {
-            await maybeRecordChapterIndex(finalPublicUrl);
+          const poisoned = Array.isArray(cached.bubbles) && isPoisonedEllipsisBubbles(cached.bubbles, "translatedText");
+          if (!poisoned && ((Array.isArray(cached.bubbles) && cached.bubbles.length > 0) || cached.skippedReason)) {
+            const verFinal = withFileVersion(finalPublicUrl, finalAbsPath);
+            await maybeRecordChapterIndex(verFinal);
             return NextResponse.json({
               success: true,
               engine: "cache-instant",
@@ -263,8 +312,8 @@ export async function POST(req: NextRequest) {
                 : `Đã tải bản dịch ${targetLang.toUpperCase()} tức thì từ bộ nhớ đệm (${cached.bubbles.length} bóng thoại)`,
               bubbles: cached.bubbles || [],
               skippedReason: cached.skippedReason || null,
-              inpaintedUrl: fs.existsSync(inpaintedAbsPath) ? inpaintedPublicUrl : null,
-              finalUrl: finalPublicUrl,
+              inpaintedUrl: fs.existsSync(inpaintedAbsPath) ? withFileVersion(inpaintedPublicUrl, inpaintedAbsPath) : null,
+              finalUrl: verFinal,
               sourceLang,
               targetLang,
             });
@@ -283,7 +332,11 @@ export async function POST(req: NextRequest) {
         try {
           const baseLang = JSON.parse(fs.readFileSync(baseLangJsonPath, "utf-8"));
           const analysis = JSON.parse(fs.readFileSync(analysisJsonPath, "utf-8"));
-          if (Array.isArray(baseLang.rawTranslated) && baseLang.rawTranslated.length > 0) {
+          if (
+            Array.isArray(baseLang.rawTranslated) &&
+            baseLang.rawTranslated.length > 0 &&
+            !isPoisonedEllipsisBubbles(baseLang.rawTranslated, "translatedText")
+          ) {
             const inpaintedBuf = fs.readFileSync(inpaintedAbsPath);
             const typesetForm = new FormData();
             typesetForm.append("file", new Blob([new Uint8Array(inpaintedBuf)], { type: "image/jpeg" }), "inpainted.jpg");
@@ -328,8 +381,12 @@ export async function POST(req: NextRequest) {
       if (!forceRefresh && fs.existsSync(analysisJsonPath) && fs.existsSync(inpaintedAbsPath)) {
         try {
           const analysis = JSON.parse(fs.readFileSync(analysisJsonPath, "utf-8"));
-          if (!Array.isArray(analysis.rawBubbles) || analysis.rawBubbles.length === 0) {
-            throw new Error("Empty cached analysis, re-running full detection");
+          if (
+            !Array.isArray(analysis.rawBubbles) ||
+            analysis.rawBubbles.length === 0 ||
+            isPoisonedEllipsisBubbles(analysis.rawBubbles, "originalText")
+          ) {
+            throw new Error("Empty or poisoned cached analysis, re-running full detection");
           }
           const transResp = await fetch(`${aiServiceUrl}/api/v1/translate`, {
             method: "POST",
@@ -530,8 +587,8 @@ export async function POST(req: NextRequest) {
             } catch {}
           }
 
-          const finalUrlOut = hasFinal ? finalPublicUrl : null;
-          const inpaintedUrlOut = hasInpainted ? inpaintedPublicUrl : null;
+          const finalUrlOut = hasFinal ? withFileVersion(finalPublicUrl, finalAbsPath) : null;
+          const inpaintedUrlOut = hasInpainted ? withFileVersion(inpaintedPublicUrl, inpaintedAbsPath) : null;
           await maybeRecordChapterIndex(finalUrlOut);
           inFlightHandle?.finish(
             finalUrlOut

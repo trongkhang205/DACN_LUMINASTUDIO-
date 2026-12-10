@@ -19,9 +19,9 @@ from kokoro_vi_engine import (
     is_kokoro_vi_available,
     resolve_kokoro_vi_voice,
     synthesize_kokoro_vi,
+    synthesize_kokoro_vi_timed,
     warmup_kokoro_vi_background,
 )
-from kokoro_multi_engine import supports_kokoro_multi, synthesize_kokoro_multi
 
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 load_dotenv()
@@ -47,14 +47,15 @@ SLOW_TIER_LANGS = {"vi", "th", "id", "ru"}
 def _get_edge_semaphore() -> asyncio.Semaphore:
     global _EDGE_SEMAPHORE
     if _EDGE_SEMAPHORE is None:
-        _EDGE_SEMAPHORE = asyncio.Semaphore(2)
+        _EDGE_SEMAPHORE = asyncio.Semaphore(4)
     return _EDGE_SEMAPHORE
 
 
 def _get_onnx_semaphore() -> asyncio.Semaphore:
     global _ONNX_SEMAPHORE
     if _ONNX_SEMAPHORE is None:
-        _ONNX_SEMAPHORE = asyncio.Semaphore(2)
+        # [V18-GĐ4] Khớp 1-1 với _INFER_LOCK để prewarm không chen ngang làm nhân đôi độ trễ chunk đang phát
+        _ONNX_SEMAPHORE = asyncio.Semaphore(1)
     return _ONNX_SEMAPHORE
 
 
@@ -194,17 +195,26 @@ def _tokenize_for_estimate(text: str, lang: str) -> List[str]:
 
 
 def _estimate_word_boundaries(text: str, duration_ms: int, lang: str = "en") -> List[Dict[str, Any]]:
-    """Nội suy mốc thời gian từng từ theo tỷ lệ độ dài + trọng số nghỉ dấu câu cho Karaoke khớp mượt."""
+    """[V18-Fix2] Nội suy mốc thời gian từng từ (ưu tiên trọng số đơn âm tiết cho Tiếng Việt tránh trôi chữ!)."""
     tokens = _tokenize_for_estimate(text, lang)
     if not tokens or duration_ms <= 0:
         return []
+    is_vi = (lang or "").split("-")[0].lower() == "vi"
     weights: List[float] = []
     for w in tokens:
-        base_w = float(max(1, len(w)))
-        if re.search(r"[.!?。！？…]$", w):
-            base_w += 3.2
-        elif re.search(r"[,;:、，]$", w):
-            base_w += 1.5
+        if is_vi:
+            alpha_len = sum(1 for ch in w if ch.isalpha() or ch.isdigit())
+            base_w = 1.0 + 0.14 * float(min(5, max(1, alpha_len)))
+            if re.search(r"[.!?…]$", w):
+                base_w += 1.45
+            elif re.search(r"[,;:]$", w):
+                base_w += 0.75
+        else:
+            base_w = float(max(1, len(w)))
+            if re.search(r"[.!?。！？…]$", w):
+                base_w += 3.2
+            elif re.search(r"[,;:、，]$", w):
+                base_w += 1.5
         weights.append(base_w)
     total_w = sum(weights)
     cursor = 0.0
@@ -347,7 +357,7 @@ def _is_male_voice(voice: str) -> bool:
         k in low
         for k in (
             "manh_dung", "hung_thinh", "tuan_ngoc", "namminh",
-            "andrew", "keita", "injoon", "yunxi", "yunjhe",
+            "andrew", "guy", "keita", "injoon", "yunxi", "yunjhe",
             "henri", "christoph", "alvaro", "dmitry", "niwat", "ardi",
         )
     )
@@ -359,23 +369,36 @@ async def _try_kokoro_vi(
     rate_pct: int,
     pitch_hz: int,
     cancel_event: Optional[threading.Event] = None,
-) -> Tuple[bytes, int, str]:
+) -> Tuple[bytes, int, str, List[Dict[str, Any]]]:
     if not is_kokoro_vi_available():
-        return b"", 0, ""
+        return b"", 0, "", []
     if cancel_event is not None and cancel_event.is_set():
-        return b"", 0, ""
+        return b"", 0, "", []
     speed_float = max(0.80, min(1.25, 1.0 + rate_pct / 100.0))
+    # [V18-GĐ4] Gắn tier_cancel riêng để khi timeout 10s hoặc CancelledError, thread Kokoro dừng ngay, không giữ _INFER_LOCK!
+    tier_cancel = cancel_event if cancel_event is not None else threading.Event()
     async with _get_onnx_semaphore():
-        if cancel_event is not None and cancel_event.is_set():
-            return b"", 0, ""
-        return await asyncio.to_thread(
-            synthesize_kokoro_vi,
-            clean_text,
-            resolve_kokoro_vi_voice(voice),
-            speed_float,
-            pitch_hz,
-            cancel_event,
-        )
+        if tier_cancel.is_set():
+            return b"", 0, "", []
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    synthesize_kokoro_vi_timed,
+                    clean_text,
+                    resolve_kokoro_vi_voice(voice),
+                    speed_float,
+                    pitch_hz,
+                    tier_cancel,
+                ),
+                timeout=10.0,
+            )
+        except asyncio.TimeoutError:
+            tier_cancel.set()
+            print(f"[TTS/Kokoro-VI] Timeout (>10s) for {voice}")
+            return b"", 0, "", []
+        except asyncio.CancelledError:
+            tier_cancel.set()
+            raise
 
 
 async def _try_piper_vi(
@@ -402,11 +425,10 @@ async def _try_edge(
         return b"", [], 0, ""
 
     if lang == "vi":
-        attempts = [("WordBoundary", 2.8, safe_pitch)]
-    elif lang in ("en", "ja", "fr", "es"):
-        attempts = [("WordBoundary", 4.2, safe_pitch)]
+        attempts = [("WordBoundary", 3.0, safe_pitch)]
     else:
-        attempts = [("WordBoundary", 4.5, safe_pitch), ("SentenceBoundary", 4.0, "+0Hz")]
+        # Fail-fast 3.8s -> nếu Edge-TTS mạng chậm sẽ chuyển ngay sang Google TTS (~0.3s), tổng tối đa ~4.1s thay vì 9-10s!
+        attempts = [("WordBoundary", 3.8, safe_pitch)]
 
     async with _get_edge_semaphore():
         for attempt_idx, (boundary_mode, timeout_sec, try_pitch) in enumerate(attempts):
@@ -428,14 +450,11 @@ async def _try_edge(
                     f"{type(e).__name__}: {str(e)[:80]}"
                 )
 
-        if lang == "vi" or lang in ("en", "ja", "fr", "es"):
-            mark_cooldown(edge_tag, 90.0)
-        else:
-            streak = _EDGE_FAIL_STREAK.get(edge_tag, 0) + 1
-            _EDGE_FAIL_STREAK[edge_tag] = streak
-            if streak >= 2:
-                mark_cooldown(edge_tag, 90.0)
-                _EDGE_FAIL_STREAK[edge_tag] = 0
+        streak = _EDGE_FAIL_STREAK.get(edge_tag, 0) + 1
+        _EDGE_FAIL_STREAK[edge_tag] = streak
+        if streak >= 2:
+            mark_cooldown(edge_tag, 25.0)
+            _EDGE_FAIL_STREAK[edge_tag] = 0
     return b"", [], 0, ""
 
 
@@ -484,16 +503,19 @@ async def synthesize_tts(
     if lang == "vi":
         edge_vi_voice = "vi-VN-NamMinhNeural" if is_male else "vi-VN-HoaiMyNeural"
         if prefer_local:
-            # Tầng 1: Kokoro-Vietnamese 24kHz (Studio cục bộ, 0 mạng!)
+            # Tầng 1: Kokoro-Vietnamese 24kHz (Studio cục bộ, 0 mạng + mốc thời gian sóng âm thật từng câu!)
             if skip_tag != "kokoro":
-                wav, dur, vid = await _try_kokoro_vi(clean_text, voice, rate_pct, pitch_hz, cancel_event)
+                wav, dur, vid, kokoro_bnd = await _try_kokoro_vi(clean_text, voice, rate_pct, pitch_hz, cancel_event)
                 if cancel_event is not None and cancel_event.is_set():
                     raise asyncio.CancelledError("TTS client disconnected")
                 if wav:
                     audio_bytes, audio_mime, max_end_ms = wav, "audio/wav", dur
+                    boundaries = kokoro_bnd
                     used_engine = f"kokoro:{vid}"
 
             # Tầng 2: Piper VAIS-1000 ONNX (Dự phòng cục bộ tức thì!)
+            if cancel_event is not None and cancel_event.is_set():
+                raise asyncio.CancelledError("TTS client disconnected")
             if not audio_bytes and skip_tag != "piper":
                 wav, dur = await _try_piper_vi(clean_text, safe_rate, safe_pitch, is_male)
                 if wav:
@@ -501,6 +523,8 @@ async def synthesize_tts(
                     used_engine = "piper:vi_VN-vais1000"
 
             # Tầng 3: Edge-TTS online dự phòng
+            if cancel_event is not None and cancel_event.is_set():
+                raise asyncio.CancelledError("TTS client disconnected")
             if not audio_bytes and skip_tag != "edge":
                 ab, bnd, mend, eng = await _try_edge(clean_text, edge_vi_voice, safe_rate, safe_pitch, "vi")
                 if ab:
@@ -512,38 +536,40 @@ async def synthesize_tts(
                 if ab:
                     audio_bytes, boundaries, max_end_ms, used_engine = ab, bnd, mend, eng
 
+            if cancel_event is not None and cancel_event.is_set():
+                raise asyncio.CancelledError("TTS client disconnected")
             if not audio_bytes and skip_tag != "kokoro":
-                wav, dur, vid = await _try_kokoro_vi(clean_text, voice, rate_pct, pitch_hz)
+                wav, dur, vid, kokoro_bnd = await _try_kokoro_vi(clean_text, voice, rate_pct, pitch_hz, cancel_event)
                 if wav:
                     audio_bytes, audio_mime, max_end_ms = wav, "audio/wav", dur
+                    boundaries = kokoro_bnd
                     used_engine = f"kokoro:{vid}"
 
+            if cancel_event is not None and cancel_event.is_set():
+                raise asyncio.CancelledError("TTS client disconnected")
             if not audio_bytes and skip_tag != "piper":
                 wav, dur = await _try_piper_vi(clean_text, safe_rate, safe_pitch, is_male)
                 if wav:
                     audio_bytes, audio_mime, max_end_ms = wav, "audio/wav", dur
                     used_engine = "piper:vi_VN-vais1000"
     else:
-        # 10 ngôn ngữ quốc tế: Edge-TTS chính -> Kokoro-82M INT8 nạp lười (cho en/ja/fr/es) -> Google TTS
+        # 10 ngôn ngữ quốc tế:
+        if cancel_event is not None and cancel_event.is_set():
+            raise asyncio.CancelledError("TTS client disconnected")
         if skip_tag != "edge":
             ab, bnd, mend, eng = await _try_edge(clean_text, voice, safe_rate, safe_pitch, lang)
             if ab:
                 audio_bytes, boundaries, max_end_ms, used_engine = ab, bnd, mend, eng
 
-        if not audio_bytes and skip_tag != "kokoro" and supports_kokoro_multi(lang):
-            speed_float = max(0.80, min(1.25, 1.0 + rate_pct / 100.0))
-            async with _get_onnx_semaphore():
-                wav, dur, vname = await asyncio.to_thread(
-                    synthesize_kokoro_multi, clean_text, lang, speed_float, is_male
-                )
-            if wav:
-                audio_bytes, audio_mime, max_end_ms = wav, "audio/wav", dur
-                used_engine = f"kokoro-multi:{vname}"
-
-    # Lưới an toàn cuối cùng (Google TTS ~0.4s — hầu như không bao giờ chạm tới với Tiếng Việt!)
+    # Lưới an toàn cuối cùng (Google TTS ~0.3s — dừng ngay nếu client đã hủy!)
+    if cancel_event is not None and cancel_event.is_set():
+        raise asyncio.CancelledError("TTS client disconnected")
     if not audio_bytes:
         try:
-            audio_bytes = await asyncio.to_thread(_synth_google_translate_tts_sync, clean_text, lang)
+            audio_bytes = await asyncio.wait_for(
+                asyncio.to_thread(_synth_google_translate_tts_sync, clean_text, lang),
+                timeout=6.0,
+            )
             if audio_bytes:
                 audio_mime = "audio/mpeg"
                 used_engine = f"gtts:{lang}"
