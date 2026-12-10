@@ -22,7 +22,7 @@ from ocr import extract_text_from_bubbles
 from inpainter import inpaint_bubbles
 from typesetter import typeset_image
 from translator import translate_bubbles_context, translate_batch_text_only
-from key_router import get_gemini_keys
+from key_router import get_gemini_keys, get_groq_keys, probe_ollama_models
 import httpx
 from tts_engine import synthesize_tts, warmup_local_tts_background
 from crawler_engine import (
@@ -163,12 +163,16 @@ def _parse_json_param(raw: Optional[str], field_name: str):
 
 @app.get("/health")
 def health_check():
+    ollama_models = probe_ollama_models()
     return {
         "status": "healthy",
         "service": "Lumina Studio AI Pipeline",
-        "version": "2.2.0",
+        "version": "2.3.0",
         "auth_protected": bool(AI_SERVICE_SECRET),
         "gemini_keys_pool": len(get_gemini_keys()),
+        "groq_keys_pool": len(get_groq_keys()),
+        "ollama_ready": bool(ollama_models),
+        "ollama_models": ollama_models[:6],
         "max_concurrency": 5,
         "bulkheads": {
             "gpu_manga": {"limit": 5, "free": getattr(GPU_MANGA_SEMAPHORE, "_value", None)},

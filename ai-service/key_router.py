@@ -83,9 +83,8 @@ GEMINI_FAST_POOL = [
     "gemini-flash-lite-latest",
     "gemini-3.5-flash-lite",
 ]
-GEMINI_BACKUP_POOL: List[str] = [
-    "gemini-2.5-flash",
-]
+# [V23-Speed] Bỏ gemini-2.5-flash khỏi backup pool vì 3/5 key mới trả 404 và 2/5 key cũ hay dính 429 -> nhảy thẳng sang Groq/Ollama tức thì!
+GEMINI_BACKUP_POOL: List[str] = []
 GEMINI_FAST_CASCADE = GEMINI_FAST_POOL + GEMINI_BACKUP_POOL
 
 
@@ -202,8 +201,111 @@ def get_openai_key() -> Optional[str]:
 
 
 def get_groq_key() -> Optional[str]:
-    val = (os.getenv("GROQ_API_KEY") or "").strip()
-    return val or None
+    keys = get_groq_keys()
+    return keys[0] if keys else None
+
+
+# ═══ [V23-HybridGroqOllama] Multi-Key Groq + Ollama Local Self-Hosted Helpers ═══
+_groq_rr_lock = threading.Lock()
+_groq_rr_idx = 0
+_ollama_probe_lock = threading.Lock()
+_ollama_probe_cache: Tuple[float, List[str]] = (0.0, [])
+
+
+def get_groq_keys() -> List[str]:
+    """Hỗ trợ 1 hoặc nhiều GROQ_API_KEYS (phân tách bằng dấu phẩy) + GROQ_API_KEY."""
+    raw_multi = os.getenv("GROQ_API_KEYS", "")
+    keys = [k.strip() for k in raw_multi.split(",") if k.strip()]
+    single = (os.getenv("GROQ_API_KEY") or "").strip()
+    if single and single not in keys:
+        keys.append(single)
+    return keys
+
+
+def get_rotated_groq_keys() -> List[str]:
+    global _groq_rr_idx
+    keys = get_groq_keys()
+    if len(keys) <= 1:
+        return keys
+    with _groq_rr_lock:
+        start = _groq_rr_idx % len(keys)
+        _groq_rr_idx += 1
+    return keys[start:] + keys[:start]
+
+
+def get_groq_text_model() -> str:
+    return (os.getenv("GROQ_MODEL") or "qwen/qwen3.8-27b").strip()
+
+
+def get_groq_vision_model() -> str:
+    return (os.getenv("GROQ_VISION_MODEL") or "qwen/qwen3.8-27b").strip()
+
+
+def get_ollama_base_url() -> str:
+    return (os.getenv("OLLAMA_BASE_URL") or "http://127.0.0.1:11434").strip().rstrip("/")
+
+
+def probe_ollama_models(force: bool = False) -> List[str]:
+    """
+    Thăm dò nhanh Ollama local (/api/tags, timeout 1.2s, cache 30s).
+    Nếu chưa cài hoặc chưa bật Ollama -> trả [] ngay trong 0ms ở các lượt sau!
+    """
+    import json
+    import time
+    import urllib.request
+
+    global _ollama_probe_cache
+    now = time.monotonic()
+    with _ollama_probe_lock:
+        if not force and (now - _ollama_probe_cache[0]) < 30.0:
+            return list(_ollama_probe_cache[1])
+
+    models: List[str] = []
+    try:
+        req = urllib.request.Request(f"{get_ollama_base_url()}/api/tags", method="GET")
+        with urllib.request.urlopen(req, timeout=1.2) as resp:
+            if resp.status == 200:
+                payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                models = [
+                    str(m.get("name", "")).strip()
+                    for m in (payload.get("models") or [])
+                    if isinstance(m, dict) and str(m.get("name", "")).strip()
+                ]
+    except Exception:
+        models = []
+
+    with _ollama_probe_lock:
+        _ollama_probe_cache = (time.monotonic(), models)
+    return list(models)
+
+
+def pick_ollama_model(need_vision: bool = False) -> Optional[str]:
+    """Chọn model Ollama tốt nhất đã tải sẵn trên máy (tự phân biệt Vision vs Text)."""
+    installed = probe_ollama_models()
+    if not installed:
+        return None
+
+    env_pref = (
+        os.getenv("OLLAMA_VISION_MODEL") if need_vision else os.getenv("OLLAMA_MODEL")
+    ) or ""
+    env_pref = env_pref.strip()
+    if env_pref:
+        for m in installed:
+            if m == env_pref or m.startswith(f"{env_pref}:"):
+                return m
+
+    if need_vision:
+        for hint in ("gemma3", "qwen2.5vl", "qwen2-vl", "llava", "minicpm-v", "llama3.2-vision", "moondream"):
+            for m in installed:
+                if hint in m.lower():
+                    return m
+        return None
+
+    for hint in ("qwen2.5:3b", "qwen2.5:7b", "qwen2.5", "gemma3:4b", "gemma3", "llama3.2", "mistral", "phi"):
+        for m in installed:
+            if hint in m.lower():
+                return m
+    return installed[0]
 
 
 def get_deepseek_key() -> Optional[str]:

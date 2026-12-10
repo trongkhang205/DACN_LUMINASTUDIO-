@@ -3,6 +3,7 @@ import io
 import json
 import os
 import re
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -24,6 +25,13 @@ from key_router import (
     key_fingerprint,
     get_openai_key,
     get_groq_key,
+    get_groq_keys,
+    get_rotated_groq_keys,
+    get_groq_text_model,
+    get_groq_vision_model,
+    get_ollama_base_url,
+    probe_ollama_models,
+    pick_ollama_model,
     get_deepseek_key,
 )
 
@@ -498,6 +506,201 @@ def _translate_tall_page_tiled(
     return bubbles
 
 
+def _is_daily_quota_error(err_s: str) -> bool:
+    low = (err_s or "").lower()
+    return (
+        "perday" in low
+        or "per_day" in low
+        or "generaterequestsperday" in low
+        or "daily limit" in low
+        or "requests per day" in low
+    )
+
+
+_GROQ_SEMAPHORE = threading.Semaphore(2)
+_OLLAMA_SEMAPHORE = threading.Semaphore(1)
+_LANE_RR_LOCK = threading.Lock()
+_LANE_RR_IDX = 0
+_VISION_LANE_PATTERN = ("gemini", "gemini", "groq")
+
+
+def _has_healthy_groq(som_jpeg: Optional[bytes] = None) -> bool:
+    keys = get_groq_keys()
+    if not keys:
+        return False
+    models = (
+        list(dict.fromkeys([get_groq_vision_model(), "qwen/qwen3.8-27b"]))
+        if som_jpeg is not None
+        else list(dict.fromkeys([get_groq_text_model(), "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "openai/gpt-oss-120b"]))
+    )
+    for m in models:
+        for k in keys:
+            if not is_in_cooldown(f"groq:{key_fingerprint(k)}:{m}"):
+                return True
+    return False
+
+
+def _get_healthy_gemini_pairs() -> List[Tuple[str, str]]:
+    """Lọc bỏ cả cặp (key, model) lẫn model đang bị Google 503 toàn cục -> nhảy qua 0ms!"""
+    return [
+        (k, m)
+        for (k, m) in get_rotated_gemini_pairs()
+        if not is_in_cooldown(f"gemini-model:{m}")
+    ]
+
+
+def _pick_active_vision_lanes() -> List[str]:
+    """
+    [V23-ActiveRoundRobin] Thay phiên liên tục giữa Gemini (2 nhịp) và Groq Vision (1 nhịp)
+    khi cả 2 đều khỏe; lane nào đang cooldown (503/429) bị loại tức thì (0ms delay)!
+    """
+    global _LANE_RR_IDX
+    gem_ok = bool(_get_healthy_gemini_pairs())
+    groq_ok = _has_healthy_groq(som_jpeg=b"1")
+    if gem_ok and groq_ok:
+        with _LANE_RR_LOCK:
+            first = _VISION_LANE_PATTERN[_LANE_RR_IDX % len(_VISION_LANE_PATTERN)]
+            _LANE_RR_IDX += 1
+        return ["groq", "gemini"] if first == "groq" else ["gemini", "groq"]
+    if gem_ok:
+        return ["gemini"]
+    if groq_ok:
+        return ["groq"]
+    return []
+
+
+def _call_groq_chat(
+    prompt: str,
+    som_jpeg: Optional[bytes] = None,
+    timeout: float = 18.0,
+) -> Tuple[Optional[str], Optional[str]]:
+    """
+    [V23-HybridGroqOllama] Gọi Groq Cloud API (OpenAI-compatible via urllib — 0 phụ thuộc ngoài):
+    - Giới hạn tối đa 2 luồng song song (_GROQ_SEMAPHORE) để tránh bắn dồn 10 request/giây gây 429 RPM!
+    """
+    keys = get_rotated_groq_keys()
+    if not keys:
+        return None, None
+
+    if som_jpeg:
+        models = list(dict.fromkeys([
+            get_groq_vision_model(),
+            "qwen/qwen3.8-27b",
+        ]))
+        b64 = base64.b64encode(som_jpeg).decode("utf-8")
+        msg_content: Any = [
+            {"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+        ]
+    else:
+        models = list(dict.fromkeys([
+            "openai/gpt-oss-20b",
+            get_groq_text_model(),
+            "openai/gpt-oss-120b",
+        ]))
+        msg_content = prompt
+
+    if not _GROQ_SEMAPHORE.acquire(timeout=3.0):
+        return None, None
+    try:
+        for model_id in models:
+            for api_key in keys:
+                cd_tag = f"groq:{key_fingerprint(api_key)}:{model_id}"
+                if is_in_cooldown(cd_tag):
+                    continue
+                try:
+                    body = json.dumps({
+                        "model": model_id,
+                        "messages": [{"role": "user", "content": msg_content}],
+                        "temperature": 0.15,
+                        "max_tokens": 2048,
+                    }).encode("utf-8")
+                    req = urllib.request.Request(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        data=body,
+                        headers={
+                            "Authorization": f"Bearer {api_key}",
+                            "Content-Type": "application/json",
+                            "User-Agent": "LuminaStudio/2.3",
+                        },
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=timeout) as resp:
+                        raw = resp.read().decode("utf-8", errors="ignore")
+                    data = json.loads(raw)
+                    content = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+                    content = re.sub(r"<think>[\s\S]*?</think>", "", content, flags=re.IGNORECASE).strip()
+                    if content:
+                        return content, f"groq:{model_id}"
+                except Exception as ge:
+                    ge_s = str(ge)
+                    if "401" in ge_s or "403" in ge_s:
+                        mark_cooldown(cd_tag, 600.0)
+                    elif "404" in ge_s:
+                        mark_cooldown(cd_tag, 3600.0)
+                        break
+                    elif _is_daily_quota_error(ge_s):
+                        mark_cooldown(cd_tag, 3600.0)
+                    elif "429" in ge_s:
+                        mark_cooldown(cd_tag, 18.0)
+                    else:
+                        mark_cooldown(cd_tag, 45.0)
+                    print(f"[Translator] Groq {model_id}@{key_fingerprint(api_key)} failed: {ge_s[:120]}")
+        return None, None
+    finally:
+        _GROQ_SEMAPHORE.release()
+
+
+def _call_ollama_chat(
+    prompt: str,
+    som_jpeg: Optional[bytes] = None,
+    timeout: float = 25.0,
+) -> Tuple[Optional[str], Optional[str]]:
+    """
+    [V23-HybridGroqOllama] Gọi Ollama Local Self-Hosted (http://127.0.0.1:11434/api/chat):
+    - 100% Miễn phí & KHÔNG giới hạn quota!
+    - Khóa đơn luồng (_OLLAMA_SEMAPHORE, chờ tối đa 1.5s) để 10 trang không xếp hàng dồn ứ gây timeout 60s trên 1 GPU RTX 4060!
+    """
+    need_vision = som_jpeg is not None
+    model_id = pick_ollama_model(need_vision=need_vision)
+    if not model_id:
+        return None, None
+
+    if not _OLLAMA_SEMAPHORE.acquire(timeout=1.5):
+        return None, None
+
+    user_msg: Dict[str, Any] = {"role": "user", "content": prompt}
+    if som_jpeg:
+        user_msg["images"] = [base64.b64encode(som_jpeg).decode("utf-8")]
+
+    try:
+        body = json.dumps({
+            "model": model_id,
+            "messages": [user_msg],
+            "stream": False,
+            "keep_alive": "10m" if not som_jpeg else "90s",
+            "options": {"temperature": 0.15, "num_predict": 1024},
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            f"{get_ollama_base_url()}/api/chat",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="ignore")
+        data = json.loads(raw)
+        content = (data.get("message") or {}).get("content") or ""
+        content = re.sub(r"<think>[\s\S]*?</think>", "", content, flags=re.IGNORECASE).strip()
+        if content:
+            return content, f"ollama:{model_id}"
+    except Exception as oe:
+        print(f"[Translator] Ollama {model_id} failed: {str(oe)[:120]}")
+    finally:
+        _OLLAMA_SEMAPHORE.release()
+    return None, None
+
+
 def translate_bubbles_context(
     bubbles: List[Dict[str, Any]],
     source_lang: str = "ja",
@@ -508,6 +711,7 @@ def translate_bubbles_context(
     genre: Optional[str] = None,
     image_input=None,
     _allow_tiling: bool = True,
+    _skip_cloud_vision: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     Multi-API Context-Aware Comic Translator V7 (Siêu tốc ~0.8-1.8s nhờ thinking_budget=0 + Set-of-Mark):
@@ -575,71 +779,94 @@ STRICT RULES:
 3. Return ONLY a pure JSON array matching input IDs:
 [{{"id": "bubble_1", "original": "clean original text", "translated": "natural translation in {tgt_label}"}}]"""
 
-    # ── TẦNG 1: Gemini Multi-Key × Multi-Model Pair Cooldown Cascade (10 bể siêu tốc 1.5-2.7s + Safety OFF + max 3 cặp!) ──
-    gemini_pairs = get_rotated_gemini_pairs()
-    if gemini_pairs:
-        try:
-            from google.genai import types
+    # ── TẦNG 1 & 2: [V23-ActiveRoundRobin] Thay phiên liên tục Gemini <-> Groq Vision (bỏ qua 0ms lane đang 503/429!) ──
+    active_lanes = [] if (_skip_cloud_vision and som_jpeg) else (
+        _pick_active_vision_lanes() if som_jpeg else (
+            (["gemini"] if _get_healthy_gemini_pairs() else [])
+        )
+    )
+    for lane in active_lanes:
+        if lane == "groq" and som_jpeg:
+            groq_vis_txt, groq_vis_tag = _call_groq_chat(prompt, som_jpeg=som_jpeg, timeout=16.0)
+            if groq_vis_txt:
+                translated_list = _parse_json_array(groq_vis_txt)
+                if _apply_translations(bubbles, translated_list, groq_vis_tag or "groq:vision", target_lang=target_lang):
+                    return bubbles
+            continue
 
-            schema = _build_translation_response_schema(types)
-            safety_off = [
-                types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_HARASSMENT, threshold=types.HarmBlockThreshold.OFF),
-                types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold=types.HarmBlockThreshold.OFF),
-                types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold=types.HarmBlockThreshold.OFF),
-                types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold=types.HarmBlockThreshold.OFF),
-            ]
-            attempts_used = 0
-            for api_key, m_name in gemini_pairs:
-                if is_key_model_in_cooldown(api_key, m_name):
-                    continue
-                if attempts_used >= 3:
-                    break
-                attempts_used += 1
-                try:
-                    client = make_gemini_client(api_key, timeout_ms=10000)
-                    contents: Any = (
-                        [types.Part.from_bytes(data=som_jpeg, mime_type="image/jpeg"), prompt]
-                        if som_jpeg
-                        else prompt
-                    )
-                    cfg_kwargs: Dict[str, Any] = {
-                        "response_mime_type": "application/json",
-                        "response_schema": schema,
-                        "temperature": 0.15,
-                        "safety_settings": safety_off,
-                    }
-                    # Chỉ truyền thinking_budget=0 cho dòng gemini-2.5 (dòng 3.x flash-lite KHÔNG nhận trường này!)
-                    if m_name.startswith("gemini-2.5"):
-                        cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+        if lane == "gemini":
+            gemini_pairs = _get_healthy_gemini_pairs()
+            if not gemini_pairs:
+                continue
+            try:
+                from google.genai import types
 
-                    resp = client.models.generate_content(
-                        model=m_name,
-                        contents=contents,
-                        config=types.GenerateContentConfig(**cfg_kwargs),
-                    )
-                    if resp and resp.text:
-                        translated_list = _parse_json_array(resp.text)
-                        if _apply_translations(bubbles, translated_list, f"gemini:{m_name}", target_lang=target_lang):
-                            return bubbles
-                        print(f"[Translator] Gemini {m_name}@{key_fingerprint(api_key)} empty-match ({len(translated_list)} items)")
-                    else:
-                        fr = resp.candidates[0].finish_reason if (resp and resp.candidates) else "NO_CANDIDATE"
-                        print(f"[Translator] Gemini {m_name}@{key_fingerprint(api_key)} empty response (finish={fr})")
-                except Exception as m_err:
-                    err_s = str(m_err)
-                    err_low = err_s.lower()
-                    if "404" in err_s or "NOT_FOUND" in err_s:
-                        mark_key_model_cooldown(api_key, m_name, 3600.0)
-                        attempts_used -= 1  # 404 mất ~0.4s và tự khóa vĩnh viễn -> không tính vào hạn mức 3 lần thử thật!
-                    elif "429" in err_s or "RESOURCE_EXHAUSTED" in err_s or "503" in err_s or "504" in err_s:
-                        mark_key_model_cooldown(api_key, m_name, 90.0)
-                    elif "timed out" in err_low or "timeout" in err_low or "deadline" in err_low:
-                        mark_key_model_cooldown(api_key, m_name, 45.0)
-                    print(f"[Translator] Gemini {m_name}@{key_fingerprint(api_key)} failed: {err_s[:120]}")
-        except Exception as e:
-            print(f"[Translator] Google GenAI error: {e}")
+                schema = _build_translation_response_schema(types)
+                safety_off = [
+                    types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_HARASSMENT, threshold=types.HarmBlockThreshold.OFF),
+                    types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold=types.HarmBlockThreshold.OFF),
+                    types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold=types.HarmBlockThreshold.OFF),
+                    types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold=types.HarmBlockThreshold.OFF),
+                ]
+                attempts_used = 0
+                for api_key, m_name in gemini_pairs:
+                    if is_key_model_in_cooldown(api_key, m_name) or is_in_cooldown(f"gemini-model:{m_name}"):
+                        continue
+                    if attempts_used >= 2:
+                        break
+                    attempts_used += 1
+                    try:
+                        client = make_gemini_client(api_key, timeout_ms=10500)
+                        contents: Any = (
+                            [types.Part.from_bytes(data=som_jpeg, mime_type="image/jpeg"), prompt]
+                            if som_jpeg
+                            else prompt
+                        )
+                        cfg_kwargs: Dict[str, Any] = {
+                            "response_mime_type": "application/json",
+                            "response_schema": schema,
+                            "temperature": 0.15,
+                            "safety_settings": safety_off,
+                        }
+                        if m_name.startswith("gemini-2.5"):
+                            cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
 
-    # ── TẦNG 2: OpenAI gpt-4o-mini (bỏ qua ngay nếu key đang hết credit -> cooldown 5 phút) ──
+                        resp = client.models.generate_content(
+                            model=m_name,
+                            contents=contents,
+                            config=types.GenerateContentConfig(**cfg_kwargs),
+                        )
+                        if resp and resp.text:
+                            translated_list = _parse_json_array(resp.text)
+                            if _apply_translations(bubbles, translated_list, f"gemini:{m_name}", target_lang=target_lang):
+                                return bubbles
+                            print(f"[Translator] Gemini {m_name}@{key_fingerprint(api_key)} empty-match ({len(translated_list)} items)")
+                        else:
+                            fr = resp.candidates[0].finish_reason if (resp and resp.candidates) else "NO_CANDIDATE"
+                            print(f"[Translator] Gemini {m_name}@{key_fingerprint(api_key)} empty response (finish={fr})")
+                    except Exception as m_err:
+                        err_s = str(m_err)
+                        err_low = err_s.lower()
+                        if "404" in err_s or "NOT_FOUND" in err_s:
+                            mark_key_model_cooldown(api_key, m_name, 3600.0)
+                            attempts_used -= 1
+                        elif _is_daily_quota_error(err_s):
+                            mark_key_model_cooldown(api_key, m_name, 3600.0)
+                        elif "503" in err_s or "UNAVAILABLE" in err_s:
+                            # Google đang nghẽn toàn model -> ngắt toàn model 45s ngay để các luồng khác chuyển sang Groq/Ollama trong 0ms!
+                            mark_cooldown(f"gemini-model:{m_name}", 45.0)
+                        elif "429" in err_s or "RESOURCE_EXHAUSTED" in err_s or "504" in err_s:
+                            mark_key_model_cooldown(api_key, m_name, 90.0)
+                        elif "timed out" in err_low or "timeout" in err_low or "deadline" in err_low:
+                            mark_key_model_cooldown(api_key, m_name, 45.0)
+                        print(f"[Translator] Gemini {m_name}@{key_fingerprint(api_key)} failed: {err_s[:120]}")
+            except Exception as e:
+                print(f"[Translator] Google GenAI error: {e}")
+
+    # ── TẦNG 2B: Bỏ qua Ollama Vision nặng trên lô hàng loạt Manga (dễ xếp hàng timeout 60s khi tranh GPU với LaMa)
+    # -> đi thẳng qua RapidOCR (~0.2s) rồi dịch bằng Groq Text / Ollama qwen2.5:3b Text (~0.55s, Semaphore 1) / Google NMT (~0.3s)! ──
+
+    # ── TẦNG 2C: OpenAI gpt-4o-mini (bỏ qua ngay nếu key đang hết credit -> cooldown 24h) ──
     openai_key = get_openai_key()
     if openai_key and not is_in_cooldown("openai"):
         try:
@@ -672,42 +899,69 @@ STRICT RULES:
                 mark_cooldown("openai", 300.0)
             print(f"[Translator] OpenAI fallback failed: {oe_s[:130]}")
 
-    # ── Nếu toàn bộ Cloud Vision API (Gemini + OpenAI) đều thất bại & còn bubble chưa có originalText -> nạp lười RapidOCR cục bộ trên từng khung cắt! ──
+    # ── Nếu toàn bộ Cloud Vision API (Gemini + Groq + OpenAI) đều thất bại & còn bubble chưa có originalText -> chạy 1 lượt RapidOCR toàn trang (~2s thay vì 62s!) ──
     if image_input is not None and any(not (b.get("originalText") or "").strip() for b in bubbles):
         try:
-            from detector import _load_cv_image, ocr_crop_rapidocr
+            from detector import _load_cv_image, ocr_bubbles_rapidocr_page
             cv_src = _load_cv_image(image_input)
             if cv_src is not None:
-                for b in bubbles:
-                    if not (b.get("originalText") or "").strip():
-                        b["originalText"] = ocr_crop_rapidocr(
-                            cv_src, int(b["x"]), int(b["y"]), int(b["width"]), int(b["height"])
-                        )
+                ocr_bubbles_rapidocr_page(cv_src, bubbles)
         except Exception as ocr_fb_err:
             print(f"[Translator] Lazy RapidOCR fallback error: {ocr_fb_err}")
 
-    # ── TẦNG 3: Groq / DeepSeek (Text fallback siêu tốc nếu có key) ──
-    for name, key, base_url, model_id in (
-        ("groq", get_groq_key(), "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
-        ("deepseek", get_deepseek_key(), "https://api.deepseek.com/v1", "deepseek-chat"),
-    ):
-        if not key:
-            continue
+    # ── TẦNG 3: [V23-HybridGroqOllama] Groq Text -> DeepSeek -> Ollama Local Text (sau khi RapidOCR đã bóc text gốc) ──
+    text_prompt = prompt
+    if som_jpeg:
+        refreshed_items = [
+            {
+                "num": f"#{idx}",
+                "id": b["id"],
+                "readingOrder": b.get("readingOrder", idx),
+                "ocr_hint": (b.get("originalText") or "").strip(),
+            }
+            for idx, b in enumerate(bubbles, 1)
+        ]
+        text_prompt = f"""You are a professional Manga/Comic localization translator.
+{genre_block}{glossary_block}{context_block}Dialogue bubbles in reading order:
+{json.dumps(refreshed_items, ensure_ascii=False)}
+
+STRICT RULES:
+1. Reconstruct any minor OCR spacing typos in ocr_hint, then translate EVERY item accurately from {src_label} into {tgt_label} ONLY.
+2. Match tone, emotion, pronouns, and keep translations concise to fit inside speech bubbles.
+3. Return ONLY a pure JSON array matching input IDs:
+[{{"id": "bubble_1", "original": "clean original text", "translated": "natural translation in {tgt_label}"}}]"""
+
+    if get_groq_keys():
+        groq_txt, groq_tag = _call_groq_chat(text_prompt, som_jpeg=None, timeout=16.0)
+        if groq_txt:
+            translated_list = _parse_json_array(groq_txt)
+            if _apply_translations(bubbles, translated_list, groq_tag or "groq:text", target_lang=target_lang):
+                return bubbles
+
+    ds_key = get_deepseek_key()
+    if ds_key:
         try:
             from openai import OpenAI
 
-            client = OpenAI(api_key=key, base_url=base_url, timeout=15.0)
+            client = OpenAI(api_key=ds_key, base_url="https://api.deepseek.com/v1", timeout=15.0)
             resp = client.chat.completions.create(
-                model=model_id,
-                messages=[{"role": "user", "content": prompt}],
+                model="deepseek-chat",
+                messages=[{"role": "user", "content": text_prompt}],
                 temperature=0.15,
             )
             content = resp.choices[0].message.content or ""
             translated_list = _parse_json_array(content)
-            if _apply_translations(bubbles, translated_list, f"{name}:{model_id}", target_lang=target_lang):
+            if _apply_translations(bubbles, translated_list, "deepseek:deepseek-chat", target_lang=target_lang):
                 return bubbles
         except Exception as pe:
-            print(f"[Translator] {name} fallback failed: {str(pe)[:140]}")
+            print(f"[Translator] deepseek fallback failed: {str(pe)[:140]}")
+
+    if pick_ollama_model(need_vision=False):
+        ol_txt, ol_tag = _call_ollama_chat(text_prompt, som_jpeg=None, timeout=14.0)
+        if ol_txt:
+            translated_list = _parse_json_array(ol_txt)
+            if _apply_translations(bubbles, translated_list, ol_tag or "ollama:text", target_lang=target_lang):
+                return bubbles
 
     # ── TẦNG 4: Google NMT Free (gộp 1 lượt batch ~0.3s thay vì gọi lẻ từng bóng!) ──
     need_nmt = [b for b in bubbles if (b.get("originalText") or "").strip() and not b.get("translatedText")]
@@ -883,79 +1137,105 @@ STRICT RULES:
 [{{"id": "g1", "original": "exact original text read from box", "translated": "natural translation in {tgt_label}"}}]"""
 
         batch_ok = False
-        gemini_pairs = get_rotated_gemini_pairs()
-        if gemini_pairs and sheet_jpeg:
-            try:
-                from google.genai import types
+        sheet_lanes = _pick_active_vision_lanes() if sheet_jpeg else []
+        for lane in sheet_lanes:
+            if batch_ok:
+                break
+            if lane == "groq" and sheet_jpeg:
+                groq_sheet_txt, groq_sheet_tag = _call_groq_chat(prompt, som_jpeg=sheet_jpeg, timeout=18.0)
+                if groq_sheet_txt:
+                    translated_list = _parse_json_array(groq_sheet_txt)
+                    if _apply_translations(
+                        flat_bubbles,
+                        translated_list,
+                        f"groq-batch:{groq_sheet_tag or 'vision'}",
+                        target_lang=target_lang,
+                        allow_empty_bubble_skip=False,
+                    ):
+                        batch_ok = True
+                continue
 
-                schema = _build_translation_response_schema(types)
-                safety_off = [
-                    types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_HARASSMENT, threshold=types.HarmBlockThreshold.OFF),
-                    types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold=types.HarmBlockThreshold.OFF),
-                    types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold=types.HarmBlockThreshold.OFF),
-                    types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold=types.HarmBlockThreshold.OFF),
-                ]
-                attempts_used = 0
-                for api_key, m_name in gemini_pairs:
-                    if is_key_model_in_cooldown(api_key, m_name):
-                        continue
-                    if attempts_used >= 3:
-                        break
-                    attempts_used += 1
-                    try:
-                        client = make_gemini_client(api_key, timeout_ms=10000)
-                        cfg_kwargs: Dict[str, Any] = {
-                            "response_mime_type": "application/json",
-                            "response_schema": schema,
-                            "temperature": 0.15,
-                            "safety_settings": safety_off,
-                        }
-                        if m_name.startswith("gemini-2.5"):
-                            cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
-                        resp = client.models.generate_content(
-                            model=m_name,
-                            contents=[types.Part.from_bytes(data=sheet_jpeg, mime_type="image/jpeg"), prompt],
-                            config=types.GenerateContentConfig(**cfg_kwargs),
-                        )
-                        if resp and resp.text:
-                            translated_list = _parse_json_array(resp.text)
-                            if _apply_translations(
-                                flat_bubbles,
-                                translated_list,
-                                f"gemini-batch:{m_name}",
-                                target_lang=target_lang,
-                                allow_empty_bubble_skip=False,
-                            ):
-                                batch_ok = True
-                                break
-                            print(f"[Translator/Batch] Gemini {m_name}@{key_fingerprint(api_key)} empty-match ({len(translated_list)} items)")
-                        else:
-                            fr = resp.candidates[0].finish_reason if (resp and resp.candidates) else "NO_CANDIDATE"
-                            print(f"[Translator/Batch] Gemini {m_name}@{key_fingerprint(api_key)} empty response (finish={fr})")
-                    except Exception as m_err:
-                        err_s = str(m_err)
-                        err_low = err_s.lower()
-                        if "404" in err_s or "NOT_FOUND" in err_s:
-                            mark_key_model_cooldown(api_key, m_name, 3600.0)
-                            attempts_used -= 1
-                        elif "429" in err_s or "RESOURCE_EXHAUSTED" in err_s or "503" in err_s or "504" in err_s:
-                            mark_key_model_cooldown(api_key, m_name, 65.0)
-                        elif "timed out" in err_low or "timeout" in err_low or "deadline" in err_low:
-                            mark_key_model_cooldown(api_key, m_name, 45.0)
-                        print(f"[Translator/Batch] Gemini {m_name}@{key_fingerprint(api_key)} failed: {err_s[:120]}")
-            except Exception as e:
-                print(f"[Translator/Batch] GenAI error: {e}")
+            if lane == "gemini" and sheet_jpeg:
+                gemini_pairs = _get_healthy_gemini_pairs()
+                if not gemini_pairs:
+                    continue
+                try:
+                    from google.genai import types
+
+                    schema = _build_translation_response_schema(types)
+                    safety_off = [
+                        types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_HARASSMENT, threshold=types.HarmBlockThreshold.OFF),
+                        types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold=types.HarmBlockThreshold.OFF),
+                        types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold=types.HarmBlockThreshold.OFF),
+                        types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold=types.HarmBlockThreshold.OFF),
+                    ]
+                    attempts_used = 0
+                    for api_key, m_name in gemini_pairs:
+                        if is_key_model_in_cooldown(api_key, m_name) or is_in_cooldown(f"gemini-model:{m_name}"):
+                            continue
+                        if attempts_used >= 2:
+                            break
+                        attempts_used += 1
+                        try:
+                            client = make_gemini_client(api_key, timeout_ms=10500)
+                            cfg_kwargs: Dict[str, Any] = {
+                                "response_mime_type": "application/json",
+                                "response_schema": schema,
+                                "temperature": 0.15,
+                                "safety_settings": safety_off,
+                            }
+                            if m_name.startswith("gemini-2.5"):
+                                cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+                            resp = client.models.generate_content(
+                                model=m_name,
+                                contents=[types.Part.from_bytes(data=sheet_jpeg, mime_type="image/jpeg"), prompt],
+                                config=types.GenerateContentConfig(**cfg_kwargs),
+                            )
+                            if resp and resp.text:
+                                translated_list = _parse_json_array(resp.text)
+                                if _apply_translations(
+                                    flat_bubbles,
+                                    translated_list,
+                                    f"gemini-batch:{m_name}",
+                                    target_lang=target_lang,
+                                    allow_empty_bubble_skip=False,
+                                ):
+                                    batch_ok = True
+                                    break
+                                print(f"[Translator/Batch] Gemini {m_name}@{key_fingerprint(api_key)} empty-match ({len(translated_list)} items)")
+                            else:
+                                fr = resp.candidates[0].finish_reason if (resp and resp.candidates) else "NO_CANDIDATE"
+                                print(f"[Translator/Batch] Gemini {m_name}@{key_fingerprint(api_key)} empty response (finish={fr})")
+                        except Exception as m_err:
+                            err_s = str(m_err)
+                            err_low = err_s.lower()
+                            if "404" in err_s or "NOT_FOUND" in err_s:
+                                mark_key_model_cooldown(api_key, m_name, 3600.0)
+                                attempts_used -= 1
+                            elif _is_daily_quota_error(err_s):
+                                mark_key_model_cooldown(api_key, m_name, 3600.0)
+                            elif "503" in err_s or "UNAVAILABLE" in err_s:
+                                mark_cooldown(f"gemini-model:{m_name}", 45.0)
+                            elif "429" in err_s or "RESOURCE_EXHAUSTED" in err_s or "504" in err_s:
+                                mark_key_model_cooldown(api_key, m_name, 65.0)
+                            elif "timed out" in err_low or "timeout" in err_low or "deadline" in err_low:
+                                mark_key_model_cooldown(api_key, m_name, 45.0)
+                            print(f"[Translator/Batch] Gemini {m_name}@{key_fingerprint(api_key)} failed: {err_s[:120]}")
+                except Exception as e:
+                    print(f"[Translator/Batch] GenAI error: {e}")
 
         # Khôi phục ID chuẩn `bubble_1..k` cho từng trang
         for b in flat_bubbles:
             b["id"] = b.pop("_orig_id", b["id"])
             b.pop("_gnum", None)
 
-        # Fallback an toàn CHẠY SONG SONG các trang (không lặp tuần tự gây 60s!):
+        # Fallback an toàn CHẠY SONG SONG các trang (bỏ qua Cloud Vision đã fail ở trên -> vào thẳng RapidOCR + Ollama/Groq Text/NMT trong ~1-2s!):
         if not batch_ok:
-            has_live_llm = bool(get_active_gemini_cascade(rotate=False)) or (
-                bool(get_openai_key()) and not is_in_cooldown("openai")
-            ) or bool(get_groq_key()) or bool(get_deepseek_key())
+            has_live_llm = (
+                bool(_has_healthy_groq(som_jpeg=None))
+                or bool(get_deepseek_key())
+                or bool(probe_ollama_models())
+            )
             if has_live_llm:
                 def _fb_one_page(pg: Dict[str, Any]):
                     translate_bubbles_context(
@@ -966,6 +1246,7 @@ STRICT RULES:
                         prev_context=ctx_str,
                         quality_mode=quality_mode,
                         image_input=pg.get("img_cv"),
+                        _skip_cloud_vision=True,
                     )
                 if len(sub) == 1:
                     _fb_one_page(sub[0])
@@ -974,16 +1255,11 @@ STRICT RULES:
                         list(fb_pool.map(_fb_one_page, sub))
             else:
                 try:
-                    from detector import _load_cv_image, ocr_crop_rapidocr
+                    from detector import _load_cv_image, ocr_bubbles_rapidocr_page
                     for page in sub:
                         cv_src = _load_cv_image(page.get("img_cv"))
-                        if cv_src is None:
-                            continue
-                        for b in page["bubbles"]:
-                            if not (b.get("originalText") or "").strip():
-                                b["originalText"] = ocr_crop_rapidocr(
-                                    cv_src, int(b["x"]), int(b["y"]), int(b["width"]), int(b["height"])
-                                )
+                        if cv_src is not None:
+                            ocr_bubbles_rapidocr_page(cv_src, page["bubbles"])
                 except Exception as ocr_fb_err:
                     print(f"[Translator/Batch] Emergency RapidOCR error: {ocr_fb_err}")
                 need_nmt = [b for b in flat_bubbles if (b.get("originalText") or "").strip() and not b.get("translatedText")]
@@ -1023,7 +1299,12 @@ STRICT RULES:
                 if missing_speech:
                     rescue_tasks.append((page, missing_speech))
 
-            if rescue_tasks and get_active_gemini_cascade(rotate=False):
+            has_rescue_llm = (
+                bool(get_active_gemini_cascade(rotate=False))
+                or bool(get_groq_keys())
+                or bool(probe_ollama_models())
+            )
+            if rescue_tasks and has_rescue_llm:
                 def _rescue_one(pair_item):
                     pg, m_list = pair_item
                     translate_bubbles_context(

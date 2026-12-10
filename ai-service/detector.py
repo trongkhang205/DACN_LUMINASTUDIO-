@@ -706,6 +706,74 @@ def ocr_crop_rapidocr(img: np.ndarray, x: int, y: int, bw: int, bh: int) -> str:
         return ""
 
 
+def ocr_bubbles_rapidocr_page(img: np.ndarray, bubbles: List[Dict[str, Any]]) -> None:
+    """
+    [V23-FastFallback] Chạy RapidOCR DUY NHẤT 1 LƯỢT cho cả trang (~1.5-3.5s) rồi ánh xạ chữ vào từng bóng thoại,
+    thay vì chạy lặp 25-40 lần từng khung cắt (~62s -> nhanh hơn 15-20 lần!).
+    """
+    if img is None or not bubbles:
+        return
+    need = [b for b in bubbles if not (b.get("originalText") or "").strip()]
+    if not need:
+        return
+    # Nếu chỉ sót 1-2 bóng thì cắt lẻ nhanh hơn cả trang
+    if len(need) <= 2:
+        for b in need:
+            b["originalText"] = ocr_crop_rapidocr(
+                img, int(b["x"]), int(b["y"]), int(b["width"]), int(b["height"])
+            )
+        return
+
+    engine = _get_rapidocr()
+    if engine is None:
+        return
+
+    h, w = img.shape[:2]
+    sc = min(1.0, 1024.0 / max(1, h, w))
+    work = cv2.resize(img, (max(1, int(w * sc)), max(1, int(h * sc))), interpolation=cv2.INTER_AREA) if sc < 1.0 else img
+    try:
+        res, _ = engine(work)
+    except Exception:
+        return
+    if not res:
+        return
+
+    # Ánh xạ từng dòng chữ RapidOCR về tọa độ gốc và gán vào bóng thoại bao chứa gần nhất
+    matched: Dict[int, List[Tuple[float, float, str]]] = {i: [] for i in range(len(need))}
+    for item in res:
+        if not item or len(item) < 3:
+            continue
+        box, txt, score = item[0], (item[1] or "").strip(), float(item[2])
+        if not txt or score < 0.25 or not box:
+            continue
+        xs = [pt[0] / sc for pt in box]
+        ys = [pt[1] / sc for pt in box]
+        lx1, ly1, lx2, ly2 = min(xs), min(ys), max(xs), max(ys)
+        cx, cy = 0.5 * (lx1 + lx2), 0.5 * (ly1 + ly2)
+
+        best_idx = -1
+        best_area = 0.0
+        for idx, b in enumerate(need):
+            bx1 = float(b["x"]) - 10.0
+            by1 = float(b["y"]) - 10.0
+            bx2 = float(b["x"] + b["width"]) + 10.0
+            by2 = float(b["y"] + b["height"]) + 10.0
+            ix = max(0.0, min(lx2, bx2) - max(lx1, bx1))
+            iy = max(0.0, min(ly2, by2) - max(ly1, by1))
+            inter = ix * iy
+            if inter > best_area or (inter == 0.0 and best_area == 0.0 and bx1 <= cx <= bx2 and by1 <= cy <= by2):
+                best_area = inter
+                best_idx = idx
+        if best_idx >= 0:
+            matched[best_idx].append((cy, cx, txt))
+
+    for idx, b in enumerate(need):
+        lines = matched.get(idx) or []
+        if lines:
+            lines.sort(key=lambda t: (round(t[0] / 12.0), t[1]))
+            b["originalText"] = " ".join(t[2] for t in lines).strip()
+
+
 def detect_bubbles(image_input, source_lang: str = "ja", quality_mode: str = "fast") -> List[Dict[str, Any]]:
     """
     Bộ phát hiện chữ truyện tranh V11 Studio-Grade ONNX (GPU RTX 4060 DirectML + RT-DETR INT8):
