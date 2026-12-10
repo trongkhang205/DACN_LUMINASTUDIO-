@@ -9,6 +9,8 @@ echo ==========================================================
 echo [📡] Dang khoi dong Server tai http://localhost:3000...
 echo.
 
+cd /d "%~dp0..\.."
+
 call npm run dev
 if %errorlevel% neq 0 (
     echo.

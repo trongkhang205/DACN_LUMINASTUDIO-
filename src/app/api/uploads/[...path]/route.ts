@@ -22,7 +22,7 @@ const MIME_BY_EXT: Record<string, string> = {
  * nên route này đảm bảo 100% ảnh Manga dịch, ảnh Upload và Avatar mới luôn trả `200 OK`.
  */
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ path: string[] }> }
 ) {
   const { path: segments } = await params;
@@ -47,13 +47,27 @@ export async function GET(
       return NextResponse.json({ error: "Unsupported media type" }, { status: 403 });
     }
 
+    // ═══ [V18-Fix2] Dùng ETag + must-revalidate thay cho immutable 1 năm -> ảnh dịch lại luôn hiện ngay không bị Chrome ôm ảnh cũ! ═══
+    const etag = `"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+    const ifNoneMatch = req.headers.get("if-none-match");
+    if (ifNoneMatch && ifNoneMatch === etag) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ETag: etag,
+          "Cache-Control": "public, max-age=0, must-revalidate",
+        },
+      });
+    }
+
     const buf = fs.readFileSync(absPath);
     return new Response(buf, {
       status: 200,
       headers: {
         "Content-Type": contentType,
         "Content-Length": String(buf.byteLength),
-        "Cache-Control": "public, max-age=31536000, immutable",
+        ETag: etag,
+        "Cache-Control": "public, max-age=0, must-revalidate",
         "X-Content-Type-Options": "nosniff",
       },
     });

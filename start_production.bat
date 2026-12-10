@@ -12,8 +12,8 @@ echo   Web: http://localhost:3000  ^|  AI: http://127.0.0.1:8001
 echo ==========================================================
 echo.
 
-REM 1. Don cache cu (>14 ngay / >2GB) truoc khi khoi dong (~90ms)
-"C:\Program Files\nodejs\node.exe" "%~dp0scripts\cleanup-cache.js"
+REM 1. Don cache cu (>14 ngay / >2GB / manga pre-V16) truoc khi khoi dong (~90ms)
+"C:\Program Files\nodejs\node.exe" "%~dp0scripts\maintenance\cleanup-cache.js"
 
 REM 2. Khoi dong SONG SONG ca 2 server cung luc (Web ~0.5s, AI ~4s -> tong chi ~4-5 giay!)
 echo [OK] Dang khoi dong song song AI Service (:8001) va Web App (:3000)...

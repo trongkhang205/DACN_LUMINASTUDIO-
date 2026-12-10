@@ -13,7 +13,8 @@ export async function GET(req: Request) {
 
   if (!storyId) return NextResponse.json({ message: "storyId is required" }, { status: 400 });
 
-  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+  // [V18-GĐ1] Giới hạn page <= 100 tránh SQL OFFSET khổng lồ
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.min(100, Math.floor(rawPage)) : 1;
   const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(50, Math.floor(rawLimit)) : 30;
 
   try {
@@ -68,13 +69,19 @@ export async function POST(req: Request) {
     }
     if (!storyId) return NextResponse.json({ message: "Thiếu storyId" }, { status: 400 });
 
-    const user = await prisma.user.findUnique({ where: { email: session.user.email } });
-    if (!user) return NextResponse.json({ message: "User not found" }, { status: 404 });
+    // [V18-GĐ1] Dùng trực tiếp session.user.id (bỏ 1 truy vấn prisma.user.findUnique thừa) + bắt P2003 -> 404
+    const sessionUserId = (session.user as any)?.id as string | undefined;
+    let userId = sessionUserId;
+    if (!userId) {
+      const user = await prisma.user.findUnique({ where: { email: session.user.email }, select: { id: true } });
+      if (!user) return NextResponse.json({ message: "User not found" }, { status: 404 });
+      userId = user.id;
+    }
 
     const comment = await prisma.comment.create({
       data: {
         content,
-        userId: user.id,
+        userId,
         storyId,
         chapterId: chapterId || null,
       },
@@ -89,7 +96,10 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json(comment);
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === "P2003") {
+      return NextResponse.json({ message: "Không tìm thấy truyện hoặc chương tương ứng" }, { status: 404 });
+    }
     console.error("Comment POST Error:", error);
     return NextResponse.json({ message: "Không thể gửi bình luận lúc này" }, { status: 500 });
   }

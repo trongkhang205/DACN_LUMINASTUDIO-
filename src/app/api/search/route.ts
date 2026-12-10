@@ -11,10 +11,11 @@ export async function GET(req: Request) {
 
     const where: any = {};
     
-    // Tìm kiếm theo text
+    // Tìm kiếm theo text (hỗ trợ cả tên Tiếng Việt lẫn tên gốc ngoại ngữ!)
     if (query.length >= 2) {
       where.OR = [
         { title: { contains: query } },
+        { originalTitle: { contains: query } },
         { author: { contains: query } },
       ];
     }
@@ -41,6 +42,7 @@ export async function GET(req: Request) {
       select: {
           id: true,
           title: true,
+          originalTitle: true,
           author: true,
           coverImage: true,
           type: true,

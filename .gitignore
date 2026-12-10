@@ -51,6 +51,8 @@ public/uploads/manga/*
 !public/uploads/manga/.gitkeep
 public/uploads/avatars/*
 !public/uploads/avatars/.gitkeep
+public/uploads/translate/*
+!public/uploads/translate/.gitkeep
 public/audio/*
 !public/audio/.gitkeep
 backups/

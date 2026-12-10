@@ -60,6 +60,12 @@ export async function isSafeExternalUrl(rawUrl: string): Promise<{ safe: boolean
   }
 
   const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  // MangaDex API v5 chỉ trích UUID rồi gọi chính thống tới https://api.mangadex.org
+  // (một số nhà mạng VN chặn DNS gốc mangadex.org nhưng api.mangadex.org vẫn hoạt động bình thường)
+  if (parsed.protocol === "https:" && (hostname === "mangadex.org" || hostname === "www.mangadex.org" || hostname === "api.mangadex.org")) {
+    return { safe: true };
+  }
+
   if (
     hostname === "localhost" ||
     hostname === "0.0.0.0" ||

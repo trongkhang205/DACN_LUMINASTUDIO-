@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import { novels, sampleChapters } from '../models/MockDatabase';
+import { novels, sampleChapters } from '../../src/models/MockDatabase';
 
 const prisma = new PrismaClient();
 

@@ -28,8 +28,10 @@ model User {
   settings       UserSettings?
   wallet         Wallet?
   notifications  Notification[]
+  ratings        StoryRating[] // [V18-GĐ1] Bảng lưu đánh giá sao bền vững thay cho Map trên RAM
 }
 
+// [Phase 2 Extension] Bảng quản lý Refresh Token khi chuyển từ NextAuth JWT sang Rotating Session DB
 model RefreshToken {
   id         String   @id @default(uuid())
   token      String   @unique
@@ -38,11 +40,14 @@ model RefreshToken {
   isRevoked  Boolean  @default(false)
   createdAt  DateTime @default(now())
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId]) // [V18-GĐ1] Index FK SQL Server
 }
 
 model Story {
   id             String           @id @default(uuid())
   title          String
+  originalTitle  String?          // [V18-Title] Tên gốc ngoại ngữ cho chế độ hiển thị & tìm kiếm song ngữ
   author         String?
   description    String?          @db.NVarChar(Max)
   coverImage     String?
@@ -65,10 +70,16 @@ model Story {
   comments       Comment[]
   transactions   Transaction[]
   glossaries     StoryGlossary[]
-  
+  ratings        StoryRating[] // [V18-GĐ1]
+
   @@index([title])
   @@index([author])
   @@index([category])
+  // ═══ [V18-GĐ1] Composite Indexes cho các truy vấn nóng Trang chủ / Xếp hạng ═══
+  @@index([isApproved, views])
+  @@index([isApproved, createdAt])
+  @@index([isApproved, status, createdAt])
+  @@index([isApproved, rating, ratingCount])
 }
 
 model Chapter {
@@ -90,11 +101,27 @@ model Chapter {
   comments          Comment[]
   transactions      Transaction[]
   translationJobs   MangaTranslationJob[]
+  translations      ChapterTranslation[] // [V19-DB] Cache bản dịch đa ngôn ngữ (Anh, Nhật, Hàn, Trung, Pháp...)
 
   @@unique([storyId, chapterNumber])
   @@index([storyId])
 }
 
+// ═══ [V19-DB] Cache bản dịch chương đa ngôn ngữ bền vững trên SQL Server ═══
+model ChapterTranslation {
+  id        String   @id @default(uuid())
+  chapterId String
+  lang      String
+  title     String
+  content   String   @db.NVarChar(Max)
+  updatedAt DateTime @updatedAt
+  chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([chapterId, lang])
+  @@index([chapterId])
+}
+
+// [Phase 2 Extension] Ví xu cho lộ trình thương mại hóa (chưa kích hoạt ở phạm vi đồ án V19)
 model Wallet {
   id           String        @id @default(uuid())
   userId       String        @unique
@@ -104,6 +131,7 @@ model Wallet {
   transactions Transaction[]
 }
 
+// [Phase 2 Extension] Lịch sử giao dịch mở khóa chương VIP
 model Transaction {
   id        String   @id @default(uuid())
   walletId  String
@@ -117,6 +145,10 @@ model Transaction {
   wallet    Wallet   @relation(fields: [walletId], references: [id], onDelete: Cascade)
   story     Story?   @relation(fields: [storyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   chapter   Chapter? @relation(fields: [chapterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([walletId]) // [V18-GĐ1]
+  @@index([storyId])
+  @@index([chapterId])
 }
 
 model Notification {
@@ -128,6 +160,9 @@ model Notification {
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt]) // [V18-GĐ1]
+  @@index([userId, isRead])
 }
 
 model Comment {
@@ -140,6 +175,9 @@ model Comment {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   story     Story    @relation(fields: [storyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   chapter   Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([storyId, chapterId, createdAt]) // [V18-GĐ1]
+  @@index([userId])
 }
 
 model ChapterImage {
@@ -148,6 +186,8 @@ model ChapterImage {
   url       String  @db.NVarChar(Max)
   order     Int     @default(0)
   chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([chapterId, order]) // [V18-GĐ1] Tăng tốc load trang Manga & next-chapter preview
 }
 
 model ReadingHistory {
@@ -162,6 +202,8 @@ model ReadingHistory {
   chapter        Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([userId, storyId])
+  @@index([userId, lastReadAt]) // [V18-GĐ1]
+  @@index([chapterId])
 }
 
 model Bookmark {
@@ -173,17 +215,22 @@ model Bookmark {
   story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
 
   @@unique([userId, storyId])
+  @@index([storyId]) // [V18-GĐ1] Tăng tốc _count.bookmarks & BXH
 }
 
 model UserSettings {
-  id           String  @id @default(uuid())
-  userId       String  @unique
-  theme        Int     @default(1) // 0: Light, 1: Dark, 2: System
-  fontSize     Int     @default(16)
-  fontFamily   String  @default("Inter")
-  ttsVoiceType String?
-  autoPlay     Boolean @default(false)
-  user         User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id               String  @id @default(uuid())
+  userId           String  @unique
+  theme            Int     @default(1) // 0: Light, 1: Dark, 2: System
+  fontSize         Int     @default(16)
+  fontFamily       String  @default("Inter")
+  ttsVoiceType     String?
+  autoPlay         Boolean @default(false)
+  titleDisplayMode String  @default("vi")      // [V19-Sync] vi | bilingual | original
+  lineHeight       Float   @default(2.0)       // [V19-Sync]
+  readerTheme      String  @default("default") // [V19-Sync]
+  karaokeEnabled   Boolean @default(true)      // [V19-Sync]
+  user             User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Like {
@@ -195,6 +242,22 @@ model Like {
   story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
 
   @@unique([userId, storyId])
+  @@index([storyId]) // [V18-GĐ1] Tăng tốc _count.likes & BXH
+}
+
+// ═══ [V18-GĐ1] Bảng lưu đánh giá sao chuẩn CSDL (chống mất khi restart, chống spam & lệch làm tròn) ═══
+model StoryRating {
+  id        String   @id @default(uuid())
+  userId    String
+  storyId   String
+  rating    Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, storyId])
+  @@index([storyId])
 }
 
 model MangaTranslationJob {
@@ -212,6 +275,7 @@ model MangaTranslationJob {
   chapter      Chapter            @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@index([chapterId])
+  @@index([chapterId, status, updatedAt]) // [V18-GĐ1]
 }
 
 model MangaPageResult {
@@ -228,6 +292,7 @@ model MangaPageResult {
   job           MangaTranslationJob  @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
   @@index([jobId])
+  @@index([jobId, pageIndex]) // [V18-GĐ1]
 }
 
 model StoryGlossary {
@@ -244,6 +309,7 @@ model StoryGlossary {
   @@index([storyId])
 }
 
+// [Phase 2 Extension] Nhật ký đo lường chi phí & độ trễ từng lần gọi AI
 model AITranslationLog {
   id           String   @id @default(uuid())
   jobId        String?

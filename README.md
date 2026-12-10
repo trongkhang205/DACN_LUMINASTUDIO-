@@ -69,30 +69,35 @@
 .
 ├── src/
 │   ├── app/                  # Next.js App Router (Pages & API Routes)
-│   │   ├── api/              # REST API (auth, manga, translation, admin, user)
-│   │   ├── admin/            # Giao diện Quản trị viên
+│   │   ├── api/              # REST API (auth, assistant, translate, manga, admin, user)
+│   │   ├── admin/            # Giao diện Quản trị viên & Cào đa truyện
+│   │   ├── translate/        # Lumina Translate & Phòng luyện phát âm AI
 │   │   ├── read/             # Trang đọc truyện chữ & truyện tranh (SSR)
 │   │   └── studio/           # Lumina Manga Studio
-│   ├── components/           # Component dùng chung (Header, AudioPlayer, CompareSlider, AI Companion...)
-│   ├── views/                # Giao diện các màn hình chính (Home, ChapterReadView, MangaStudioView...)
-│   ├── lib/                  # Tiện ích cốt lõi (auth, prisma, rate-limit, url-security, manga-chapter-cache...)
-│   ├── services/             # Lớp nghiệp vụ (MangaTranslationService, PuppeteerService...)
+│   ├── components/           # Component dùng chung (Header, MobileBottomNav, AudioPlayer, GlobalAIChatbot...)
+│   ├── views/                # Giao diện các màn hình chính (Home, ChapterReadView, TranslateView, MangaStudioView...)
+│   ├── lib/                  # Tiện ích cốt lõi (auth, prisma, gemini, rate-limit, url-security, story-ai-enricher...)
+│   ├── services/             # Lớp nghiệp vụ (CrawlJobManager, MangaTranslationService, PuppeteerService...)
 │   └── controllers/          # Bộ điều khiển truy vấn truyện/chương
 ├── ai-service/               # Python FastAPI AI Microservice (port 8001)
 │   ├── main.py               # API Gateway nội bộ (bảo vệ bằng X-Internal-API-Key)
+│   ├── crawler_engine.py     # Động cơ cào HTTP/2 + Trafilatura + 4-Layer pHash Banner Filter + Playwright
 │   ├── pipeline.py           # Luồng xử lý 1 trang & Contact-Sheet Batch
-│   ├── manga_onnx_detector.py# Dual-ONNX Detector (CTD + RT-DETR + 2-Slice HD)
-│   ├── inpainter.py          # Adaptive Oval & Precision Stroke-Aware LaMa Inpainter
+│   ├── manga_onnx_detector.py# Dual-ONNX Detector (Multi-Scale Overlap Tiling + WBF)
+│   ├── inpainter.py          # Pole of Inaccessibility + 2px Alpha-Feathered LaMa Inpainter
 │   ├── translator.py         # Multi-Key Gemini Vision Contact-Sheet Translator
 │   ├── typesetter.py         # Bộ vẽ chữ đa ngôn ngữ chống lỗi font (Zero-Tofu)
 │   ├── tts_engine.py         # Audio TTS đa tầng (Kokoro-VI / Piper / Edge-TTS)
 │   └── key_router.py         # Bộ định tuyến xoay vòng chéo đa API Key & Cooldown
+├── docs/                     # Tài liệu kỹ thuật hệ thống (TECHNICAL_DOCUMENTATION.md)
 ├── prisma/                   # Prisma Schema & Seed dữ liệu mẫu (seed.js)
 ├── database/                 # Các script SQL khởi tạo CSDL SQL Server
-├── scripts/                  # Script bảo trì & dọn dẹp cache tự động (cleanup-cache.js)
+├── scripts/                  # Công cụ quản trị & bảo trì phân tầng
+│   ├── db/                   # Script CLI quản trị DB (elevate, seed, seed-accounts, wipe-data)
+│   ├── maintenance/          # Dọn dẹp cache tự động V16 (cleanup-cache.js)
+│   └── windows/              # Script .bat phụ (backup_db, fix_admin, open_database, run, run_ai_service...)
 ├── .env.example              # File mẫu cấu hình biến môi trường
 ├── start_production.bat      # Khởi động đồng bộ Web (:3000) & AI Service (:8001)
-├── backup_db.bat             # Sao lưu tự động SQL Server
 └── setup_cloudflare_tunnel.bat # Triển khai tên miền Online qua Cloudflare Tunnel
 ```
 
@@ -153,7 +158,7 @@ cd ..
 - **Chế độ Development:**
   ```bash
   # Terminal 1 — AI Service
-  run_ai_service.bat
+  scripts\windows\run_ai_service.bat
 
   # Terminal 2 — Next.js Web
   npm run dev

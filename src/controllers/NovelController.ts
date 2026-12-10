@@ -1,19 +1,21 @@
 import { prisma } from "@/lib/prisma";
 import { cleanNovelContent } from "@/lib/text-preprocessor";
 
-// Type for card preview (minimal fields)
+// ═══ [V18-GĐ1] Tối ưu cột select cho Novel Card: bỏ sourceUrl thừa, bổ sung ratingCount & mainCharacter ═══
 const NOVEL_CARD_SELECT = {
   id: true,
   title: true,
+  originalTitle: true, // [V18-Title]
   author: true,
   coverImage: true,
   rating: true,
+  ratingCount: true,
+  mainCharacter: true,
   views: true,
   status: true,
   type: true,
   category: true,
   tags: true,
-  sourceUrl: true,
   _count: {
     select: { chapters: true, bookmarks: true, comments: true }
   }
@@ -36,11 +38,17 @@ export class NovelController {
   static async getPopularNovels(limit: number = 20) {
     const stories = await prisma.story.findMany({
       where: { isApproved: true },
-      select: NOVEL_CARD_SELECT,
+      select: {
+        ...NOVEL_CARD_SELECT,
+        description: true,
+      },
       take: limit,
       orderBy: { views: 'desc' }
     });
-    return stories.map(this.mapToNovel);
+    return stories.map((s) => ({
+      ...this.mapToNovel(s),
+      description: (s.description || '').slice(0, 260),
+    }));
   }
 
   static async getRecentUpdates(limit: number = 20) {
@@ -67,10 +75,11 @@ export class NovelController {
     return {
       id: s.id,
       title: s.title,
+      originalTitle: s.originalTitle || undefined,
       author: s.author || '',
       coverImage: s.coverImage || '',
       description: s.description || '',
-      genre: s.category ? s.category.split(', ') : [],
+      genre: s.category ? s.category.split(',').map((c: string) => c.trim()).filter(Boolean) : [],
       mainCharacter: s.mainCharacter || 'Đang cập nhật',
       rating: s.rating,
       ratingCount: s.ratingCount || 0,
@@ -110,6 +119,7 @@ export class NovelController {
     return {
       id: s.id,
       title: s.title,
+      originalTitle: s.originalTitle || undefined,
       author: s.author || '',
       coverImage: s.coverImage || '',
       description: cleanNovelContent(s.description || ''),
@@ -129,95 +139,65 @@ export class NovelController {
     };
   }
 
-  private static genreNovelsCache: Record<string, { data: any[], timestamp: number }> = {};
+  // ═══ [V18-GĐ1] Giới hạn cache theo thể loại <= 50 mục + select cột nhẹ + phân trang take: 48 (chống OOM) ═══
+  private static genreNovelsCache = new Map<string, { data: any[]; timestamp: number }>();
   private static GENRE_CACHE_TTL = 1000 * 60 * 2; // 2 minutes
+  private static GENRE_CACHE_MAX = 50;
 
   static async getNovelsByGenre(genreSlug: string) {
+    const cleanSlug = (genreSlug || '').trim().slice(0, 80);
     const now = Date.now();
-    if (this.genreNovelsCache[genreSlug] && (now - this.genreNovelsCache[genreSlug].timestamp) < this.GENRE_CACHE_TTL) {
-      return this.genreNovelsCache[genreSlug].data;
+    const hit = this.genreNovelsCache.get(cleanSlug);
+    if (hit && now - hit.timestamp < this.GENRE_CACHE_TTL) {
+      return hit.data;
     }
 
-    if (genreSlug === 'all') return this.getAllNovels();
-    
-    // Tìm tên thể loại từ slug
+    if (cleanSlug === 'all') return this.getAllNovels();
+
     const genres = await this.getAllGenres();
-    const targetGenre = genres.find(g => g.slug === genreSlug);
-    const genreName = targetGenre ? targetGenre.name : genreSlug;
+    const targetGenre = genres.find((g) => g.slug === cleanSlug);
+    const genreName = targetGenre ? targetGenre.name : cleanSlug;
 
     const stories = await prisma.story.findMany({
       where: {
         isApproved: true,
-        category: {
-          contains: genreName
-        }
+        category: { contains: genreName },
       },
-      include: {
-        _count: {
-          select: { chapters: true, bookmarks: true, comments: true }
-        }
-      },
-      orderBy: { createdAt: 'desc' }
+      select: NOVEL_CARD_SELECT,
+      orderBy: { createdAt: 'desc' },
+      take: 48,
     });
 
-    const result = stories.map(s => ({
-      id: s.id,
-      title: s.title,
-      author: s.author || '',
-      coverImage: s.coverImage || '',
-      description: s.description || '',
-      genre: s.category ? s.category.split(', ') : [],
-      mainCharacter: s.mainCharacter || 'Đang cập nhật',
-      rating: s.rating,
-      ratingCount: s.ratingCount,
-      chapters: s._count.chapters,
-      bookmarkCount: s._count.bookmarks,
-      commentCount: s._count.comments,
-      views: s.views,
-      status: s.status === 1 ? 'Hoàn thành' : 'Đang cập nhật',
-      tags: s.tags ? s.tags.split(', ') : [],
-      type: s.type
-    }));
+    const result = stories.map((s) => this.mapToNovel(s));
 
-    this.genreNovelsCache[genreSlug] = { data: result, timestamp: Date.now() };
+    if (targetGenre || result.length > 0) {
+      if (this.genreNovelsCache.size >= this.GENRE_CACHE_MAX) {
+        const oldest = this.genreNovelsCache.keys().next().value;
+        if (oldest) this.genreNovelsCache.delete(oldest);
+      }
+      this.genreNovelsCache.set(cleanSlug, { data: result, timestamp: Date.now() });
+    }
     return result;
   }
 
   static async searchNovels(query: string) {
+    const cleanQ = (query || '').trim().slice(0, 100);
+    if (!cleanQ) return [];
     const stories = await prisma.story.findMany({
       where: {
         isApproved: true,
         OR: [
-          { title: { contains: query } },
-          { author: { contains: query } },
-          { category: { contains: query } }
+          { title: { contains: cleanQ } },
+          { originalTitle: { contains: cleanQ } },
+          { author: { contains: cleanQ } },
+          { category: { contains: cleanQ } }
         ]
       },
-      take: 20, // Giới hạn 20 kết quả để tăng tốc độ tìm kiếm
-      include: {
-        _count: {
-          select: { chapters: true, bookmarks: true, comments: true }
-        }
-      }
+      select: NOVEL_CARD_SELECT,
+      orderBy: { views: 'desc' },
+      take: 24,
     });
-    return stories.map(s => ({
-      id: s.id,
-      title: s.title,
-      author: s.author || '',
-      coverImage: s.coverImage || '',
-      description: s.description || '',
-      genre: s.category ? s.category.split(', ') : [],
-      mainCharacter: s.mainCharacter || 'Đang cập nhật',
-      rating: s.rating,
-      ratingCount: s.ratingCount,
-      chapters: s._count.chapters,
-      bookmarkCount: s._count.bookmarks,
-      commentCount: s._count.comments,
-      views: s.views,
-      status: s.status === 1 ? 'Hoàn thành' : 'Đang cập nhật',
-      tags: s.tags ? s.tags.split(', ') : [],
-      type: s.type
-    }));
+    return stories.map((s) => this.mapToNovel(s));
   }
 
   static async getChaptersByNovelId(novelId: string) {

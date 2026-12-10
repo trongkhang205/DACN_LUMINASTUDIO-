@@ -4,7 +4,8 @@ import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB cứng chống OOM
 const MAX_REDIRECT_HOPS = 2;
-const FETCH_TIMEOUT_MS = 10_000;
+// [V18-MobileFix] Nới timeout 10s -> 14s giúp chương 30-40 trang không bị ngắt oan ở các trang cuối qua Tunnel/4G
+const FETCH_TIMEOUT_MS = 14_000;
 
 async function safeFetchWithValidatedRedirects(
   startUrl: string,
@@ -147,23 +148,42 @@ export async function GET(request: NextRequest) {
         originReferer = new URL(targetUrl).origin + "/";
       } catch {}
 
-      const referersToTry = Array.from(
-        new Set([
-          ...(sourceReferer ? [sourceReferer] : []),
-          originReferer,
-          ...fallbackReferers,
-        ])
-      ).slice(0, 4);
+      const isMangaDexHost =
+        /https?:\/\/([^/]+\.)?mangadex\.(org|network)\//i.test(targetUrl);
 
-      for (const currentReferer of referersToTry) {
+      const referersToTry = isMangaDexHost
+        ? ["https://mangadex.org/", "https://mangadex.org/#retry"]
+        : Array.from(
+            new Set([
+              ...(sourceReferer ? [sourceReferer] : []),
+              originReferer,
+              ...fallbackReferers,
+            ])
+          ).slice(0, 4);
+
+      for (let refIdx = 0; refIdx < referersToTry.length; refIdx++) {
+        const currentReferer = referersToTry[refIdx];
+        if (isMangaDexHost && refIdx > 0) {
+          // Nghỉ 650ms trước lượt thử lại duy nhất cho MangaDex CDN khi gặp 502/429/timeout thoáng qua
+          await new Promise((r) => setTimeout(r, 650));
+        }
         try {
-          const result = await safeFetchWithValidatedRedirects(targetUrl, {
-            "User-Agent":
-              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-            Referer: currentReferer,
-            Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-            "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
-          });
+          // MangaDex CDN (uploads.mangadex.org) bật Bot-Challenge với User-Agent Mozilla/5.0 giả lập,
+          // nhưng cho phép 200 OK ngay lập tức với User-Agent ứng dụng chuẩn API v5.
+          const reqHeaders: Record<string, string> = isMangaDexHost
+            ? {
+                "User-Agent": "LuminaStudio/17.0 (https://luminatruyen.click)",
+                Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+              }
+            : {
+                "User-Agent":
+                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+                Referer: currentReferer,
+                Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+                "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
+              };
+
+          const result = await safeFetchWithValidatedRedirects(targetUrl, reqHeaders);
 
           if (result.blocked) {
             console.warn(`[Proxy] SSRF redirect blocked for: ${targetUrl}`);

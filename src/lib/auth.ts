@@ -30,11 +30,15 @@ export const authOptions: NextAuthOptions = {
           throw new Error("Vui lòng nhập đầy đủ thông tin");
         }
 
+        const identifier = credentials.username.trim();
+        const identifierLower = identifier.toLowerCase();
+
         const user = await prisma.user.findFirst({
           where: {
             OR: [
-              { email: credentials.username },
-              { username: credentials.username },
+              { email: identifierLower },
+              { email: identifier },
+              { username: identifier },
             ],
           },
         });
@@ -90,8 +94,17 @@ export const authOptions: NextAuthOptions = {
       }
       return true;
     },
-    async jwt({ token, user, account }) {
+    async jwt({ token, user, account, trigger, session: updatePayload }) {
       const ROLE_SYNC_INTERVAL_MS = 5 * 60 * 1000; // Đồng bộ quyền từ DB mỗi 5 phút
+
+      if (trigger === "update" && updatePayload) {
+        if (typeof updatePayload.name === "string" && updatePayload.name.trim()) {
+          token.name = updatePayload.name.trim();
+        }
+        if (typeof updatePayload.image === "string") {
+          token.image = updatePayload.image;
+        }
+      }
 
       if (user) {
         if (account?.provider === "google") {
@@ -100,12 +113,14 @@ export const authOptions: NextAuthOptions = {
           });
           if (dbUser) {
             token.id = dbUser.id;
+            token.name = dbUser.username;
             token.role = dbUser.role;
             token.image = dbUser.avatar;
             token.roleSyncedAt = Date.now();
           }
         } else {
           token.id = user.id;
+          token.name = user.name;
           token.role = (user as any).role;
           token.image = (user as any).image;
           token.roleSyncedAt = Date.now();
@@ -117,11 +132,12 @@ export const authOptions: NextAuthOptions = {
         try {
           const fresh = await prisma.user.findUnique({
             where: { id: String(token.id) },
-            select: { role: true, avatar: true },
+            select: { role: true, avatar: true, username: true },
           });
           if (fresh) {
             token.role = fresh.role;
             token.image = fresh.avatar;
+            token.name = fresh.username;
             token.roleSyncedAt = Date.now();
           } else {
             // Tài khoản đã bị xóa khỏi DB -> hạ quyền ngay lập tức
@@ -139,6 +155,7 @@ export const authOptions: NextAuthOptions = {
         (session.user as any).id = token.id;
         (session.user as any).role = token.role;
         (session.user as any).image = token.image;
+        if (token.name) session.user.name = String(token.name);
       }
       return session;
     },

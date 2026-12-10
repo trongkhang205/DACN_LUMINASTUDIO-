@@ -1,0 +1,113 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import {
+  createPasswordResetChallenge,
+  isSmtpConfigured,
+  sendPasswordResetEmail,
+} from "@/lib/password-reset";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export async function POST(req: Request) {
+  try {
+    const ip = getClientIp(req);
+    const rl = checkRateLimit(`forgot-pwd:${ip}`, 5, 15 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          message: `Bạn đã yêu cầu quá nhiều lần. Vui lòng thử lại sau ${rl.retryAfterSec} giây.`,
+        },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+      );
+    }
+
+    const body = await req.json().catch(() => null);
+    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+
+    if (!email || !EMAIL_RE.test(email) || email.length > 254) {
+      return NextResponse.json(
+        { message: "Vui lòng nhập địa chỉ email hợp lệ." },
+        { status: 400 }
+      );
+    }
+
+    if (!isSmtpConfigured()) {
+      return NextResponse.json(
+        {
+          code: "SMTP_NOT_CONFIGURED",
+          message:
+            "Hệ thống gửi email khôi phục mật khẩu chưa được cấu hình SMTP trên máy chủ. Nếu bạn đăng ký bằng Google, vui lòng dùng nút Tiếp tục với Google; hoặc liên hệ quản trị viên.",
+        },
+        { status: 503 }
+      );
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { email },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        passwordHash: true,
+        provider: true,
+      },
+    });
+
+    if (!user) {
+      return NextResponse.json(
+        {
+          message: "Không tìm thấy tài khoản nào gắn với địa chỉ email này.",
+        },
+        { status: 404 }
+      );
+    }
+
+    if (!user.passwordHash && user.provider === 1) {
+      return NextResponse.json(
+        {
+          code: "GOOGLE_ONLY",
+          message:
+            "Email này đăng nhập bằng tài khoản Google và chưa tạo mật khẩu riêng. Hãy quay lại trang Đăng nhập và bấm 'Tiếp tục với Google'.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const { otp, challengeToken, expiresAt } = createPasswordResetChallenge({
+      userId: user.id,
+      email: user.email,
+      currentPasswordHash: user.passwordHash || "NO_PASSWORD_SET",
+    });
+
+    try {
+      await sendPasswordResetEmail({
+        to: user.email,
+        username: user.username,
+        otp,
+      });
+    } catch (mailErr) {
+      console.error("[forgot-password] SMTP send failed:", mailErr);
+      return NextResponse.json(
+        {
+          message:
+            "Không thể gửi email xác nhận lúc này. Vui lòng kiểm tra kết nối hoặc thử lại sau ít phút.",
+        },
+        { status: 502 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: "Mã xác nhận 6 chữ số đã được gửi tới email của bạn (có hiệu lực 10 phút).",
+      challengeToken,
+      expiresAt,
+    });
+  } catch (error) {
+    console.error("[forgot-password] Error:", error);
+    return NextResponse.json(
+      { message: "Lỗi hệ thống khi xử lý yêu cầu đặt lại mật khẩu." },
+      { status: 500 }
+    );
+  }
+}

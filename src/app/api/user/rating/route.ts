@@ -2,125 +2,86 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { checkRateLimit } from "@/lib/rate-limit";
 
-interface RatingRecord {
-  rating: number;
-  updatedAt: number;
-}
-
-// In-memory cache chống spam đánh giá theo cặp userId:novelId
-const ratingCache = new Map<string, RatingRecord>();
-
-const CLEANUP_INTERVAL = 1000 * 60 * 60; // 1 tiếng
-let lastCleanup = Date.now();
-
-function cleanCacheIfNeeded() {
-  const now = Date.now();
-  if (now - lastCleanup > CLEANUP_INTERVAL) {
-    lastCleanup = now;
-    const maxAge = 7 * 24 * 60 * 60 * 1000; // 7 ngày
-    for (const [key, record] of ratingCache.entries()) {
-      if (now - record.updatedAt > maxAge) {
-        ratingCache.delete(key);
-      }
-    }
-  }
-}
-
+// ═══ [V18-GĐ1] Đánh giá sao chuẩn SQL Server (bảng StoryRating + $transaction + aggregate chính xác 100%, chống spam) ═══
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
-  const userId = (session?.user as any)?.id;
+  const userId = (session?.user as any)?.id as string | undefined;
   if (!userId) {
     return NextResponse.json({ error: "Vui lòng đăng nhập để đánh giá" }, { status: 401 });
   }
 
-  try {
-    const { novelId, rating } = await req.json();
+  const rl = checkRateLimit(`rating:${userId}`, 12, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `Bạn thao tác quá nhanh, vui lòng chờ ${rl.retryAfterSec} giây.` },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
 
-    // Validate input
+  try {
+    const body = await req.json().catch(() => null);
+    const novelId = typeof body?.novelId === "string" ? body.novelId.trim() : "";
+    const ratingNum = Number(body?.rating);
+
     if (!novelId) {
       return NextResponse.json({ error: "Thiếu novelId" }, { status: 400 });
     }
-    const ratingNum = Number(rating);
     if (!Number.isInteger(ratingNum) || ratingNum < 1 || ratingNum > 5) {
       return NextResponse.json({ error: "Rating phải là số nguyên từ 1 đến 5" }, { status: 400 });
     }
 
-    cleanCacheIfNeeded();
-
-    const cacheKey = `${userId}:${novelId}`;
-    const previous = ratingCache.get(cacheKey);
-    const now = Date.now();
-
-    // Chặn click spam liên tục (< 2 giây)
-    if (previous && now - previous.updatedAt < 2000) {
-      return NextResponse.json({ error: "Bạn thao tác quá nhanh, vui lòng chờ giây lát" }, { status: 429 });
-    }
-
-    // Lấy thông tin rating hiện tại
     const story = await prisma.story.findUnique({
       where: { id: novelId },
-      select: { rating: true, ratingCount: true },
+      select: { id: true },
     });
-
     if (!story) {
       return NextResponse.json({ error: "Không tìm thấy truyện" }, { status: 404 });
     }
 
-    // Nếu người dùng đánh giá lại đúng số sao cũ đã lưu
-    if (previous && previous.rating === ratingNum) {
-      return NextResponse.json({
-        success: true,
-        message: `Bạn đã đánh giá ${ratingNum} sao cho truyện này rồi!`,
-        newRating: story.rating,
-        newCount: story.ratingCount,
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.storyRating.upsert({
+        where: { userId_storyId: { userId, storyId: novelId } },
+        update: { rating: ratingNum },
+        create: { userId, storyId: novelId, rating: ratingNum },
       });
-    }
 
-    let newCount = story.ratingCount;
-    let newRating = story.rating;
+      const agg = await tx.storyRating.aggregate({
+        where: { storyId: novelId },
+        _avg: { rating: true },
+        _count: { rating: true },
+      });
 
-    if (previous) {
-      // Người dùng đã đánh giá và giờ muốn đổi số sao:
-      // Tính lại trung bình cộng dựa trên chênh lệch điểm, KHÔNG tăng newCount
-      const currentTotal = story.rating * story.ratingCount;
-      const newTotal = currentTotal - previous.rating + ratingNum;
-      newRating = newCount > 0 ? newTotal / newCount : ratingNum;
-    } else {
-      // Lần đầu tiên đánh giá truyện này
-      newCount = story.ratingCount + 1;
-      newRating = (story.rating * story.ratingCount + ratingNum) / newCount;
-    }
+      const exactAvg = agg._avg.rating ?? ratingNum;
+      const newCount = agg._count.rating;
+      const roundedRating = Math.max(1, Math.min(5, Math.round(exactAvg * 10) / 10));
 
-    // Giới hạn trong khoảng 1 -> 5, làm tròn 1 chữ số thập phân
-    const roundedRating = Math.max(1, Math.min(5, Math.round(newRating * 10) / 10));
+      await tx.story.update({
+        where: { id: novelId },
+        data: { rating: roundedRating, ratingCount: newCount },
+      });
 
-    await prisma.story.update({
-      where: { id: novelId },
-      data: {
-        rating: roundedRating,
-        ratingCount: newCount,
-      },
+      return { newRating: roundedRating, newCount };
     });
-
-    // Cập nhật bộ nhớ đệm
-    ratingCache.set(cacheKey, { rating: ratingNum, updatedAt: now });
 
     return NextResponse.json({
       success: true,
-      newRating: roundedRating,
-      newCount,
+      newRating: result.newRating,
+      newCount: result.newCount,
     });
   } catch (error: any) {
+    if (error?.code === "P2002") {
+      return NextResponse.json({ error: "Đang xử lý đánh giá trước đó, vui lòng thử lại." }, { status: 409 });
+    }
     console.error("[Rating API Error]:", error);
     return NextResponse.json({ error: "Lỗi hệ thống" }, { status: 500 });
   }
 }
 
-// Lấy rating hiện tại của truyện
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
-  const novelId = searchParams.get("novelId");
+  const novelId = searchParams.get("novelId")?.trim();
 
   if (!novelId) {
     return NextResponse.json({ error: "Thiếu novelId" }, { status: 400 });
@@ -128,23 +89,29 @@ export async function GET(req: Request) {
 
   try {
     const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
+    const userId = (session?.user as any)?.id as string | undefined;
 
-    const story = await prisma.story.findUnique({
-      where: { id: novelId },
-      select: { rating: true, ratingCount: true },
-    });
+    const [story, existing] = await Promise.all([
+      prisma.story.findUnique({
+        where: { id: novelId },
+        select: { rating: true, ratingCount: true },
+      }),
+      userId
+        ? prisma.storyRating.findUnique({
+            where: { userId_storyId: { userId, storyId: novelId } },
+            select: { rating: true },
+          })
+        : Promise.resolve(null),
+    ]);
 
     if (!story) {
       return NextResponse.json({ error: "Không tìm thấy truyện" }, { status: 404 });
     }
 
-    const userRating = userId ? ratingCache.get(`${userId}:${novelId}`)?.rating : undefined;
-
     return NextResponse.json({
       rating: story.rating,
       ratingCount: story.ratingCount,
-      userRating: userRating || null,
+      userRating: existing?.rating ?? null,
     });
   } catch (error: any) {
     return NextResponse.json({ error: "Lỗi hệ thống" }, { status: 500 });

@@ -2,8 +2,15 @@ interface Bucket {
   timestamps: number[];
 }
 
-const buckets = new Map<string, Bucket>();
-let lastPrune = Date.now();
+// ═══ [V18-GĐ1] Lưu bucket trên globalThis + giới hạn tối đa 20.000 khóa chống phình RAM khi bị spam ═══
+const gRateLimit = globalThis as unknown as {
+  __luminaRateBuckets?: Map<string, Bucket>;
+  __luminaRateLastPrune?: number;
+};
+const buckets: Map<string, Bucket> =
+  gRateLimit.__luminaRateBuckets ?? (gRateLimit.__luminaRateBuckets = new Map());
+const MAX_BUCKETS = 20_000;
+let lastPrune = gRateLimit.__luminaRateLastPrune ?? Date.now();
 
 /**
  * Trích xuất IP thật của người dùng ưu tiên Cloudflare Tunnel (`cf-connecting-ip`)
@@ -32,11 +39,21 @@ export function checkRateLimit(
 ): { allowed: boolean; retryAfterSec: number; remaining: number } {
   const now = Date.now();
 
-  if (now - lastPrune > 5 * 60_000) {
+  if (now - lastPrune > 5 * 60_000 || buckets.size > MAX_BUCKETS) {
     lastPrune = now;
+    gRateLimit.__luminaRateLastPrune = now;
     for (const [k, b] of buckets.entries()) {
       if (b.timestamps.length === 0 || now - b.timestamps[b.timestamps.length - 1] > 10 * 60_000) {
         buckets.delete(k);
+      }
+    }
+    // Cắt bớt các khóa cũ nhất nếu vẫn vượt ngưỡng MAX_BUCKETS
+    if (buckets.size > MAX_BUCKETS) {
+      const over = buckets.size - Math.floor(MAX_BUCKETS * 0.85);
+      let removed = 0;
+      for (const k of buckets.keys()) {
+        buckets.delete(k);
+        if (++removed >= over) break;
       }
     }
   }

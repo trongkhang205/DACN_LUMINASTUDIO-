@@ -325,7 +325,7 @@ export async function POST(req: Request) {
               });
               
               // Auto-detect encoding
-              const contentType = res.headers['content-type']?.toLowerCase() || '';
+              const contentType = String(res.headers['content-type'] || '').toLowerCase();
               const isGbkHeader = contentType.includes('gbk') || contentType.includes('gb2312');
               const tempHtml = new TextDecoder('utf-8').decode(res.data);
               const isGbkMeta = tempHtml.includes('charset="gbk"') || tempHtml.includes('charset=gbk') || tempHtml.includes('charset="gb2312"') || tempHtml.includes('charset=gb2312');

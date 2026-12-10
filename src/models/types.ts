@@ -1,6 +1,7 @@
 export interface Novel {
   id: string;
   title: string;
+  originalTitle?: string; // [V18-Title] Tên gốc ngoại ngữ cho chế độ Song ngữ / Tên gốc
   author: string;
   coverImage: string;
   description: string;
