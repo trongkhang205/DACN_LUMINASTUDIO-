@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { Header } from '@/components/Header';
@@ -12,10 +13,15 @@ export const dynamic = 'force-dynamic';
 
 type Props = { params: Promise<{ id: string }> };
 
+// ═══ [V18-GĐ1] React.cache loại bỏ truy vấn getNovelById trùng giữa generateMetadata & Page ═══
+const getCachedNovel = cache((id: string, onlyApproved: boolean) =>
+  NovelController.getNovelById(id, onlyApproved).catch(() => undefined)
+);
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const resolvedParams = await params;
   const id = resolvedParams.id;
-  const novel = await NovelController.getNovelById(id);
+  const novel = await getCachedNovel(id, true);
 
   if (!novel) return { title: 'Không tìm thấy truyện | LuminaNovel' };
 
@@ -41,30 +47,31 @@ export default async function NovelDetailPage({ params }: Props) {
   const resolvedParams = await params;
   const id = resolvedParams.id;
   const session = await getServerSession(authOptions);
-  const isAdmin = session && (session.user as any)?.role >= 1;
-  
-  const novel = await NovelController.getNovelById(id, !isAdmin);
-  const chapters = await NovelController.getChapterListByNovelId(id);
-  
-  // Lấy truyện liên quan bằng DB query trực tiếp — tránh load toàn bộ vào RAM
-  const relatedNovels = novel
-    ? await NovelController.getRelatedNovels(id, novel.genre.join(', '), 5)
-    : [];
+  const isAdmin = Boolean(session && (session.user as any)?.role >= 1);
 
-  // Lấy chương đang đọc dở (nếu đã đăng nhập)
-  let lastReadChapterId: string | undefined;
-  if (session) {
-    const history = await prisma.readingHistory.findUnique({
-      where: {
-        userId_storyId: {
-          userId: (session.user as any).id,
-          storyId: id,
-        },
-      },
-      select: { chapterId: true },
-    });
-    lastReadChapterId = history?.chapterId ?? undefined;
-  }
+  // ═══ [V18-GĐ1] Gom song song 3 truy vấn độc lập thay vì 5 lệnh await nối tiếp ═══
+  const [novel, chapters, history] = await Promise.all([
+    getCachedNovel(id, !isAdmin),
+    NovelController.getChapterListByNovelId(id).catch(() => []),
+    session
+      ? prisma.readingHistory
+          .findUnique({
+            where: {
+              userId_storyId: {
+                userId: (session.user as any).id,
+                storyId: id,
+              },
+            },
+            select: { chapterId: true },
+          })
+          .catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  const lastReadChapterId: string | undefined = history?.chapterId ?? undefined;
+  const relatedNovels = novel
+    ? await NovelController.getRelatedNovels(id, novel.genre.join(', '), 5).catch(() => [])
+    : [];
 
   if (!novel) {
     return (

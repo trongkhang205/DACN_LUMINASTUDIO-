@@ -3,70 +3,66 @@ import { RankingView } from "@/views/RankingView";
 import { Metadata } from "next";
 import { unstable_cache } from "next/cache";
 
-export const dynamic = "force-dynamic";
+// ═══ [V18-GĐ1] ISR 5 phút + select cột nhẹ (bỏ NVarChar(Max) description/tags/sourceUrl tránh vượt 2MB unstable_cache) ═══
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: "Bảng Xếp Hạng | LuminaNovel Galaxy",
   description: "Khám phá những thực thể dẫn đầu vũ trụ LuminaNovel qua các chỉ số Tầm nhìn, Tên tuổi và Tương tác.",
 };
 
-// Cache the ranking data for 1 hour to improve performance
+const RANKING_STORY_SELECT = {
+  id: true,
+  title: true,
+  originalTitle: true, // [V18-Title]
+  author: true,
+  coverImage: true,
+  category: true,
+  status: true,
+  type: true,
+  rating: true,
+  ratingCount: true,
+  views: true,
+  createdAt: true,
+} as const;
+
 const getCachedRankings = unstable_cache(
   async () => {
-    console.log("[Ranking] Fetching fresh ranking data from DB...");
     return await Promise.all([
-      // 1. Fetch View Rankings
       prisma.story.findMany({
         where: { isApproved: true },
+        select: RANKING_STORY_SELECT,
         orderBy: { views: 'desc' },
-        take: 20
+        take: 20,
       }),
-
-      // 2. Fetch Rating Rankings (Only if have enough ratings to be credible)
       prisma.story.findMany({
-        where: { 
-          ratingCount: { gt: 0 },
-          isApproved: true 
-        },
-        orderBy: { rating: 'desc' },
-        take: 20
+        where: { ratingCount: { gt: 0 }, isApproved: true },
+        select: RANKING_STORY_SELECT,
+        orderBy: [{ rating: 'desc' }, { ratingCount: 'desc' }],
+        take: 20,
       }),
-
-      // 3. Fetch Bookmark Rankings (Needs Aggregation)
       prisma.story.findMany({
         where: { isApproved: true },
-        include: {
-          _count: {
-            select: { bookmarks: true }
-          }
+        select: {
+          ...RANKING_STORY_SELECT,
+          _count: { select: { bookmarks: true } },
         },
-        orderBy: {
-          bookmarks: {
-            _count: 'desc'
-          }
-        },
-        take: 20
+        orderBy: { bookmarks: { _count: 'desc' } },
+        take: 20,
       }),
-
-      // 4. Fetch Like Rankings
       prisma.story.findMany({
         where: { isApproved: true },
-        include: {
-          _count: {
-            select: { likes: true }
-          }
+        select: {
+          ...RANKING_STORY_SELECT,
+          _count: { select: { likes: true } },
         },
-        orderBy: {
-          likes: {
-            _count: 'desc'
-          }
-        },
-        take: 20
-      })
+        orderBy: { likes: { _count: 'desc' } },
+        take: 20,
+      }),
     ]);
   },
-  ["ranking-data-v1"],
-  { revalidate: 3600, tags: ["rankings"] }
+  ["ranking-data-v18"],
+  { revalidate: 300, tags: ["rankings"] }
 );
 
 export default async function RankingPage() {

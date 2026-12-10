@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from 'react';
-import { Shield, ShieldAlert, User, MoreVertical, Search, Check, Loader2 } from 'lucide-react';
+import { Shield, ShieldAlert, User, MoreVertical, Search, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface UserData {
@@ -28,7 +28,7 @@ export function AdminUserView() {
       const res = await fetch('/api/admin/users');
       const data = await res.json();
       if (res.ok) setUsers(data);
-    } catch (error) {
+    } catch {
       toast.error("Không thể tải danh sách người dùng");
     } finally {
       setLoading(false);
@@ -49,7 +49,7 @@ export function AdminUserView() {
       } else {
         toast.error("Lỗi khi cập nhật quyền hạn");
       }
-    } catch (error) {
+    } catch {
       toast.error("Lỗi hệ thống");
     } finally {
       setUpdatingId(null);
@@ -60,14 +60,6 @@ export function AdminUserView() {
     u.username.toLowerCase().includes(searchQuery.toLowerCase()) || 
     u.email.toLowerCase().includes(searchQuery.toLowerCase())
   );
-
-  const getRoleBadge = (role: number) => {
-    switch(role) {
-      case 2: return <span className="px-3 py-1 bg-red-100 text-red-600 rounded-full text-xs font-black uppercase flex items-center w-fit gap-1"><ShieldAlert className="w-3 h-3" /> Chủ sở hữu</span>;
-      case 1: return <span className="px-3 py-1 bg-indigo-100 text-nebula rounded-full text-xs font-black uppercase flex items-center w-fit gap-1"><Shield className="w-3 h-3" /> Quản trị viên</span>;
-      default: return <span className="px-3 py-1 bg-gray-100 text-gray-600 rounded-full text-xs font-black uppercase flex items-center w-fit gap-1"><User className="w-3 h-3" /> Thành viên</span>;
-    }
-  };
 
   return (
     <div className="space-y-12 animate-in fade-in slide-in-from-bottom-8 duration-1000">

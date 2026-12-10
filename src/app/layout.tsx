@@ -1,10 +1,24 @@
 import './globals.css';
 import { Providers } from './providers';
 import { Toaster } from 'sonner';
+import { PageTransitionShell } from '@/components/PageTransitionShell';
+import { MobileBottomNav } from '@/components/MobileBottomNav';
+import { GlobalAIChatbot } from '@/components/GlobalAIChatbot';
+import { GlobalAudioHost } from '@/components/GlobalAudioHost';
 
 export const metadata = {
-  title: 'LuminaNovel | Nền tảng đọc truyện AI',
-  description: 'Trải nghiệm đọc truyện đỉnh cao tích hợp trí tuệ nhân tạo, TTS đa giọng và phân tích cảm xúc.',
+  title: 'Lumina Studio | Nền tảng đọc truyện & Dịch thuật AI',
+  description: 'Trải nghiệm đọc truyện, dịch truyện tranh bằng Thị giác máy tính, TTS đa giọng và luyện phát âm AI.',
+  manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'Lumina Studio',
+  },
+};
+
+export const viewport = {
+  themeColor: '#E91E8C',
 };
 
 export default function RootLayout({
@@ -42,11 +56,12 @@ export default function RootLayout({
       <body className="antialiased" style={{ fontFamily: 'var(--font-plus-jakarta), sans-serif' }}>
         <Providers>
           <div className="flex flex-col min-h-screen bg-mesh-pink">
-            <div className="flex-1">
-              {children}
-            </div>
+            <PageTransitionShell>{children}</PageTransitionShell>
+            <GlobalAudioHost />
+            <GlobalAIChatbot />
+            <MobileBottomNav />
           </div>
-          <Toaster position="top-center" richColors theme="light" />
+          <Toaster position="top-center" richColors />
         </Providers>
       </body>
     </html>

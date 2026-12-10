@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
-import { Search, LogOut, LayoutDashboard, Bookmark, History, ShieldCheck, BookOpen, Users, Zap, Trophy, Compass, Library, Sparkles, Sun, Moon } from "lucide-react";
+import { Search, X, Languages, LogOut, LayoutDashboard, Bookmark, History, ShieldCheck, BookOpen, Users, Zap, Trophy, Compass, Library, Sparkles, Sun, Moon } from "lucide-react";
 import { useSession, signOut, signIn } from "next-auth/react";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -12,6 +12,7 @@ const NAV_LINKS = [
   { label: "Xếp hạng", href: "/ranking", icon: Trophy },
   { label: "Thể loại", href: "/genre/all", icon: BookOpen },
   { label: "Thư viện", href: "/library", icon: Library },
+  { label: "Dịch thuật", href: "/translate", icon: Languages },
 ];
 
 export function Header() {
@@ -19,6 +20,8 @@ export function Header() {
   const router = useRouter();
   const pathname = usePathname();
   const [scrolled, setScrolled] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
+  const [showMobileSearch, setShowMobileSearch] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [theme, setTheme] = useState<'dark' | 'light'>('light');
@@ -29,14 +32,21 @@ export function Header() {
 
   const handleSearchKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && searchQuery.trim().length > 0) {
+      setShowMobileSearch(false);
       router.push(`/search?q=${encodeURIComponent(searchQuery.trim())}`);
     }
   }, [router, searchQuery]);
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 20);
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    handleResize();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("resize", handleResize, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("resize", handleResize);
+    };
   }, []);
 
   // Khởi tạo theme — kiểm tra cả DOM class, data-theme và localStorage
@@ -111,21 +121,23 @@ export function Header() {
 
   const isDark = theme === 'dark';
 
+  const isFloatingDesktop = scrolled && !isMobile;
+
   return (
-    <div className={`fixed z-[1000] transition-all duration-700 ease-[cubic-bezier(0.23,1,0.32,1)] flex ${
-      scrolled ? 'top-4 left-4 md:left-[3%] justify-start pointer-events-none' : 'top-0 left-0 right-0 justify-center pointer-events-none'
+    <div className={`fixed z-[1000] transition-[top,left,right] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] flex flex-col ${
+      isFloatingDesktop ? 'top-4 left-4 md:left-[3%] items-start pointer-events-none' : 'top-0 left-0 right-0 items-center pointer-events-none'
     }`}>
       <motion.header
-        drag={scrolled}
+        drag={isFloatingDesktop}
         dragMomentum={true}
         whileDrag={{ scale: 1.03, cursor: 'grabbing' }}
         style={{
           borderColor: isDark ? 'rgba(236,72,153,0.20)' : '#FCE7F3',
         }}
         className={`lumina-header-bar pointer-events-auto transition-[width,padding,margin,border-radius,transform] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] flex items-center justify-between backdrop-blur-2xl ${
-          scrolled
+          isFloatingDesktop
             ? 'scrolled w-auto gap-3 border rounded-full px-3 py-2 cursor-grab active:cursor-grabbing border-pink-200 dark:border-pink-500/20'
-            : 'w-full px-8 lg:px-[5%] py-4 border-b border-pink-100 dark:border-pink-500/20'
+            : 'w-full px-3.5 sm:px-6 lg:px-[5%] py-3 sm:py-4 border-b border-pink-100 dark:border-pink-500/20'
         }`}
       >
 
@@ -136,23 +148,23 @@ export function Header() {
               borderColor: isDark ? 'rgba(236,72,153,0.30)' : '#FBCFE8',
               backgroundColor: isDark ? 'rgba(236,72,153,0.12)' : '#FDF2F8',
             }}
-            className={`lumina-header-logo-box transition-all border border-pink-200 dark:border-pink-500/30 flex items-center justify-center overflow-hidden group-hover:scale-110 ${
-              scrolled ? 'w-9 h-9 rounded-full' : 'w-11 h-11 rounded-xl'
+            className={`lumina-header-logo-box transition-transform duration-200 border border-pink-200 dark:border-pink-500/30 flex items-center justify-center overflow-hidden group-hover:scale-105 ${
+              isFloatingDesktop ? 'w-9 h-9 rounded-full' : 'w-9 h-9 sm:w-11 sm:h-11 rounded-xl'
             }`}
           >
             <img src="/logo.png" alt="LuminaNovel" className="w-full h-full object-cover" />
           </div>
           <span
             style={{ color: isDark ? '#F8FAFC' : '#000000' }}
-            className={`transition-all font-black uppercase italic tracking-tighter ${scrolled ? 'hidden' : 'ml-3 text-lg'}`}
+            className={`font-black uppercase italic tracking-tighter ${isFloatingDesktop ? 'hidden' : 'ml-2 sm:ml-3 text-sm sm:text-lg'}`}
           >
             Lumina<span className="text-[#E91E8C]">Novel</span>
           </span>
         </Link>
 
         {/* Nav Links — chỉ hiện khi full mode */}
-        {!scrolled && (
-          <nav className="hidden md:flex items-center gap-1">
+        {!isFloatingDesktop && (
+          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 shrink-0">
             {NAV_LINKS.map((link) => {
               const isActive = pathname === link.href || (link.href !== '/' && pathname.startsWith(link.href));
               return (
@@ -166,7 +178,7 @@ export function Header() {
                       ? (isDark ? 'rgba(236,72,153,0.12)' : '#FDF2F8')
                       : 'transparent',
                   }}
-                  className={`relative px-4 py-2 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all hover:text-[#E91E8C] ${
+                  className={`relative whitespace-nowrap px-3 xl:px-3.5 py-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-colors duration-150 hover:text-[#E91E8C] ${
                     isDark ? 'hover:bg-[rgba(236,72,153,0.12)]' : 'hover:bg-[#FDF2F8]'
                   }`}
                 >
@@ -181,7 +193,7 @@ export function Header() {
         )}
 
         {/* Search Bar */}
-        <div className={`hidden md:flex transition-all ${scrolled ? 'w-44 ml-2' : 'w-80 mx-4'}`}>
+        <div className={`hidden md:flex transition-[width] duration-300 ${isFloatingDesktop ? 'w-44 ml-2' : 'w-52 xl:w-72 mx-2 xl:mx-4'}`}>
           <div className="relative w-full group">
             <Search
               size={scrolled ? 13 : 15}
@@ -210,7 +222,22 @@ export function Header() {
         </div>
 
         {/* Auth Actions & Studio */}
-        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 z-50">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0 z-50">
+
+          {/* Mobile Search Toggle */}
+          <button
+            type="button"
+            onClick={() => setShowMobileSearch((prev) => !prev)}
+            aria-label={showMobileSearch ? "Đóng tìm kiếm" : "Mở tìm kiếm"}
+            style={{
+              borderColor: isDark ? 'rgba(236,72,153,0.25)' : '#FBCFE8',
+              backgroundColor: isDark ? 'rgba(236,72,153,0.08)' : '#FDF2F8',
+              color: isDark ? '#F8FAFC' : '#6B2D50',
+            }}
+            className="md:hidden w-9 h-9 rounded-xl border flex items-center justify-center lumina-press cursor-pointer"
+          >
+            {showMobileSearch ? <X size={16} /> : <Search size={16} />}
+          </button>
 
           {/* Nút Lumina Studio */}
           <Link
@@ -228,13 +255,13 @@ export function Header() {
               backgroundColor: isDark ? 'rgba(236,72,153,0.10)' : 'rgba(236,72,153,0.07)',
               color: isDark ? '#F472B6' : '#E91E8C',
             }}
-            className={`lumina-header-studio-btn flex items-center gap-1.5 font-black uppercase tracking-wider border border-pink-200 dark:border-pink-500/35 rounded-2xl transition-all shadow-sm hover:shadow-[0_4px_16px_rgba(233,30,140,0.22)] hover:scale-105 active:scale-95 hover:bg-[rgba(236,72,153,0.18)] ${
-              scrolled ? 'px-3 py-1.5 text-[10px]' : 'px-3.5 py-2 text-[11px]'
+            className={`lumina-header-studio-btn hidden sm:flex items-center gap-1.5 font-black uppercase tracking-wider border border-pink-200 dark:border-pink-500/35 rounded-2xl lumina-press shadow-sm hover:shadow-[0_4px_16px_rgba(233,30,140,0.22)] hover:bg-[rgba(236,72,153,0.18)] ${
+              isFloatingDesktop ? 'px-3 py-1.5 text-[10px]' : 'px-3.5 py-2 text-[11px]'
             }`}
             title="Mở Lumina Studio dịch truyện tranh"
           >
-            <Sparkles size={scrolled ? 13 : 15} className="text-[#E91E8C] animate-pulse" />
-            <span className="hidden sm:inline">Lumina</span>
+            <Sparkles size={isFloatingDesktop ? 13 : 15} className="text-[#E91E8C]" />
+            <span className="hidden md:inline">Lumina</span>
             <span>Studio</span>
           </Link>
 
@@ -385,7 +412,7 @@ export function Header() {
           ) : (
             <button
               onClick={() => signIn()}
-              className={`btn-primary transition-all ${scrolled ? 'px-5 py-2 text-[10px] rounded-full' : 'px-7 py-2.5'}`}
+              className={`btn-primary lumina-press ${isFloatingDesktop ? 'px-5 py-2 text-[10px] rounded-full' : 'px-4 sm:px-7 py-2 sm:py-2.5 text-[10px] sm:text-[11px]'}`}
             >
               Đăng nhập
             </button>
@@ -399,15 +426,62 @@ export function Header() {
               backgroundColor: isDark ? 'rgba(236,72,153,0.08)' : '#FDF2F8',
               color: isDark ? '#94A3B8' : '#9D5E7B',
             }}
-            className={`lumina-header-theme-toggle flex items-center justify-center transition-all border border-pink-200 dark:border-pink-500/25 hover:border-[#E91E8C]/40 hover:text-[#E91E8C] ${
-              scrolled ? 'w-8 h-8 rounded-full' : 'w-9 h-9 rounded-xl'
+            className={`lumina-header-theme-toggle flex items-center justify-center lumina-press border border-pink-200 dark:border-pink-500/25 hover:border-[#E91E8C]/40 hover:text-[#E91E8C] cursor-pointer ${
+              isFloatingDesktop ? 'w-8 h-8 rounded-full' : 'w-9 h-9 rounded-xl'
             }`}
             title={isDark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
           >
-            {isDark ? <Sun size={scrolled ? 14 : 16} /> : <Moon size={scrolled ? 14 : 16} />}
+            {isDark ? <Sun size={isFloatingDesktop ? 14 : 16} /> : <Moon size={isFloatingDesktop ? 14 : 16} />}
           </button>
         </div>
       </motion.header>
+
+      {/* Mobile Slide-Down Search Bar */}
+      <AnimatePresence>
+        {showMobileSearch && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.18, ease: "easeOut" }}
+            className="md:hidden pointer-events-auto w-full px-3.5 py-2.5 border-b backdrop-blur-xl"
+            style={{
+              backgroundColor: isDark ? 'rgba(11, 13, 23, 0.96)' : 'rgba(255, 255, 255, 0.96)',
+              borderColor: isDark ? 'rgba(236, 72, 153, 0.20)' : '#FCE7F3',
+            }}
+          >
+            <div className="relative flex items-center gap-2">
+              <Search size={15} className="absolute left-3.5 text-[#E91E8C] pointer-events-none" />
+              <input
+                type="search"
+                autoFocus
+                value={searchQuery}
+                onChange={handleSearchChange}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="Tìm tên truyện, tác giả..."
+                style={{
+                  borderColor: isDark ? 'rgba(236,72,153,0.25)' : '#FBCFE8',
+                  backgroundColor: isDark ? '#161B30' : '#FDF2F8',
+                  color: isDark ? '#F8FAFC' : '#1A0A14',
+                }}
+                className="flex-1 min-h-[42px] pl-10 pr-4 py-2 rounded-xl border text-sm outline-none focus:border-[#E91E8C]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (searchQuery.trim()) {
+                    setShowMobileSearch(false);
+                    router.push(`/search?q=${encodeURIComponent(searchQuery.trim())}`);
+                  }
+                }}
+                className="min-h-[42px] px-4 rounded-xl bg-[#E91E8C] text-white text-xs font-bold lumina-press cursor-pointer"
+              >
+                Tìm
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,0 +1,18 @@
+{
+  "name": "Lumina Studio — Đọc Truyện & Nghe Sách Nói AI",
+  "short_name": "Lumina Studio",
+  "description": "Nền tảng đọc truyện, dịch truyện tranh AI và nghe sách nói chạy nền đa giọng.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B0D17",
+  "theme_color": "#E91E8C",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -4,13 +4,18 @@ import Link from 'next/link';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 import { NovelCard } from '@/components/NovelCard';
-import { Star, BookOpen, List, ChevronRight, Bookmark, Share2, Eye, Heart, Zap, ArrowLeft } from 'lucide-react';
+import { Star, BookOpen, List, ChevronRight, Bookmark, Share2, Eye, Heart, Zap, ArrowLeft, Languages } from 'lucide-react';
 import { Novel, Chapter } from '@/models/types';
 import { signIn } from 'next-auth/react';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { cleanNovelContent } from '@/lib/text-preprocessor';
+import {
+  TITLE_DISPLAY_OPTIONS,
+  resolveStoryDisplayTitle,
+  useTitleDisplayMode,
+} from '@/lib/title-display-prefs';
 
 interface NovelDetailViewProps {
   novel: Novel;
@@ -25,6 +30,13 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [isLiked, setIsLiked] = useState(false);
   const [userRating, setUserRating] = useState(0);
+  const [titleMode, setTitleMode] = useTitleDisplayMode();
+  const { primary: displayTitle, secondary: secondaryTitle } = resolveStoryDisplayTitle(
+    novel.title,
+    novel.originalTitle,
+    titleMode,
+    true
+  );
 
   const [chapterPage, setChapterPage] = useState(1);
   const chaptersPerPage = 100;
@@ -69,60 +81,130 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
 
   const isDark = theme === 'dark';
 
+  // ═══ [V18-GĐ3] Anti-Spam Locks + AbortController cho Bookmark, Like & Rating ═══
+  const bookmarkBusyRef = useRef(false);
+  const likeBusyRef = useRef(false);
+  const ratingAbortRef = useRef<AbortController | null>(null);
+  const ratingSeqRef = useRef(0);
+
   useEffect(() => {
-    if (session && novel.id) {
-      fetch(`/api/user/bookmark?novelId=${novel.id}`)
-        .then(res => res.json()).then(data => setIsBookmarked(data.bookmarked));
-      fetch(`/api/user/like?novelId=${novel.id}`)
-        .then(res => res.json()).then(data => setIsLiked(data.liked));
-    }
+    setChapterPage(1);
+    if (!session || !novel.id) return;
+    const ac = new AbortController();
+    Promise.all([
+      fetch(`/api/user/bookmark?novelId=${novel.id}`, { signal: ac.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+      fetch(`/api/user/like?novelId=${novel.id}`, { signal: ac.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+      fetch(`/api/user/rating?novelId=${novel.id}`, { signal: ac.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ]).then(([bm, lk, rt]) => {
+      if (ac.signal.aborted) return;
+      if (bm && typeof bm.bookmarked === "boolean") setIsBookmarked(bm.bookmarked);
+      if (lk && typeof lk.liked === "boolean") setIsLiked(lk.liked);
+      if (rt && typeof rt.userRating === "number") setUserRating(rt.userRating);
+    });
+    return () => ac.abort();
   }, [session, novel.id]);
+
+  useEffect(() => {
+    return () => {
+      ratingAbortRef.current?.abort();
+    };
+  }, []);
 
   const handleBookmark = async () => {
     if (!session) return signIn();
+    if (bookmarkBusyRef.current) return;
+    bookmarkBusyRef.current = true;
     try {
       const res = await fetch("/api/user/bookmark", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ novelId: novel.id })
+        body: JSON.stringify({ novelId: novel.id }),
       });
-      const data = await res.json();
-      setIsBookmarked(data.bookmarked);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.message || "Không thể cập nhật tủ sách");
+        return;
+      }
+      setIsBookmarked(Boolean(data.bookmarked));
       toast.success(data.message, { icon: data.bookmarked ? "📑" : "🗑️" });
-    } catch { toast.error("Lỗi kết nối"); }
+    } catch {
+      toast.error("Lỗi kết nối");
+    } finally {
+      bookmarkBusyRef.current = false;
+    }
   };
 
   const handleLike = async () => {
     if (!session) return signIn();
+    if (likeBusyRef.current) return;
+    likeBusyRef.current = true;
     try {
       const res = await fetch("/api/user/like", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ novelId: novel.id })
+        body: JSON.stringify({ novelId: novel.id }),
       });
-      const data = await res.json();
-      setIsLiked(data.liked);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.message || "Không thể cập nhật lượt thích");
+        return;
+      }
+      setIsLiked(Boolean(data.liked));
       toast.success(data.message, { icon: data.liked ? "❤️" : "💔" });
-    } catch { toast.error("Lỗi kết nối"); }
+    } catch {
+      toast.error("Lỗi kết nối");
+    } finally {
+      likeBusyRef.current = false;
+    }
   };
 
-  const handleShare = () => {
-    navigator.clipboard.writeText(window.location.href);
-    toast.success("Đã sao chép liên kết!", { icon: "🔗" });
+  const handleShare = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      toast.success("Đã sao chép liên kết!", { icon: "🔗" });
+    } catch {
+      toast.error("Không thể sao chép liên kết trên trình duyệt này");
+    }
   };
 
   const handleRate = async (rating: number) => {
-    if (!session) { toast.error("Vui lòng đăng nhập để đánh giá"); return; }
+    if (!session) {
+      toast.error("Vui lòng đăng nhập để đánh giá");
+      return;
+    }
+    const prevRating = userRating;
+    const seq = ++ratingSeqRef.current;
+    ratingAbortRef.current?.abort();
+    const ac = new AbortController();
+    ratingAbortRef.current = ac;
+
     setUserRating(rating);
     try {
       const res = await fetch("/api/user/rating", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: ac.signal,
         body: JSON.stringify({ novelId: novel.id, rating }),
       });
-      if (res.ok) toast.success(`Đã đánh giá ${rating} sao!`, { icon: "✨" });
-      else { toast.error("Không thể lưu đánh giá"); setUserRating(0); }
-    } catch { toast.error("Lỗi kết nối"); setUserRating(0); }
+      if (seq !== ratingSeqRef.current || ac.signal.aborted) return;
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(`Đã đánh giá ${rating} sao!`, { icon: "✨" });
+      } else {
+        toast.error(data.error || "Không thể lưu đánh giá");
+        setUserRating(prevRating);
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError" || seq !== ratingSeqRef.current) return;
+      toast.error("Lỗi kết nối");
+      setUserRating(prevRating);
+    }
   };
 
   return (
@@ -252,13 +334,27 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
 
             {/* Action Buttons */}
             <div className="space-y-3">
-              <Link
-                href={`/read/${novel.id}/${chapters[0]?.id || '1'}`}
-                prefetch={false}
-                className="flex items-center justify-center w-full py-5 bg-[#E91E8C] text-white rounded-3xl font-black uppercase tracking-[0.25em] text-[11px] shadow-[0_12px_32px_rgba(233,30,140,0.30)] hover:bg-[#C01278] hover:scale-[1.02] active:scale-95 transition-all"
-              >
-                <BookOpen size={18} className="mr-3" /> Bắt đầu đọc
-              </Link>
+              {chapters.length > 0 && chapters[0]?.id ? (
+                <Link
+                  href={`/read/${novel.id}/${chapters[0].id}`}
+                  prefetch={false}
+                  className="flex items-center justify-center w-full py-5 bg-[#E91E8C] text-white rounded-3xl font-black uppercase tracking-[0.25em] text-[11px] shadow-[0_12px_32px_rgba(233,30,140,0.30)] hover:bg-[#C01278] hover:scale-[1.02] active:scale-95 transition-all"
+                >
+                  <BookOpen size={18} className="mr-3" /> Bắt đầu đọc
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  className={`flex items-center justify-center w-full py-5 rounded-3xl font-black uppercase tracking-[0.18em] text-[11px] border-2 cursor-not-allowed opacity-70 ${
+                    isDark
+                      ? 'bg-[#0F1322] text-[#94A3B8] border-[#EC4899]/20'
+                      : 'bg-[#FFF5F9] text-[#9D5E7B] border-pink-200'
+                  }`}
+                >
+                  <BookOpen size={18} className="mr-3" /> Đang cập nhật chương đầu tiên
+                </button>
+              )}
 
               <button
                 onClick={handleBookmark}
@@ -293,17 +389,59 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
           {/* Right Column — Info + Chapters */}
           <div className="lg:col-span-8 space-y-14">
 
-            {/* Title + Meta */}
+            {/* Title + Meta — [V18-Title] Trang chi tiết luôn hiện song ngữ gọn đẹp + nút chuyển nhanh */}
             <div className="space-y-6">
-              <motion.h1
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className={`text-4xl md:text-5xl font-black leading-tight italic tracking-tight uppercase ${
-                  isDark ? 'text-white' : 'text-[#1A0A14]'
-                }`}
-              >
-                {novel.title}
-              </motion.h1>
+              <div className="space-y-2.5">
+                <motion.h1
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className={`text-4xl md:text-5xl font-black leading-tight italic tracking-tight uppercase ${
+                    isDark ? 'text-white' : 'text-[#1A0A14]'
+                  }`}
+                >
+                  {displayTitle}
+                </motion.h1>
+
+                {secondaryTitle && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <p
+                      className={`text-sm md:text-base font-semibold tracking-wide ${
+                        isDark ? 'text-[#CBD5E1]/80' : 'text-[#9D5E7B]'
+                      }`}
+                    >
+                      {titleMode === 'original' ? 'Tên Tiếng Việt: ' : 'Tên gốc: '}
+                      <span className={isDark ? 'text-pink-300' : 'text-[#6B2D50]'}>{secondaryTitle}</span>
+                    </p>
+                    <div
+                      role="group"
+                      aria-label="Chế độ hiển thị tên truyện"
+                      className={`inline-flex items-center gap-0.5 p-0.5 rounded-xl border ${
+                        isDark ? 'bg-[#0F172A] border-[#EC4899]/25' : 'bg-[#FDF2F8] border-pink-200/80'
+                      }`}
+                    >
+                      <span className="pl-1.5 pr-0.5 text-[#E91E8C]">
+                        <Languages size={12} />
+                      </span>
+                      {TITLE_DISPLAY_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setTitleMode(opt.id)}
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                            titleMode === opt.id
+                              ? 'bg-[#E91E8C] text-white shadow-xs'
+                              : isDark
+                              ? 'text-slate-400 hover:text-white'
+                              : 'text-[#9D5E7B] hover:text-[#6B2D50]'
+                          }`}
+                        >
+                          {opt.shortLabel}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <div className={`flex flex-wrap gap-6 items-center text-[11px] font-black uppercase tracking-[0.25em] ${
                 isDark ? 'text-[#94A3B8]' : 'text-[#9D5E7B]'

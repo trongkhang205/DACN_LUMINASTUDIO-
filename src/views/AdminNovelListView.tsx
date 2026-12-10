@@ -1,14 +1,51 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Novel } from '@/models/types';
-import { Search, Plus, Edit2, Trash2, Eye, LayoutGrid, List as ListIcon, Loader2, CheckCircle, ShieldAlert, Zap, RefreshCw } from 'lucide-react';
+import { Search, Plus, Edit2, Trash2, Eye, LayoutGrid, List as ListIcon, Loader2, CheckCircle, ShieldAlert, Zap, RefreshCw, Languages, Square } from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
+
+interface PreTranslateJobItem {
+  id: string;
+  storyId: string;
+  storyTitle: string;
+  targetLang: string;
+  status: "RUNNING" | "COMPLETED" | "CANCELLED" | "FAILED";
+  totalChapters: number;
+  doneChapters: number;
+  totalPages: number;
+  donePages: number;
+  cachedPages: number;
+  cdnSaves?: number;
+  failedPages: number;
+  currentChapterTitle: string;
+  logs: Array<{ time: string; msg: string; type: string }>;
+}
+
+const PRETRANSLATE_SCOPE_OPTIONS = [
+  { value: 3, label: "3 chương đầu (Demo nhanh)" },
+  { value: 10, label: "10 chương đầu" },
+  { value: 0, label: "Tất cả chương" },
+];
 
 interface AdminNovelListViewProps {
   initialNovels: Novel[];
 }
+
+const PRETRANSLATE_LANG_OPTIONS = [
+  { code: "vi", label: "Tiếng Việt (0ms)" },
+  { code: "all", label: "⚡ Cả 10 ngôn ngữ (0ms toàn diện)" },
+  { code: "en", label: "Tiếng Anh (EN)" },
+  { code: "ja", label: "Tiếng Nhật (JA)" },
+  { code: "ko", label: "Tiếng Hàn (KO)" },
+  { code: "zh-CN", label: "Tiếng Trung (ZH)" },
+  { code: "th", label: "Tiếng Thái (TH)" },
+  { code: "fr", label: "Tiếng Pháp (FR)" },
+  { code: "de", label: "Tiếng Đức (DE)" },
+  { code: "es", label: "Tiếng Tây Ban Nha (ES)" },
+  { code: "ru", label: "Tiếng Nga (RU)" },
+];
 
 export default function AdminNovelListView({ initialNovels }: AdminNovelListViewProps) {
   const [novels, setNovels] = useState(initialNovels);
@@ -16,6 +53,67 @@ export default function AdminNovelListView({ initialNovels }: AdminNovelListView
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [isLoading, setIsLoading] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
+  const [preJobs, setPreJobs] = useState<PreTranslateJobItem[]>([]);
+  const [preTargetLang, setPreTargetLang] = useState<string>("vi");
+  const [preMaxChapters, setPreMaxChapters] = useState<number>(3);
+
+  // [V21-MangaPreTranslate] Theo dõi tiến độ dịch sẵn truyện tranh 0ms chạy nền
+  useEffect(() => {
+    let active = true;
+    const loadJobs = async () => {
+      try {
+        const r = await fetch('/api/admin/manga-pretranslate');
+        if (!r.ok || !active) return;
+        const data = await r.json();
+        if (Array.isArray(data?.jobs)) {
+          setPreJobs(data.jobs);
+        }
+      } catch {}
+    };
+    void loadJobs();
+    const timer = window.setInterval(() => {
+      void loadJobs();
+    }, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const handlePreTranslateManga = async (novel: Novel) => {
+    try {
+      const res = await fetch('/api/admin/manga-pretranslate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          storyId: novel.id,
+          targetLang: preTargetLang,
+          maxChapters: preMaxChapters,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Không thể khởi chạy dịch sẵn');
+      }
+      if (data.job) {
+        setPreJobs((prev) => [data.job, ...prev.filter((j) => j.id !== data.job.id)]);
+      }
+      const langLabel =
+        PRETRANSLATE_LANG_OPTIONS.find((o) => o.code === preTargetLang)?.label || preTargetLang.toUpperCase();
+      const scopeLabel = preMaxChapters > 0 ? `${preMaxChapters} chương đầu` : "toàn bộ chương";
+      toast.success(`Đã bật dịch sẵn Turbo [${langLabel} · ${scopeLabel}] cho "${novel.title}"!`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi khởi chạy dịch sẵn truyện tranh');
+    }
+  };
+
+  const handleCancelPreTranslate = async (jobId: string) => {
+    try {
+      await fetch(`/api/admin/manga-pretranslate?jobId=${encodeURIComponent(jobId)}`, { method: 'DELETE' });
+      setPreJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, status: 'CANCELLED' } : j)));
+      toast.info('Đã dừng tiến trình dịch sẵn.');
+    } catch {}
+  };
 
   const handleDelete = async (id: string) => {
     if (!confirm('Xác nhận xóa truyện này khỏi hệ thống Nebula?')) return;
@@ -101,31 +199,114 @@ export default function AdminNovelListView({ initialNovels }: AdminNovelListView
   return (
     <div className="space-y-12 animate-in fade-in slide-in-from-bottom-5 duration-700">
       
-      {/* Search & Control Radar */}
-      <div className="bg-white p-8 rounded-[2.5rem] border border-pink-100 flex flex-col md:flex-row items-center justify-between gap-8 shadow-[0_8px_40px_rgba(233,30,140,0.06)]">
-         <div className="relative flex-1 max-w-xl group">
-            <Search className="absolute left-6 top-1/2 -translate-y-1/2 text-pink-300 group-focus-within:text-[#E91E8C] transition-colors" size={20} />
-            <input 
-              type="text" 
-              placeholder="Quét mã thực thể / Tìm kiếm tên truyện..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-16 pr-6 py-4 bg-[#FDF2F8] border border-pink-200 rounded-2xl focus:outline-none focus:border-[#E91E8C] focus:bg-white transition-all text-sm font-medium text-[#1A0A14] placeholder:text-pink-300"
-            />
+      {/* Search & Control Radar — [V22] Chia 2 hàng thoáng rộng, không ép nhỏ ô tìm kiếm */}
+      <div className="bg-white p-6 md:p-8 rounded-[2.5rem] border border-pink-100 flex flex-col gap-4 shadow-[0_8px_40px_rgba(233,30,140,0.06)]">
+         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+           <div className="relative flex-1 group">
+              <Search className="absolute left-5 top-1/2 -translate-y-1/2 text-pink-300 group-focus-within:text-[#E91E8C] transition-colors" size={20} />
+              <input 
+                type="text" 
+                placeholder="Quét mã thực thể / Tìm kiếm tên truyện..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pl-14 pr-5 py-3.5 bg-[#FDF2F8] border border-pink-200 rounded-2xl focus:outline-none focus:border-[#E91E8C] focus:bg-white transition-all text-sm font-medium text-[#1A0A14] placeholder:text-pink-300"
+              />
+           </div>
+
+           <Link href="/admin/novels/new" className="inline-flex items-center justify-center space-x-2.5 px-7 py-3.5 bg-[#E91E8C] text-white rounded-2xl font-black uppercase tracking-widest text-[11px] shadow-[0_4px_16px_rgba(233,30,140,0.3)] hover:scale-[1.02] active:scale-95 transition-all shrink-0">
+               <Plus size={18} />
+               <span>Khởi tạo truyện mới</span>
+           </Link>
          </div>
-         
-         <div className="flex items-center space-x-6">
-            <div className="flex bg-[#FFF5F9] p-1 rounded-xl border border-pink-100 shadow-sm">
-                <button type="button" aria-label="Xem dạng lưới" title="Xem dạng lưới" onClick={() => setViewMode('grid')} className={`p-3 rounded-lg transition-all ${viewMode === 'grid' ? 'bg-[#E91E8C] text-white shadow-[0_4px_16px_rgba(233,30,140,0.3)]' : 'text-[#9D5E7B] hover:text-[#E91E8C]'}`}><LayoutGrid size={18} /></button>
-                <button type="button" aria-label="Xem dạng danh sách" title="Xem dạng danh sách" onClick={() => setViewMode('list')} className={`p-3 rounded-lg transition-all ${viewMode === 'list' ? 'bg-[#E91E8C] text-white shadow-[0_4px_16px_rgba(233,30,140,0.3)]' : 'text-[#9D5E7B] hover:text-[#E91E8C]'}`}><ListIcon size={18} /></button>
+
+         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-pink-100/80">
+            <div className="flex flex-wrap items-center gap-2 bg-[#FFF5F9] px-3.5 py-2 rounded-xl border border-pink-200">
+                <Languages size={15} className="text-[#E91E8C] shrink-0" />
+                <span className="text-[11px] font-bold text-[#9D5E7B] hidden sm:inline">Dịch sẵn 0ms:</span>
+                <select
+                  aria-label="Chọn ngôn ngữ dịch sẵn truyện tranh"
+                  value={preTargetLang}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setPreTargetLang(next);
+                    if (next === "all" && preMaxChapters === 0) {
+                      setPreMaxChapters(3);
+                    }
+                  }}
+                  className="bg-transparent text-xs font-extrabold text-[#1A0A14] focus:outline-none cursor-pointer"
+                >
+                  {PRETRANSLATE_LANG_OPTIONS.map((opt) => (
+                    <option key={opt.code} value={opt.code}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="w-px h-4 bg-pink-200" />
+                <select
+                  aria-label="Chọn số chương dịch sẵn"
+                  value={preMaxChapters}
+                  onChange={(e) => setPreMaxChapters(Number(e.target.value))}
+                  className="bg-transparent text-xs font-bold text-[#7A4B63] focus:outline-none cursor-pointer"
+                >
+                  {PRETRANSLATE_SCOPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
             </div>
-            
-            <Link href="/admin/novels/new" className="flex items-center space-x-3 px-8 py-4 bg-[#E91E8C] text-white rounded-2xl font-black uppercase tracking-widest text-[11px] shadow-[0_4px_16px_rgba(233,30,140,0.3)] hover:scale-105 active:scale-95 transition-all">
-                <Plus size={18} />
-                <span>Khởi tạo truyện mới</span>
-            </Link>
+
+            <div className="flex bg-[#FFF5F9] p-1 rounded-xl border border-pink-100 shadow-sm ml-auto">
+                <button type="button" aria-label="Xem dạng lưới" title="Xem dạng lưới" onClick={() => setViewMode('grid')} className={`p-2.5 rounded-lg transition-all ${viewMode === 'grid' ? 'bg-[#E91E8C] text-white shadow-[0_4px_16px_rgba(233,30,140,0.3)]' : 'text-[#9D5E7B] hover:text-[#E91E8C]'}`}><LayoutGrid size={17} /></button>
+                <button type="button" aria-label="Xem dạng danh sách" title="Xem dạng danh sách" onClick={() => setViewMode('list')} className={`p-2.5 rounded-lg transition-all ${viewMode === 'list' ? 'bg-[#E91E8C] text-white shadow-[0_4px_16px_rgba(233,30,140,0.3)]' : 'text-[#9D5E7B] hover:text-[#E91E8C]'}`}><ListIcon size={17} /></button>
+            </div>
          </div>
       </div>
+
+      {/* [V21-MangaPreTranslate] Thanh tiến độ dịch sẵn truyện tranh 0ms */}
+      {preJobs.filter((j) => j.status === "RUNNING").map((job) => {
+        const pct = job.totalPages > 0 ? Math.min(100, Math.round((job.donePages / job.totalPages) * 100)) : 0;
+        const lastLog = job.logs?.[job.logs.length - 1]?.msg || "";
+        return (
+          <div
+            key={job.id}
+            className="bg-white p-6 rounded-[2rem] border border-pink-200 shadow-[0_8px_30px_rgba(233,30,140,0.08)] space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-[#E91E8C] text-white flex items-center justify-center shrink-0">
+                  <Loader2 size={18} className="animate-spin" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-[#1A0A14] uppercase tracking-wider truncate">
+                    Đang dịch sẵn 0ms ({job.targetLang.toUpperCase()}): {job.storyTitle}
+                  </p>
+                  <p className="text-[11px] font-semibold text-[#7A4B63] truncate">
+                    {job.currentChapterTitle || `Chương ${job.doneChapters}/${job.totalChapters}`} · {job.donePages}/{job.totalPages} lượt trang ({pct}%)
+                    {job.cachedPages > 0 ? ` · Tái dùng ${job.cachedPages} cache` : ""}
+                    {(job.cdnSaves || 0) > 0 ? ` · Tiết kiệm ${job.cdnSaves} lượt tải CDN` : ""}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCancelPreTranslate(job.id)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200 text-xs font-extrabold cursor-pointer"
+              >
+                <Square size={12} fill="currentColor" />
+                Dừng
+              </button>
+            </div>
+            <div className="w-full h-2 rounded-full bg-pink-100 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-[#E91E8C] to-[#F472B6] transition-all duration-500"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            {lastLog && <p className="text-[11px] text-[#9D5E7B] truncate">{lastLog}</p>}
+          </div>
+        );
+      })}
 
       {/* Novel Data Matrix */}
       {viewMode === 'grid' ? (
@@ -188,7 +369,27 @@ export default function AdminNovelListView({ initialNovels }: AdminNovelListView
                          </span>
                       </div>
                    </div>
-                   {n.isApproved && <CheckCircle size={16} className="text-emerald-500" />}
+                   <div className="flex items-center gap-2">
+                      {(n as any).type === 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handlePreTranslateManga(n)}
+                          disabled={preJobs.some((j) => j.storyId === n.id && j.status === "RUNNING")}
+                          title="Dịch sẵn toàn bộ chương sang Tiếng Việt để độc giả mở ra 0ms"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-pink-50 hover:bg-[#E91E8C] text-[#E91E8C] hover:text-white border border-pink-200 text-[10px] font-black uppercase tracking-wider transition-all disabled:opacity-50 cursor-pointer"
+                        >
+                          <Languages size={12} />
+                          <span>
+                            {preJobs.some((j) => j.storyId === n.id && j.status === "RUNNING")
+                              ? "Đang dịch..."
+                              : preTargetLang === "all"
+                              ? "Dịch sẵn 10 NN"
+                              : `Dịch sẵn ${preTargetLang.toUpperCase()}`}
+                          </span>
+                        </button>
+                      )}
+                      {n.isApproved && <CheckCircle size={16} className="text-emerald-500" />}
+                   </div>
                 </div>
              </div>
            ))}
@@ -233,6 +434,20 @@ export default function AdminNovelListView({ initialNovels }: AdminNovelListView
                                   <Zap size={12} />
                                   <span>Phê duyệt</span>
                                </button>
+                            )}
+                            {(n as any).type === 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handlePreTranslateManga(n)}
+                                disabled={preJobs.some((j) => j.storyId === n.id && j.status === "RUNNING")}
+                                title="Dịch sẵn Tiếng Việt 0ms"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-pink-50 hover:bg-[#E91E8C] text-[#E91E8C] hover:text-white border border-pink-200 text-[10px] font-black uppercase tracking-wider transition-all disabled:opacity-50 cursor-pointer"
+                              >
+                                <Languages size={13} />
+                                <span>
+                                  {preTargetLang === "all" ? "Dịch sẵn 10 NN" : `Dịch sẵn ${preTargetLang.toUpperCase()}`}
+                                </span>
+                              </button>
                             )}
                             <button type="button" onClick={() => handleSync(n)} aria-label={`Đồng bộ ${n.title}`} title="Đồng bộ ngay" className="p-2 text-[#9D5E7B] hover:text-[#E91E8C] transition-all"><RefreshCw size={16} /></button>
                             <Link href={`/admin/novels/${n.id}/edit`} aria-label={`Chỉnh sửa ${n.title}`} title="Chỉnh sửa" className="p-2 text-[#9D5E7B] hover:text-sky-500 transition-all"><Edit2 size={16} /></Link>

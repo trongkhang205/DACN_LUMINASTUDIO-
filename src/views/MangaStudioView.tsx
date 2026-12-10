@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -9,14 +8,12 @@ import {
   Save,
   Plus,
   Trash2,
-  RotateCcw,
   CheckCircle2,
   Loader2,
   ZoomIn,
   ZoomOut,
   Layers,
   Languages,
-  Eye,
   Type,
   AlignLeft,
   AlignCenter,
@@ -27,6 +24,7 @@ import {
   ArrowLeftRight,
   ChevronDown,
   Upload,
+  Download,
   BookMarked,
   Columns2,
   Send
@@ -148,6 +146,8 @@ export const MangaStudioView: React.FC<MangaStudioViewProps> = ({ chapterId, ini
 
   const [currentPageIndex, setCurrentPageIndex] = useState<number>(0);
   const [selectedBubbleId, setSelectedBubbleId] = useState<string | null>(null);
+  // [V18-MobileFix] Tách 3 tab gọn trên điện thoại (< lg) tránh 3 cột ép ngang làm vỡ chữ
+  const [mobilePanel, setMobilePanel] = useState<"pages" | "canvas" | "inspector">("canvas");
   const [zoomLevel, setZoomLevel] = useState<number>(100);
   const [showInpainted, setShowInpainted] = useState<boolean>(false);
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
@@ -320,19 +320,36 @@ export const MangaStudioView: React.FC<MangaStudioViewProps> = ({ chapterId, ini
     fetchJob();
   }, [chapterId]);
 
+  // ═══ [V18-GĐ2] Tránh chồng chéo polling PROCESSING + không polling khi tab đang ẩn ═══
   useEffect(() => {
     if (!chapterId || job?.status !== "PROCESSING") return;
-    // Polling nếu job đang trong trạng thái PROCESSING
-    const interval = setInterval(() => {
-      fetchJob();
-    }, 3000);
-    return () => clearInterval(interval);
+    let cancelled = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    const poll = async () => {
+      if (cancelled) return;
+      if (!document.hidden) {
+        await fetchJob().catch(() => {});
+      }
+      if (!cancelled) {
+        timerId = setTimeout(poll, 3200);
+      }
+    };
+    timerId = setTimeout(poll, 3200);
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+    };
   }, [chapterId, job?.status]);
 
-  // Lắng nghe phím mũi tên trái / phải để điều hướng qua lại giữa các trang ảnh
+  const currentPageIndexRef = useRef(currentPageIndex);
   useEffect(() => {
+    currentPageIndexRef.current = currentPageIndex;
+  }, [currentPageIndex]);
+
+  // Lắng nghe phím mũi tên trái / phải (không gọi setState lồng bên trong updater)
+  useEffect(() => {
+    let scrollTimer: ReturnType<typeof setTimeout> | null = null;
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Bỏ qua khi người dùng đang nhập liệu văn bản
       const activeEl = document.activeElement;
       if (
         activeEl &&
@@ -347,33 +364,28 @@ export const MangaStudioView: React.FC<MangaStudioViewProps> = ({ chapterId, ini
       const totalPages = job?.pageResults?.length || 0;
       if (totalPages <= 1) return;
 
-      if (e.key === "ArrowLeft") {
+      const cur = currentPageIndexRef.current;
+      let target: number | null = null;
+      if (e.key === "ArrowLeft" && cur > 0) target = cur - 1;
+      else if (e.key === "ArrowRight" && cur < totalPages - 1) target = cur + 1;
+
+      if (target !== null) {
         e.preventDefault();
-        setCurrentPageIndex((prev) => {
-          if (prev <= 0) return 0; // Trang 1 thì đứng yên
-          const target = prev - 1; // Lùi lại 1 trang
-          setSelectedBubbleId(null);
-          setTimeout(() => {
-            document.getElementById(`thumb-page-${target}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          }, 50);
-          return target;
-        });
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        setCurrentPageIndex((prev) => {
-          if (prev >= totalPages - 1) return prev; // Trang cuối thì dừng lại
-          const target = prev + 1; // Nhảy qua trang tiếp theo
-          setSelectedBubbleId(null);
-          setTimeout(() => {
-            document.getElementById(`thumb-page-${target}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          }, 50);
-          return target;
-        });
+        setCurrentPageIndex(target);
+        setSelectedBubbleId(null);
+        const dest = target;
+        if (scrollTimer) clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => {
+          document.getElementById(`thumb-page-${dest}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }, 50);
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      if (scrollTimer) clearTimeout(scrollTimer);
+    };
   }, [job?.pageResults?.length]);
 
   const currentPage: MangaPageResultData | undefined = job?.pageResults?.[currentPageIndex];
@@ -381,52 +393,88 @@ export const MangaStudioView: React.FC<MangaStudioViewProps> = ({ chapterId, ini
     (b) => b.id === selectedBubbleId
   );
 
-  const updateCurrentPageBubbles = (newBubbles: TextBubble[]) => {
-    if (!job || !job.pageResults) return;
-    const updatedPageResults = [...job.pageResults];
-    updatedPageResults[currentPageIndex] = {
-      ...updatedPageResults[currentPageIndex],
-      bubbles: newBubbles,
-    };
-    const updatedJob = { ...job, pageResults: updatedPageResults };
-    setJob(updatedJob);
-    if (!chapterId || job.id.startsWith("job_studio_")) {
+  const jobRef = useRef(job);
+  useEffect(() => {
+    jobRef.current = job;
+  }, [job]);
+
+  const persistStandaloneJob = (targetJob: typeof job) => {
+    if (!targetJob) return;
+    if (!chapterId || targetJob.id.startsWith("job_studio_")) {
       try {
-        sessionStorage.setItem("lumina_studio_standalone", JSON.stringify(updatedJob));
-        localStorage.setItem("lumina_studio_standalone", JSON.stringify(updatedJob));
-      } catch (_) {}
+        const raw = JSON.stringify(targetJob);
+        sessionStorage.setItem("lumina_studio_standalone", raw);
+        localStorage.setItem("lumina_studio_standalone", raw);
+      } catch {}
     }
   };
 
-  // ===== DRAG useEffect (đặt sau currentPage đã khai báo) =====
+  const updateCurrentPageBubbles = (newBubbles: TextBubble[], persistStorage: boolean = true) => {
+    const curJob = jobRef.current;
+    const idx = currentPageIndexRef.current;
+    if (!curJob || !curJob.pageResults || !curJob.pageResults[idx]) return;
+    const updatedPageResults = [...curJob.pageResults];
+    updatedPageResults[idx] = {
+      ...updatedPageResults[idx],
+      bubbles: newBubbles,
+    };
+    const updatedJob = { ...curJob, pageResults: updatedPageResults };
+    jobRef.current = updatedJob;
+    setJob(updatedJob);
+    if (persistStorage) {
+      persistStandaloneJob(updatedJob);
+    }
+  };
+
+  // ═══ [V18-GĐ2] Drag 60 FPS: KHÔNG gắn lại listener mỗi pixel & chỉ ghi storage khi thả chuột (mouseup) ═══
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
+    let rafId = 0;
+    let lastEvent: MouseEvent | null = null;
+
+    const applyDrag = () => {
+      rafId = 0;
+      const e = lastEvent;
       const drag = dragStateRef.current;
-      if (!drag || !currentPage) return;
+      const curPage = jobRef.current?.pageResults?.[currentPageIndexRef.current];
+      if (!e || !drag || !curPage) return;
 
       const dx = e.clientX - drag.startMouseX;
       const dy = e.clientY - drag.startMouseY;
-
-      // Quy đổi pixel -> %
       const dxPct = (dx / drag.containerW) * 100;
       const dyPct = (dy / drag.containerH) * 100;
 
-      const bubble = currentPage.bubbles?.find((b) => b.id === drag.bubbleId);
+      const bubble = curPage.bubbles?.find((b) => b.id === drag.bubbleId);
       if (!bubble) return;
 
       const newX = Math.max(0, Math.min(100 - bubble.width, drag.startBubbleX + dxPct));
       const newY = Math.max(0, Math.min(100 - bubble.height, drag.startBubbleY + dyPct));
 
-      const updatedBubbles = (currentPage.bubbles || []).map((b) =>
+      const updatedBubbles = (curPage.bubbles || []).map((b) =>
         b.id === drag.bubbleId
           ? { ...b, x: Math.round(newX * 10) / 10, y: Math.round(newY * 10) / 10 }
           : b
       );
-      updateCurrentPageBubbles(updatedBubbles);
+      updateCurrentPageBubbles(updatedBubbles, false);
+    };
+
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!dragStateRef.current) return;
+      lastEvent = e;
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyDrag);
+      }
     };
 
     const handleMouseUp = () => {
-      dragStateRef.current = null;
+      if (dragStateRef.current) {
+        dragStateRef.current = null;
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+          applyDrag();
+        }
+        persistStandaloneJob(jobRef.current);
+      }
     };
 
     window.addEventListener("mousemove", handleMouseMove);
@@ -434,9 +482,10 @@ export const MangaStudioView: React.FC<MangaStudioViewProps> = ({ chapterId, ini
     return () => {
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseup", handleMouseUp);
+      if (rafId) cancelAnimationFrame(rafId);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPage]);
+  }, []);
 
   // Quét và dịch trang ảnh chính đang hiện bằng AI
   const handleScanAndTranslateCurrentPage = async () => {
@@ -909,6 +958,43 @@ export const MangaStudioView: React.FC<MangaStudioViewProps> = ({ chapterId, ini
             </button>
           )}
 
+          {/* Nút Tải ảnh PNG đã dịch về máy */}
+          {currentPage && (currentPage.finalUrl || currentPage.inpaintedUrl || currentPage.originalUrl) && (
+            <button
+              type="button"
+              onClick={async () => {
+                const targetUrl = getSafeImageUrl(
+                  currentPage.finalUrl || currentPage.inpaintedUrl || currentPage.originalUrl
+                );
+                if (!targetUrl) return;
+                try {
+                  const resp = await fetch(targetUrl);
+                  const blob = await resp.blob();
+                  const objUrl = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = objUrl;
+                  a.download = `lumina-studio-page-${currentPageIndex + 1}.png`;
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  URL.revokeObjectURL(objUrl);
+                  toast.success(`Đã tải trang ${currentPageIndex + 1} dạng PNG.`);
+                } catch {
+                  toast.error("Không thể tải ảnh trang hiện tại.");
+                }
+              }}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border lumina-press cursor-pointer ${
+                isDark
+                  ? "bg-slate-800/80 border-slate-700 text-slate-200 hover:border-[#E91E8C]"
+                  : "bg-white border-pink-200 text-[#1A0A14] hover:border-[#E91E8C]"
+              }`}
+              title="Tải ảnh trang hiện tại dạng PNG về máy"
+            >
+              <Download className="w-3.5 h-3.5 text-[#E91E8C]" />
+              <span>Tải PNG</span>
+            </button>
+          )}
+
           {/* Nút Xuất bản vào chương */}
           {job?.id && (
             <button
@@ -966,10 +1052,40 @@ export const MangaStudioView: React.FC<MangaStudioViewProps> = ({ chapterId, ini
         </div>
       </header>
 
+      {/* [V18-MobileFix] Thanh chuyển 3 vùng làm việc riêng cho Điện thoại / Tablet dọc (< lg) */}
+      <div className={`lg:hidden flex items-center gap-1.5 px-3 py-2 border-b shrink-0 ${
+        isDark ? "bg-slate-900/95 border-slate-800" : "bg-[#FFF5F9] border-pink-100"
+      }`}>
+        {(
+          [
+            { id: "pages", label: `Trang (${job?.totalPages || 0})` },
+            { id: "canvas", label: "Khung ảnh" },
+            { id: "inspector", label: `Lời thoại (${currentPage?.bubbles?.length || 0})` },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setMobilePanel(tab.id)}
+            className={`flex-1 py-2 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer truncate ${
+              mobilePanel === tab.id
+                ? "bg-[#E91E8C] text-white shadow-sm"
+                : isDark
+                ? "bg-slate-950 text-slate-300 border border-slate-800"
+                : "bg-white text-[#6B2D50] border border-pink-200/80"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       {/* 2. Main Workspace */}
       <div className="flex flex-1 overflow-hidden">
         {/* Left: Page Thumbnails Strip */}
-        <aside className={`w-48 border-r flex flex-col p-3 overflow-y-auto z-20 shrink-0 ${
+        <aside className={`${
+          mobilePanel === "pages" ? "flex w-full" : "hidden"
+        } lg:flex lg:w-48 lg:border-r flex-col p-3 overflow-y-auto z-20 shrink-0 ${
           isDark
             ? "bg-slate-900/60 border-slate-800/80"
             : "bg-[#FAFAFA] border-pink-100"
@@ -979,7 +1095,7 @@ export const MangaStudioView: React.FC<MangaStudioViewProps> = ({ chapterId, ini
           }`}>
             Danh sách trang ({job?.totalPages || 0})
           </div>
-          <div className="flex flex-col gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-col gap-2.5">
             {job?.pageResults?.map((page, idx) => (
               <button
                 key={page.id}
@@ -987,6 +1103,7 @@ export const MangaStudioView: React.FC<MangaStudioViewProps> = ({ chapterId, ini
                 onClick={() => {
                   setCurrentPageIndex(idx);
                   setSelectedBubbleId(null);
+                  setMobilePanel("canvas");
                 }}
                 className={`relative flex flex-col items-center p-2 rounded-xl border transition-all text-left overflow-hidden ${
                   currentPageIndex === idx
@@ -1048,7 +1165,9 @@ export const MangaStudioView: React.FC<MangaStudioViewProps> = ({ chapterId, ini
         {/* Center: Interactive Canvas Editor */}
         <main
           ref={canvasContainerRef}
-          className={`flex-1 relative overflow-auto flex items-center justify-center p-8 transition-colors ${
+          className={`${
+            mobilePanel === "canvas" ? "flex flex-1" : "hidden"
+          } lg:flex lg:flex-1 relative overflow-auto items-center justify-center p-4 sm:p-6 lg:p-8 transition-colors ${
             isDark ? "bg-slate-950" : "bg-[#F8FAFC]"
           }`}
           style={!isDark ? {
@@ -1172,7 +1291,9 @@ export const MangaStudioView: React.FC<MangaStudioViewProps> = ({ chapterId, ini
         </main>
 
         {/* Right: Bảng bản dịch song song kế bên & Thuộc tính (Theo yêu cầu) */}
-        <aside className={`w-88 md:w-96 border-l flex flex-col p-4 z-20 overflow-y-auto shrink-0 backdrop-blur-md ${
+        <aside className={`${
+          mobilePanel === "inspector" ? "flex w-full" : "hidden"
+        } lg:flex lg:w-88 xl:w-96 lg:border-l flex-col p-4 z-20 overflow-y-auto shrink-0 backdrop-blur-md ${
           isDark
             ? "bg-slate-900/90 border-slate-800/80"
             : "bg-white/95 border-pink-100 shadow-lg shadow-pink-100/50"

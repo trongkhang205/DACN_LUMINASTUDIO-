@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import Link from "next/link";
 import {
   Terminal,
@@ -16,8 +16,24 @@ import {
   BookOpen,
   Image as ImageIcon,
   Layers,
+  Sparkles,
+  Search,
+  Plus,
 } from "lucide-react";
 import { toast } from "sonner";
+
+type CrawlEngineMode = "auto" | "mangadex" | "lncrawl" | "html_turbo";
+
+interface MangaDexSearchItem {
+  id: string;
+  url: string;
+  title: string;
+  author: string;
+  coverUrl: string;
+  availableLanguages: string[];
+  status: string;
+  year?: number | null;
+}
 
 interface CrawlLogEntry {
   time: string;
@@ -31,6 +47,8 @@ interface CrawlJobState {
   title: string;
   storyId: string | null;
   storyType: number;
+  crawlEngine?: CrawlEngineMode;
+  resolvedEngine?: string;
   requireApproval: boolean;
   status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
   totalChapters: number;
@@ -42,35 +60,93 @@ interface CrawlJobState {
   errorMessage?: string;
 }
 
+const ENGINE_OPTIONS: Array<{
+  id: CrawlEngineMode;
+  name: string;
+  badge: string;
+  desc: string;
+}> = [
+  {
+    id: "auto",
+    name: "Tự động thông minh",
+    badge: "Auto Smart",
+    desc: "Tự chọn MangaDex / lncrawl / HTML Turbo theo từng link.",
+  },
+  {
+    id: "mangadex",
+    name: "Kho MangaDex API v5",
+    badge: "99.9% Sạch",
+    desc: "Tìm theo tên hoặc dán link MangaDex, 0% banner quảng cáo.",
+  },
+  {
+    id: "lncrawl",
+    name: "lncrawl Đa nguồn",
+    badge: "446+ Sites",
+    desc: "Mã nguồn mở chuyên Tiểu thuyết, tự gộp mục lục nhiều trang.",
+  },
+  {
+    id: "html_turbo",
+    name: "Web HTML Turbo",
+    badge: "curl_cffi + Resume",
+    desc: "Động cơ nâng cấp: TLS Chrome, tự giãn nhịp 429 & cào tiếp.",
+  },
+];
+
 export default function AdminScannerView() {
   const [url, setUrl] = useState("");
+  const [crawlEngine, setCrawlEngine] = useState<CrawlEngineMode>("auto");
+  const [mangaLang, setMangaLang] = useState<"vi" | "en" | "ja" | "ko" | "all">("vi");
+  const [maxChapters, setMaxChapters] = useState("");
   const [customCookie, setCustomCookie] = useState("");
   const [customChapterSelector, setCustomChapterSelector] = useState("");
   const [customContentSelector, setCustomContentSelector] = useState("");
-  const [rebuild, setRebuild] = useState(true);
+  const [rebuild, setRebuild] = useState(false);
   const [requireApproval, setRequireApproval] = useState(false);
+  const [aiEnrich, setAiEnrich] = useState(true);
+  const [filterBanners, setFilterBanners] = useState(true);
   const [storyType, setStoryType] = useState<0 | 1>(1);
   const [submitting, setSubmitting] = useState(false);
+  const [mdQuery, setMdQuery] = useState("");
+  const [mdSearching, setMdSearching] = useState(false);
+  const [mdResults, setMdResults] = useState<MangaDexSearchItem[]>([]);
+
+  const extractUrls = (raw: string) =>
+    Array.from(
+      new Set(
+        (raw.replace(/(https?:\/\/)/gi, " $1").match(/https?:\/\/[^\s,;"'<>()]+/gi) || [])
+          .map((u) => u.trim())
+          .filter(Boolean)
+      )
+    );
+
+  const parsedUrls = useMemo(() => extractUrls(url), [url]);
 
   const [jobs, setJobs] = useState<CrawlJobState[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const notifiedIdsRef = useRef<Set<string>>(new Set());
+  // ═══ [V18-GĐ3] Smart Backoff Polling (tự dừng khi ẩn tab / rảnh) + In-flight Mutex chống spam Cancel/Clear/Search ═══
+  const pollAbortRef = useRef<AbortController | null>(null);
+  const pollSeqRef = useRef(0);
+  const activeCountRef = useRef(0);
+  const submittingRef = useRef(false);
+  const clearingRef = useRef(false);
+  const cancellingIdsRef = useRef<Set<string>>(new Set());
+  const mdSearchAbortRef = useRef<AbortController | null>(null);
+  const mdSearchSeqRef = useRef(0);
 
   const fetchJobs = useCallback(async () => {
+    const seq = ++pollSeqRef.current;
+    pollAbortRef.current?.abort();
+    const ac = new AbortController();
+    pollAbortRef.current = ac;
     try {
-      const res = await fetch("/api/admin/scanner/jobs", { cache: "no-store" });
-      if (!res.ok) return;
+      const res = await fetch("/api/admin/scanner/jobs", { cache: "no-store", signal: ac.signal });
+      if (!res.ok || seq !== pollSeqRef.current) return;
       const data = await res.json();
+      if (seq !== pollSeqRef.current) return;
       const list: CrawlJobState[] = Array.isArray(data.jobs) ? data.jobs : [];
+      activeCountRef.current = list.filter((j) => j.status === "RUNNING" || j.status === "QUEUED").length;
       setJobs(list);
-
-      // Thông báo khi một job hoàn tất
-      for (const j of list) {
-        if (j.status === "COMPLETED" && !notifiedIdsRef.current.has(j.id)) {
-          notifiedIdsRef.current.add(j.id);
-        }
-      }
 
       setSelectedJobId((prev) => {
         if (prev && list.some((j) => j.id === prev)) return prev;
@@ -78,14 +154,42 @@ export default function AdminScannerView() {
         return active?.id || list[0]?.id || null;
       });
     } catch {
-      // ignore transient network errors
+      // ignore abort or transient network errors
     }
   }, []);
 
   useEffect(() => {
-    fetchJobs();
-    const timer = setInterval(fetchJobs, 2000);
-    return () => clearInterval(timer);
+    let stopped = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNext = () => {
+      if (stopped) return;
+      // Khi có job chạy -> 2s/lần; khi không có job chạy -> giãn thành 10s; khi ẩn tab -> tạm nghỉ
+      const delay = activeCountRef.current > 0 ? 2000 : 10000;
+      timerId = setTimeout(async () => {
+        if (stopped) return;
+        if (!document.hidden) {
+          await fetchJobs();
+        }
+        scheduleNext();
+      }, delay);
+    };
+
+    const onVisChange = () => {
+      if (!document.hidden && !stopped) {
+        void fetchJobs();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisChange);
+    void fetchJobs().then(scheduleNext);
+
+    return () => {
+      stopped = true;
+      if (timerId) clearTimeout(timerId);
+      document.removeEventListener("visibilitychange", onVisChange);
+      pollAbortRef.current?.abort();
+      mdSearchAbortRef.current?.abort();
+    };
   }, [fetchJobs]);
 
   const selectedJob = jobs.find((j) => j.id === selectedJobId) || jobs[0] || null;
@@ -98,23 +202,72 @@ export default function AdminScannerView() {
     }
   }, [selectedJob?.logs?.length, selectedJob?.id]);
 
-  const handleStartScan = async () => {
-    const trimmed = url.trim();
-    if (!trimmed) return toast.error("Vui lòng nhập đường dẫn truyện cần cào");
+  const handleSearchMangaDex = async () => {
+    const q = mdQuery.trim();
+    if (!q) return toast.error("Nhập tên truyện cần tìm trên MangaDex");
+    const seq = ++mdSearchSeqRef.current;
+    mdSearchAbortRef.current?.abort();
+    const ac = new AbortController();
+    mdSearchAbortRef.current = ac;
+    setMdSearching(true);
+    try {
+      const res = await fetch(
+        `/api/admin/scanner/mangadex-search?q=${encodeURIComponent(q)}&lang=${encodeURIComponent(mangaLang)}&limit=8`,
+        { cache: "no-store", signal: ac.signal }
+      );
+      if (seq !== mdSearchSeqRef.current) return;
+      const data = await res.json();
+      if (seq !== mdSearchSeqRef.current) return;
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || "Không thể tìm kiếm MangaDex");
+      }
+      setMdResults(Array.isArray(data.items) ? data.items : []);
+      if (!data.items || data.items.length === 0) {
+        toast.info("Không tìm thấy truyện khớp trên MangaDex, thử từ khóa tiếng Anh hoặc Nhật Romaji.");
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError" || seq !== mdSearchSeqRef.current) return;
+      toast.error(err?.message || "Lỗi kết nối MangaDex");
+    } finally {
+      if (seq === mdSearchSeqRef.current) setMdSearching(false);
+    }
+  };
 
+  const handleAppendMangaDexUrl = (item: MangaDexSearchItem) => {
+    setStoryType(1);
+    setUrl((prev) => {
+      const existing = extractUrls(prev);
+      if (existing.includes(item.url)) return prev;
+      return prev.trim() ? `${prev.trim()}\n${item.url}` : item.url;
+    });
+    toast.success(`Đã thêm "${item.title}" vào danh sách cào!`);
+  };
+
+  const handleStartScan = async () => {
+    if (submittingRef.current) return;
+    const lines = extractUrls(url);
+    if (lines.length === 0) return toast.error("Vui lòng nhập ít nhất 1 đường dẫn truyện hợp lệ (bắt đầu bằng http:// hoặc https://)");
+
+    submittingRef.current = true;
+    const parsedMax = Number(maxChapters);
     setSubmitting(true);
     try {
       const response = await fetch("/api/admin/scanner/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          url: trimmed,
+          urls: lines,
           rebuild,
           customCookie,
-          storyType,
+          storyType: crawlEngine === "mangadex" ? 1 : crawlEngine === "lncrawl" ? 0 : storyType,
           customChapterSelector,
           customContentSelector,
           requireApproval,
+          aiEnrich,
+          filterBanners,
+          crawlEngine,
+          mangaLang,
+          maxChapters: Number.isFinite(parsedMax) && parsedMax > 0 ? Math.floor(parsedMax) : 0,
         }),
       });
 
@@ -123,7 +276,7 @@ export default function AdminScannerView() {
         throw new Error(data.message || "Không thể khởi tạo tác vụ cào nền");
       }
 
-      toast.success("Đã đưa vào hàng đợi cào nền! Bạn có thể rời trang hoặc thêm truyện khác ngay.");
+      toast.success(data.message || "Đã đưa vào hàng đợi cào đa luồng!");
       setUrl("");
       if (data.job?.id) {
         setSelectedJobId(data.job.id);
@@ -132,11 +285,14 @@ export default function AdminScannerView() {
     } catch (error: any) {
       toast.error(error?.message || "Không thể kết nối máy chủ");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const handleCancelJob = async (jobId: string) => {
+    if (cancellingIdsRef.current.has(jobId)) return;
+    cancellingIdsRef.current.add(jobId);
     try {
       const res = await fetch(`/api/admin/scanner/jobs?id=${encodeURIComponent(jobId)}`, {
         method: "DELETE",
@@ -147,10 +303,14 @@ export default function AdminScannerView() {
       }
     } catch {
       toast.error("Không thể hủy tác vụ");
+    } finally {
+      cancellingIdsRef.current.delete(jobId);
     }
   };
 
   const handleClearFinished = async () => {
+    if (clearingRef.current) return;
+    clearingRef.current = true;
     try {
       const res = await fetch("/api/admin/scanner/jobs?clearFinished=1", { method: "DELETE" });
       if (res.ok) {
@@ -159,6 +319,8 @@ export default function AdminScannerView() {
       }
     } catch {
       toast.error("Không thể dọn danh sách");
+    } finally {
+      clearingRef.current = false;
     }
   };
 
@@ -205,10 +367,10 @@ export default function AdminScannerView() {
           <div className="flex flex-wrap items-center justify-between gap-4 relative z-10">
             <div className="space-y-1.5">
               <h2 className="text-[10px] font-black uppercase tracking-[0.4em] text-[#E91E8C]">
-                Background Neural Crawler v5
+                Multi-Engine Crawler v17 (Auto · MangaDex API · lncrawl · curl_cffi)
               </h2>
               <p className="text-[#6B2D50] text-xs font-medium">
-                Cào nền song song đa luồng (2 bộ cùng lúc, 4 chương song song/bộ). Thoát trang vẫn chạy bình thường.
+                Kết hợp 4 động cơ cào thông minh: tự chọn đường tối ưu, hỗ trợ tìm trực tiếp MangaDex API v5, 446+ nguồn tiểu thuyết lncrawl, TLS Chrome curl_cffi &amp; Smart Resume.
               </p>
             </div>
             {activeCount > 0 && (
@@ -219,30 +381,162 @@ export default function AdminScannerView() {
             )}
           </div>
 
+          {/* 4-Option Multi-Engine Selector */}
+          <div className="space-y-2.5 relative z-10">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[9px] font-black uppercase tracking-[0.3em] text-[#9D5E7B] flex items-center gap-1.5">
+                <Sparkles size={12} className="text-[#E91E8C]" />
+                Chọn động cơ cào (4 Option)
+              </span>
+              {(crawlEngine === "mangadex" || crawlEngine === "auto") && (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold text-[#9D5E7B]">Ngôn ngữ MangaDex:</span>
+                  <select
+                    value={mangaLang}
+                    onChange={(e) => setMangaLang(e.target.value as any)}
+                    className="bg-[#FDF2F8] border border-pink-200 rounded-lg px-2 py-1 text-[11px] font-bold text-[#6B2D50] focus:outline-none focus:border-[#E91E8C]"
+                  >
+                    <option value="vi">Tiếng Việt (vi)</option>
+                    <option value="en">Tiếng Anh (en)</option>
+                    <option value="ja">Tiếng Nhật (ja)</option>
+                    <option value="ko">Tiếng Hàn (ko)</option>
+                    <option value="all">Tất cả ngôn ngữ</option>
+                  </select>
+                </div>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {ENGINE_OPTIONS.map((opt) => {
+                const active = crawlEngine === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setCrawlEngine(opt.id);
+                      if (opt.id === "mangadex") setStoryType(1);
+                      if (opt.id === "lncrawl") setStoryType(0);
+                    }}
+                    className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                      active
+                        ? "bg-[#FDF2F8] border-[#E91E8C] shadow-[0_4px_16px_rgba(233,30,140,0.14)]"
+                        : "bg-[#FFF5F9]/70 border-pink-100 hover:border-pink-300"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className={`text-xs font-black ${active ? "text-[#E91E8C]" : "text-[#1A0A14]"}`}>
+                        {opt.name}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
+                          active ? "bg-[#E91E8C] text-white" : "bg-white border border-pink-200 text-[#9D5E7B]"
+                        }`}
+                      >
+                        {opt.badge}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#6B2D50]/90 leading-snug">{opt.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Inline MangaDex Search Panel (when MangaDex or Auto mode is active) */}
+          {crawlEngine === "mangadex" && (
+            <div className="p-4 rounded-2xl bg-[#FFF5F9] border border-pink-200 space-y-3 relative z-10">
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <div className="relative flex-1">
+                  <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#9D5E7B]" />
+                  <input
+                    type="text"
+                    value={mdQuery}
+                    onChange={(e) => setMdQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !mdSearching) handleSearchMangaDex();
+                    }}
+                    placeholder="Tìm tên truyện trực tiếp trên MangaDex (VD: Iruma, One Piece, Solo Leveling)..."
+                    className="w-full bg-white border border-pink-200 rounded-xl py-2.5 pl-10 pr-4 text-xs text-[#1A0A14] placeholder:text-[#9D5E7B]/60 focus:outline-none focus:border-[#E91E8C]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSearchMangaDex}
+                  disabled={mdSearching}
+                  className="px-5 py-2.5 rounded-xl bg-[#E91E8C] text-white text-xs font-black uppercase tracking-wider hover:bg-[#C01278] transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {mdSearching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
+                  <span>Tìm MangaDex</span>
+                </button>
+              </div>
+              {mdResults.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-1">
+                  {mdResults.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-pink-100 hover:border-[#E91E8C]/50 transition-all"
+                    >
+                      {item.coverUrl ? (
+                        <img
+                          src={item.coverUrl.startsWith("http") ? `/api/proxy?url=${encodeURIComponent(item.coverUrl)}` : item.coverUrl}
+                          alt={item.title}
+                          className="w-11 h-14 object-cover rounded-lg border border-pink-100 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-11 h-14 rounded-lg bg-pink-50 flex items-center justify-center text-[#E91E8C] shrink-0">
+                          <ImageIcon size={16} />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-black text-[#1A0A14] truncate">{item.title}</p>
+                        <p className="text-[10px] text-[#9D5E7B] truncate">
+                          {item.author} · {item.availableLanguages.slice(0, 4).join(", ") || "N/A"}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAppendMangaDexUrl(item)}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#FDF2F8] hover:bg-[#E91E8C] text-[#E91E8C] hover:text-white border border-pink-200 text-[10px] font-black transition-all flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Plus size={12} />
+                        <span>Thêm</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-col gap-6 relative z-10">
             <div className="flex flex-col md:flex-row gap-4 items-stretch md:items-start">
               <div className="relative flex-1 group w-full">
                 <Globe
-                  className="absolute left-5 top-1/2 -translate-y-1/2 text-pink-300 group-focus-within:text-[#E91E8C] transition-colors"
-                  size={20}
+                  className="absolute left-4 top-4 text-pink-300 group-focus-within:text-[#E91E8C] transition-colors"
+                  size={18}
                 />
-                <input
-                  type="text"
+                <textarea
+                  rows={3}
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !submitting) handleStartScan();
+                    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !submitting) handleStartScan();
                   }}
-                  placeholder="https://truyenqq.com.vn/... hoặc link truyện chữ"
-                  className="w-full bg-[#FDF2F8] border border-pink-200 rounded-[1.5rem] py-4 pl-14 pr-6 text-sm focus:outline-none focus:border-[#E91E8C] focus:bg-white transition-all text-[#1A0A14] placeholder:text-[#9D5E7B]/60"
+                  placeholder={"Dán 1 hoặc nhiều link truyện (mỗi dòng 1 link, tối đa 20 bộ cùng lúc)...\nhttps://example.com/truyen-1\nhttps://example.com/truyen-2"}
+                  className="w-full bg-[#FDF2F8] border border-pink-200 rounded-[1.5rem] py-3.5 pl-12 pr-5 text-sm focus:outline-none focus:border-[#E91E8C] focus:bg-white transition-all text-[#1A0A14] placeholder:text-[#9D5E7B]/60 resize-y"
                 />
+                {parsedUrls.length > 0 && (
+                  <p className="mt-1.5 pl-2 text-[11px] font-bold text-[#E91E8C]">
+                    Đã nhận diện {parsedUrls.length} đường dẫn hợp lệ sẵn sàng cào song song (Ctrl+Enter để bắt đầu)
+                  </p>
+                )}
               </div>
 
               <button
                 type="button"
                 onClick={handleStartScan}
                 disabled={submitting}
-                className="flex items-center justify-center space-x-3 px-8 py-4 rounded-[1.5rem] font-black uppercase tracking-[0.18em] text-[11px] transition-all shadow-[0_4px_16px_rgba(233,30,140,0.3)] whitespace-nowrap bg-[#E91E8C] text-white hover:bg-[#D1167C] active:scale-95 disabled:opacity-60"
+                className="flex items-center justify-center space-x-3 px-8 py-4 rounded-[1.5rem] font-black uppercase tracking-[0.18em] text-[11px] transition-all shadow-[0_4px_16px_rgba(233,30,140,0.3)] whitespace-nowrap bg-[#E91E8C] text-white hover:bg-[#D1167C] active:scale-95 disabled:opacity-60 cursor-pointer"
               >
                 {submitting ? (
                   <>
@@ -252,10 +546,46 @@ export default function AdminScannerView() {
                 ) : (
                   <>
                     <Zap size={18} />
-                    <span>Thêm vào hàng cào</span>
+                    <span>{parsedUrls.length > 1 ? `Cào ${parsedUrls.length} truyện` : "Thêm vào hàng cào"}</span>
                   </>
                 )}
               </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+              <label className="flex items-start space-x-3 p-3.5 rounded-2xl bg-[#FFF5F9] border border-pink-100 cursor-pointer hover:border-pink-300 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={aiEnrich}
+                  onChange={(e) => setAiEnrich(e.target.checked)}
+                  className="accent-[#E91E8C] w-4 h-4 mt-0.5 cursor-pointer"
+                />
+                <div className="space-y-0.5">
+                  <span className="block text-[10px] uppercase font-black text-[#1A0A14] tracking-wider">
+                    AI Tự phân loại Thể loại &amp; Tóm tắt
+                  </span>
+                  <span className="block text-[11px] text-[#9D5E7B]">
+                    Gemini tự gắn thể loại chuẩn, tags và viết tóm tắt 3-4 câu hấp dẫn không spoil.
+                  </span>
+                </div>
+              </label>
+
+              <label className="flex items-start space-x-3 p-3.5 rounded-2xl bg-[#FFF5F9] border border-pink-100 cursor-pointer hover:border-pink-300 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={filterBanners}
+                  onChange={(e) => setFilterBanners(e.target.checked)}
+                  className="accent-[#E91E8C] w-4 h-4 mt-0.5 cursor-pointer"
+                />
+                <div className="space-y-0.5">
+                  <span className="block text-[10px] uppercase font-black text-[#1A0A14] tracking-wider">
+                    Lọc Banner quảng cáo 4 lớp (pHash)
+                  </span>
+                  <span className="block text-[11px] text-[#9D5E7B]">
+                    Tự loại ảnh quảng cáo, banner dẹt, ảnh credit lặp lại giữa các chương.
+                  </span>
+                </div>
+              </label>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
@@ -268,10 +598,10 @@ export default function AdminScannerView() {
                 />
                 <div className="space-y-0.5">
                   <span className="block text-[10px] uppercase font-black text-[#1A0A14] tracking-wider">
-                    Ghi đè / Tái nạp chương cũ
+                    Ghi đè toàn bộ (Tắt = Smart Resume)
                   </span>
                   <span className="block text-[11px] text-[#9D5E7B]">
-                    Xóa chương cũ nếu trùng URL rồi cào sạch lại toàn bộ.
+                    Tắt để tự động bỏ qua chương đã có và cào tiếp phần còn thiếu; bật để xóa sạch cào lại từ đầu.
                   </span>
                 </div>
               </label>
@@ -294,35 +624,52 @@ export default function AdminScannerView() {
               </label>
             </div>
 
-            <div className="flex flex-col space-y-2">
-              <span className="text-[9px] font-black uppercase tracking-[0.3em] text-[#9D5E7B]">
-                Loại nội dung
-              </span>
-              <div className="flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={() => setStoryType(0)}
-                  className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${
-                    storyType === 0
-                      ? "bg-[#E91E8C] border-[#E91E8C] text-white shadow-[0_4px_16px_rgba(233,30,140,0.3)]"
-                      : "bg-[#FFF5F9] border-pink-100 text-[#6B2D50] hover:border-[#E91E8C]"
-                  }`}
-                >
-                  <BookOpen size={14} />
-                  <span>Tiểu thuyết (Chữ)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStoryType(1)}
-                  className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${
-                    storyType === 1
-                      ? "bg-[#E91E8C] border-[#E91E8C] text-white shadow-[0_4px_16px_rgba(233,30,140,0.3)]"
-                      : "bg-[#FFF5F9] border-pink-100 text-[#6B2D50] hover:border-[#E91E8C]"
-                  }`}
-                >
-                  <ImageIcon size={14} />
-                  <span>Truyện tranh (Manga)</span>
-                </button>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+              <div className="flex flex-col space-y-2">
+                <span className="text-[9px] font-black uppercase tracking-[0.3em] text-[#9D5E7B]">
+                  Loại nội dung
+                </span>
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setStoryType(0)}
+                    className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all cursor-pointer ${
+                      storyType === 0
+                        ? "bg-[#E91E8C] border-[#E91E8C] text-white shadow-[0_4px_16px_rgba(233,30,140,0.3)]"
+                        : "bg-[#FFF5F9] border-pink-100 text-[#6B2D50] hover:border-[#E91E8C]"
+                    }`}
+                  >
+                    <BookOpen size={14} />
+                    <span>Tiểu thuyết (Chữ)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStoryType(1)}
+                    className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all cursor-pointer ${
+                      storyType === 1
+                        ? "bg-[#E91E8C] border-[#E91E8C] text-white shadow-[0_4px_16px_rgba(233,30,140,0.3)]"
+                        : "bg-[#FFF5F9] border-pink-100 text-[#6B2D50] hover:border-[#E91E8C]"
+                    }`}
+                  >
+                    <ImageIcon size={14} />
+                    <span>Truyện tranh (Manga)</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col space-y-1.5">
+                <span className="text-[9px] font-black uppercase tracking-[0.3em] text-[#9D5E7B]">
+                  Giới hạn số chương (Để trống = Cào hết)
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={2000}
+                  value={maxChapters}
+                  onChange={(e) => setMaxChapters(e.target.value)}
+                  placeholder="VD: 20 để test nhanh, hoặc để trống"
+                  className="w-full bg-[#FFF5F9] border border-pink-100 rounded-xl py-2.5 px-4 text-xs focus:outline-none focus:border-[#E91E8C] transition-all text-[#1A0A14] placeholder:text-[#9D5E7B]/50"
+                />
               </div>
             </div>
 
@@ -436,6 +783,11 @@ export default function AdminScannerView() {
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white border border-pink-100 text-[#6B2D50]">
                             {job.storyType === 1 ? "Truyện tranh" : "Tiểu thuyết"}
                           </span>
+                          {job.resolvedEngine && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-pink-50 border border-pink-200 text-[#E91E8C]">
+                              {job.resolvedEngine}
+                            </span>
+                          )}
                           {job.requireApproval && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 border border-amber-200 text-amber-700">
                               Chờ duyệt

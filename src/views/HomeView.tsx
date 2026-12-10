@@ -4,11 +4,17 @@ import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 import { BannerCarousel } from '@/components/BannerCarousel';
 import { NovelCard } from '@/components/NovelCard';
-import { ChevronRight, Clock, Star, TrendingUp, Sparkles } from 'lucide-react';
+import { ScrollReveal } from '@/components/ScrollReveal';
+import { ChevronRight, Clock, Star, TrendingUp, Sparkles, Languages } from 'lucide-react';
 import Link from 'next/link';
 import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Novel } from '@/models/types';
+import {
+  TITLE_DISPLAY_OPTIONS,
+  resolveStoryDisplayTitle,
+  useTitleDisplayMode,
+} from '@/lib/title-display-prefs';
 
 interface HomeViewProps {
   featuredNovels: Novel[];
@@ -23,6 +29,23 @@ export function HomeView({
 }: HomeViewProps) {
   const [activeMode, setActiveMode] = useState<0 | 1>(0);
   const [filterType, setFilterType] = useState<'hottest' | 'newest' | 'top'>('hottest');
+  const [titleMode, setTitleMode] = useTitleDisplayMode();
+
+  // ═══ [V18-GĐ2] Memoize featuredByMode & filteredGenres để đổi tab lọc không giật reset BannerCarousel về slide 1 ═══
+  const featuredByMode = useMemo(
+    () => featuredNovels.filter((n) => n.type === activeMode),
+    [featuredNovels, activeMode]
+  );
+
+  const filteredGenres = useMemo(
+    () =>
+      (genres || []).filter((g) =>
+        activeMode === 0
+          ? g.novelCount > 0 || g.slug === 'all'
+          : g.mangaCount > 0 || g.slug === 'all'
+      ),
+    [genres, activeMode]
+  );
 
   const hotPicks = useMemo(() => {
     return [...popularNovels]
@@ -72,8 +95,8 @@ export function HomeView({
       <main className="container-nebula relative z-10 pt-28 pb-32">
 
         {/* Spotlight */}
-        <section className="mb-16">
-          <BannerCarousel novels={featuredNovels.filter(n => n.type === activeMode)} />
+        <section className="mb-16 lumina-enter">
+          <BannerCarousel novels={featuredByMode} />
         </section>
 
         {/* Control Bar */}
@@ -102,22 +125,49 @@ export function HomeView({
             </button>
           </div>
 
-          {/* Filter Tabs */}
-          <div className="flex items-center gap-6">
-            {(['hottest', 'newest', 'top'] as const).map((f) => (
-              <button
-                key={f}
-                onClick={() => setFilterType(f)}
-                className={`text-[11px] font-black uppercase tracking-widest transition-all relative pb-1 ${
-                  filterType === f ? 'text-[#E91E8C]' : 'text-[#9D5E7B] hover:text-[#6B2D50]'
-                }`}
-              >
-                {FILTER_LABELS[f]}
-                {filterType === f && (
-                  <span className="absolute bottom-0 left-0 w-full h-0.5 bg-[#E91E8C] rounded-full" />
-                )}
-              </button>
-            ))}
+          {/* Filter Tabs + [V18-Title] Bộ chọn chế độ tên truyện (Tiếng Việt / Song ngữ / Tên gốc) */}
+          <div className="flex flex-wrap items-center justify-center md:justify-end gap-5">
+            <div className="flex items-center gap-6">
+              {(['hottest', 'newest', 'top'] as const).map((f) => (
+                <button
+                  key={f}
+                  onClick={() => setFilterType(f)}
+                  className={`text-[11px] font-black uppercase tracking-widest transition-all relative pb-1 ${
+                    filterType === f ? 'text-[#E91E8C]' : 'text-[#9D5E7B] hover:text-[#6B2D50]'
+                  }`}
+                >
+                  {FILTER_LABELS[f]}
+                  {filterType === f && (
+                    <span className="absolute bottom-0 left-0 w-full h-0.5 bg-[#E91E8C] rounded-full" />
+                  )}
+                </button>
+              ))}
+            </div>
+
+            <div
+              role="group"
+              aria-label="Chế độ hiển thị tên truyện"
+              className="flex items-center gap-1 bg-[#FDF2F8] p-1 rounded-xl border border-pink-200/80"
+            >
+              <span className="pl-2 pr-1 text-[#E91E8C] flex items-center" title="Chế độ hiển thị tên truyện">
+                <Languages size={13} />
+              </span>
+              {TITLE_DISPLAY_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setTitleMode(opt.id)}
+                  title={`Hiển thị tên truyện: ${opt.label}`}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                    titleMode === opt.id
+                      ? 'bg-[#E91E8C] text-white shadow-sm'
+                      : 'text-[#9D5E7B] hover:text-[#6B2D50]'
+                  }`}
+                >
+                  {opt.shortLabel}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -128,9 +178,7 @@ export function HomeView({
               <span className="text-[10px] font-black uppercase tracking-[0.3em] text-[#9D5E7B] mr-2 flex items-center gap-1.5">
                 <Sparkles size={13} className="text-[#E91E8C]" /> Thể loại:
               </span>
-              {genres
-                .filter(g => activeMode === 0 ? (g.novelCount > 0 || g.slug === 'all') : (g.mangaCount > 0 || g.slug === 'all'))
-                .map(g => (
+              {filteredGenres.map((g) => (
                   <Link
                     key={g.slug}
                     href={`/genre/${g.slug}`}
@@ -148,9 +196,10 @@ export function HomeView({
         {/* Divider */}
         <div className="section-divider" />
 
-        {/* Trending Picks */}
+        {/* Trending Picks — [V18-GĐ2] ScrollReveal êm mắt */}
         {hotPicks.length > 0 && (
-          <section className="mb-20">
+          <ScrollReveal className="mb-20">
+            <section>
             <div className="flex items-center gap-4 mb-10">
               <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#E91E8C] to-[#F472B6] flex items-center justify-center shadow-[0_8px_24px_rgba(233,30,140,0.25)]">
                 <Sparkles size={20} className="text-white" />
@@ -185,59 +234,76 @@ export function HomeView({
                         <Star size={10} className="fill-yellow-300" /> {n.rating || '5.0'}
                       </span>
                     </div>
-                    <h3
-                      className="text-base font-black text-white uppercase italic leading-tight line-clamp-2 group-hover:text-pink-200 transition-colors"
-                      style={{ textShadow: '0 2px 8px rgba(0,0,0,0.6)' }}
-                    >
-                      {n.title}
-                    </h3>
+                    {(() => {
+                      const { primary, secondary } = resolveStoryDisplayTitle(n.title, n.originalTitle, titleMode, false);
+                      return (
+                        <>
+                          <h3
+                            className="text-base font-black text-white uppercase italic leading-tight line-clamp-2 group-hover:text-pink-200 transition-colors"
+                            style={{ textShadow: '0 2px 8px rgba(0,0,0,0.6)' }}
+                          >
+                            {primary}
+                          </h3>
+                          {secondary && (
+                            <p className="text-[11px] font-semibold text-pink-100/85 truncate mt-0.5">
+                              {secondary}
+                            </p>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 </Link>
               ))}
             </div>
-          </section>
+            </section>
+          </ScrollReveal>
         )}
 
         {/* Divider */}
         <div className="section-divider" />
 
-        {/* Elite Selection Grid */}
-        <section className="mb-28">
-          <div className="flex items-center justify-between mb-10">
-            <div className="flex items-center gap-4">
-              <div className="w-1.5 h-8 bg-[#E91E8C] rounded-full" />
-              <h2 className="text-2xl font-black uppercase italic tracking-tight text-[#1A0A14]">Elite Selection</h2>
+        {/* Elite Selection Grid — [V18-GĐ2] ScrollReveal + key ổn định theo n.id không hủy/tạo lại 18 thẻ khi đổi tab lọc */}
+        <ScrollReveal className="mb-28" delayMs={60}>
+          <section>
+            <div className="flex items-center justify-between mb-10">
+              <div className="flex items-center gap-4">
+                <div className="w-1.5 h-8 bg-[#E91E8C] rounded-full" />
+                <h2 className="text-2xl font-black uppercase italic tracking-tight text-[#1A0A14]">Elite Selection</h2>
+              </div>
+              <Link
+                href="/ranking"
+                prefetch={false}
+                className="text-[10px] font-black uppercase tracking-widest text-[#9D5E7B] hover:text-[#E91E8C] transition-all flex items-center gap-1"
+              >
+                Xem tất cả <ChevronRight size={14} />
+              </Link>
             </div>
-            <Link
-              href="/ranking"
-              prefetch={false}
-              className="text-[10px] font-black uppercase tracking-widest text-[#9D5E7B] hover:text-[#E91E8C] transition-all flex items-center gap-1"
-            >
-              Xem tất cả <ChevronRight size={14} />
-            </Link>
-          </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-6">
-            <AnimatePresence mode="popLayout">
-              {gridItems.slice(0, 18).map((n) => (
-                <motion.div
-                  key={`${activeMode}-${filterType}-${n.id}`}
-                  initial={{ opacity: 0, scale: 0.96 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.96 }}
-                  transition={{ duration: 0.2 }}
-                >
-                  <NovelCard novel={n} />
-                </motion.div>
-              ))}
-            </AnimatePresence>
-          </div>
-        </section>
+            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-6">
+              <AnimatePresence mode="popLayout" initial={false}>
+                {gridItems.slice(0, 18).map((n) => (
+                  <motion.div
+                    key={n.id}
+                    layout="position"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.97 }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <NovelCard novel={n} />
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </div>
+          </section>
+        </ScrollReveal>
 
         {/* Divider */}
         <div className="section-divider" />
 
-        {/* Recent Updates + Trending Signal */}
+        {/* Recent Updates + Trending Signal — [V18-GĐ2] ScrollReveal */}
+        <ScrollReveal delayMs={80}>
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-12">
           {/* Recent Transmission */}
           <div className="lg:col-span-8">
@@ -263,7 +329,17 @@ export function HomeView({
                     />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <h4 className="text-sm font-black text-[#1A0A14] uppercase truncate group-hover:text-[#E91E8C] transition-colors">{n.title}</h4>
+                    {(() => {
+                      const { primary, secondary } = resolveStoryDisplayTitle(n.title, n.originalTitle, titleMode, false);
+                      return (
+                        <>
+                          <h4 className="text-sm font-black text-[#1A0A14] uppercase truncate group-hover:text-[#E91E8C] transition-colors">{primary}</h4>
+                          {secondary && (
+                            <p className="text-[10px] font-semibold text-[#9D5E7B]/85 truncate">{secondary}</p>
+                          )}
+                        </>
+                      );
+                    })()}
                     <p className="text-[10px] text-[#9D5E7B] font-bold uppercase mt-0.5 italic">{n.author}</p>
                     <div className="mt-3 flex items-center justify-between">
                       <span className="text-[9px] font-black text-[#E91E8C] bg-[#FDF2F8] px-2 py-0.5 rounded-full border border-pink-200">
@@ -290,7 +366,17 @@ export function HomeView({
                       {String(i + 1).padStart(2, '0')}
                     </span>
                     <div className="flex-1 min-w-0">
-                      <h4 className="text-xs font-black uppercase text-[#1A0A14] truncate group-hover:text-[#E91E8C] transition-all">{n.title}</h4>
+                      {(() => {
+                        const { primary, secondary } = resolveStoryDisplayTitle(n.title, n.originalTitle, titleMode, false);
+                        return (
+                          <>
+                            <h4 className="text-xs font-black uppercase text-[#1A0A14] truncate group-hover:text-[#E91E8C] transition-all">{primary}</h4>
+                            {secondary && (
+                              <p className="text-[10px] text-[#9D5E7B]/80 font-medium truncate">{secondary}</p>
+                            )}
+                          </>
+                        );
+                      })()}
                       <p className="text-[9px] text-[#9D5E7B] font-bold uppercase mt-0.5">{n.genre?.[0]}</p>
                     </div>
                   </Link>
@@ -299,6 +385,7 @@ export function HomeView({
             </div>
           </div>
         </section>
+        </ScrollReveal>
       </main>
 
       <Footer />

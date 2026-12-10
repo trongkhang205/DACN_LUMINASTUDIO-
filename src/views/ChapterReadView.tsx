@@ -1,44 +1,57 @@
 "use client";
 
 import { Chapter, Novel } from "@/models/types";
-import { useState, useEffect, useRef, useMemo, useTransition } from "react";
+import { useState, useEffect, useRef, useMemo, useDeferredValue } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronLeft, ChevronRight, Menu, ArrowLeft, Zap, Loader2, ImageIcon, ChevronDown, Search, Sparkles, Languages, Square, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { AudioPlayer } from "@/components/AudioPlayer";
 import { ReaderAICompanion } from "@/components/ReaderAICompanion";
+import { useGlobalAudio } from "@/context/GlobalAudioContext";
 import { MangaCompareSlider } from "@/components/MangaCompareSlider";
 import {
   ReaderSettingsPopover,
   ReaderPrefs,
-  DEFAULT_READER_PREFS,
   READER_BG_THEMES,
   READER_FONTS,
   KARAOKE_COLORS,
-  loadReaderPrefs,
-  saveReaderPrefs,
 } from "@/components/ReaderSettingsPopover";
+import { useReaderSettings } from "@/hooks/useReaderSettings";
 import { toast } from "sonner";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { cleanNovelContent } from "@/lib/text-preprocessor";
 import { isNoSpaceLanguage, tokenizeForKaraoke } from "@/lib/karaoke-tokenizer";
 
-// ─── Reading Progress Bar ────────────────────────────────────────────────────
+// ═══ [V18-GĐ2] ReadingProgressBar: rAF + GPU scaleX (0 React re-render khi cuộn trang) ═══
 function ReadingProgressBar() {
-  const [progress, setProgress] = useState(0);
+  const barRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
+    let rafId = 0;
     const update = () => {
-      const el = document.documentElement;
-      const scrolled = el.scrollTop;
-      const total = el.scrollHeight - el.clientHeight;
-      setProgress(total > 0 ? (scrolled / total) * 100 : 0);
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        const el = document.documentElement;
+        const total = el.scrollHeight - el.clientHeight;
+        const ratio = total > 0 ? Math.min(1, Math.max(0, el.scrollTop / total)) : 0;
+        if (barRef.current) {
+          barRef.current.style.transform = `scaleX(${ratio})`;
+        }
+      });
     };
-    window.addEventListener('scroll', update, { passive: true });
-    return () => window.removeEventListener('scroll', update);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", update);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, []);
   return (
-    <div className="reading-progress-bar" style={{ width: `${progress}%` }} />
+    <div
+      ref={barRef}
+      className="reading-progress-bar"
+      style={{ width: "100%", transform: "scaleX(0)", transformOrigin: "left center", willChange: "transform" }}
+    />
   );
 }
 
@@ -57,6 +70,26 @@ export const SUPPORTED_LANGUAGES = [
   { code: 'th', name: 'Tiếng Thái' },
   { code: 'id', name: 'Tiếng Indonesia' },
 ] as const;
+
+function detectReaderTextLang(text: string): string {
+  const sample = (text || '').slice(0, 1500);
+  if (!sample.trim()) return 'auto';
+  const jaCount = (sample.match(/[\u3040-\u309f\u30a0-\u30ff]/g) || []).length;
+  if (jaCount >= 4) return 'ja';
+  const koCount = (sample.match(/[\uac00-\ud7af]/g) || []).length;
+  if (koCount >= 4) return 'ko';
+  const cjkCount = (sample.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g) || []).length;
+  const viSpecificCount = (sample.match(/[ăđơưạảãằắặẳẵầấậẩẫẹẻẽềếệểễịỉĩọỏõồốộổỗờớợởỡụủũừứựửữỳỵỷỹ]/gi) || []).length;
+  if (cjkCount >= 10 && cjkCount > viSpecificCount * 2) return 'zh-CN';
+  if (viSpecificCount >= 5) return 'vi';
+  const thCount = (sample.match(/[\u0e00-\u0e7f]/g) || []).length;
+  if (thCount >= 6) return 'th';
+  const ruCount = (sample.match(/[\u0400-\u04ff]/g) || []).length;
+  if (ruCount >= 6) return 'ru';
+  const latinCount = (sample.match(/[A-Za-z]/g) || []).length;
+  if (latinCount >= 30) return 'en';
+  return 'auto';
+}
 
 interface ChapterReadViewProps {
   chapter: Chapter;
@@ -81,6 +114,12 @@ export default function ChapterReadView({
 }: ChapterReadViewProps) {
   const router = useRouter();
   const { data: session } = useSession();
+  const {
+    activeTrack: globalAudioTrack,
+    syncViewingTrack,
+    clearViewingTrack,
+    switchToViewingTrack,
+  } = useGlobalAudio();
   const isMounted = useRef(false);
   const isManga = novel.type === 1;
   const hasPublishedManga = translatedPages.some((p) => Boolean(p.finalUrl));
@@ -99,6 +138,15 @@ export default function ChapterReadView({
   const [translatingPageIndices, setTranslatingPageIndices] = useState<number[]>([]);
   const [autoProgress, setAutoProgress] = useState({ done: 0, total: 0, failed: 0 });
   const autoAbortRef = useRef<AbortController | null>(null);
+  // [V19-MobileResume] Ghi nhận phiên dịch Manga bị gián đoạn khi tắt màn hình / chuyển tab trên điện thoại
+  const mangaResumeStateRef = useRef<{ lang: string; interruptedAt: number } | null>(null);
+  const isResumingMangaRef = useRef(false);
+  const isAutoTranslatingMangaRef = useRef(false);
+  const autoTranslatedCountRef = useRef(0);
+  const autoMangaLangRef = useRef(autoMangaLang);
+  isAutoTranslatingMangaRef.current = isAutoTranslatingManga;
+  autoTranslatedCountRef.current = Object.keys(autoTranslatedMap).length;
+  autoMangaLangRef.current = autoMangaLang;
   const prewarmAbortRef = useRef<AbortController | null>(null);
   const prewarmStateRef = useRef<{
     key: string;
@@ -138,28 +186,35 @@ export default function ChapterReadView({
   const [showAutoNextOverlay, setShowAutoNextOverlay] = useState(false);
   const [countdown, setCountdown] = useState(3);
   const [isTranslating, setIsTranslating] = useState(false);
-  const [selectedLang, setSelectedLang] = useState<string>("vi");
+  const initialSourceLang = useMemo(
+    () => detectReaderTextLang((chapter as any).contentOriginal || chapter.content || ""),
+    [chapter]
+  );
+  const [detectedSourceLang, setDetectedSourceLang] = useState<string>(initialSourceLang);
+  const [selectedLang, setSelectedLang] = useState<string>(() => {
+    if (novel.type === 1) return "vi";
+    const displayed = chapter.content || "";
+    const isViDisplayed = detectReaderTextLang(displayed) === "vi";
+    return isViDisplayed ? "vi" : "auto";
+  });
   const [isLangDropdownOpen, setIsLangDropdownOpen] = useState(false);
   const langDropdownRef = useRef<HTMLDivElement>(null);
   const translationsCache = useRef<Record<string, { title: string; content: string }>>({});
   const originalTitleRef = useRef<string>(chapter.title || "");
   const originalContentRef = useRef<string>(chapter.contentOriginal || chapter.content || "");
   const [theme, setTheme] = useState("dark");
+  const { readerPrefs, updateReaderPrefs } = useReaderSettings(Boolean(session?.user));
   const [fontSize, setFontSize] = useState(19);
-  const [readerPrefs, setReaderPrefs] = useState<ReaderPrefs>(DEFAULT_READER_PREFS);
   const [isReaderSettingsOpen, setIsReaderSettingsOpen] = useState(false);
   const autoNextIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
-    const loaded = loadReaderPrefs();
-    setReaderPrefs(loaded);
-    setFontSize(loaded.fontSize);
-  }, []);
+    setFontSize(readerPrefs.fontSize);
+  }, [readerPrefs.fontSize]);
 
   const handleUpdateReaderPrefs = (next: ReaderPrefs) => {
-    setReaderPrefs(next);
     setFontSize(next.fontSize);
-    saveReaderPrefs(next);
+    updateReaderPrefs(next);
   };
 
   const getMangaTextStyle = (prefs: ReaderPrefs = readerPrefs) => ({
@@ -203,6 +258,10 @@ export default function ChapterReadView({
         nextChapterPrefetchAbortRef.current.abort();
         nextChapterPrefetchAbortRef.current = null;
       }
+      if (translateAbortRef.current) {
+        translateAbortRef.current.abort();
+        translateAbortRef.current = null;
+      }
     };
   }, []);
 
@@ -218,11 +277,50 @@ export default function ChapterReadView({
   const [currentContent, setCurrentContent] = useState(chapter.content || "");
   const [currentTitle, setCurrentTitle] = useState(chapter.title || "");
   const [hasTranslated, setHasTranslated] = useState(false);
+  const [failedMangaPages, setFailedMangaPages] = useState<Record<number, boolean>>({});
+  const [mangaImgRetrySeed, setMangaImgRetrySeed] = useState<Record<number, number>>({});
   const previewTranslationsRef = useRef<Record<string, { title: string; content: string }>>({});
+  const translateAbortRef = useRef<AbortController | null>(null);
+  const translateSeqRef = useRef<number>(0);
+  const singlePageAbortMapRef = useRef<Map<number, AbortController>>(new Map());
+  const prevActiveWordIdxRef = useRef<number>(-1);
+  const lastTrackedHistoryRef = useRef<string>("");
   const userScrollLockUntilRef = useRef<number>(0);
   const touchStartPosRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const [showAllChaptersInList, setShowAllChaptersInList] = useState(false);
 
+  // ═══ [V18-GĐ3] Reset sạch toàn bộ luồng dịch Novel & Manga khi đổi chương (chống rò rỉ/ghi đè chéo chương) ═══
   useEffect(() => {
+    translateSeqRef.current += 1;
+    if (translateAbortRef.current) {
+      translateAbortRef.current.abort();
+      translateAbortRef.current = null;
+    }
+    if (autoAbortRef.current) {
+      autoAbortRef.current.abort();
+      autoAbortRef.current = null;
+    }
+    for (const ctrl of singlePageAbortMapRef.current.values()) {
+      ctrl.abort();
+    }
+    singlePageAbortMapRef.current.clear();
+
+    setIsTranslating(false);
+    setIsAutoTranslatingManga(false);
+    setTranslatingPageIndices([]);
+    setAutoTranslatedMap({});
+    setChapterCacheByLang(cachedMangaByLang || {});
+    setAutoMangaLang(null);
+    setFailedMangaPages({});
+    setMangaImgRetrySeed({});
+    setChaptersList(allChapters);
+    setShowAllChaptersInList(false);
+
+    if (prevActiveWordIdxRef.current >= 0) {
+      document.getElementById(`word-${prevActiveWordIdxRef.current}`)?.classList.remove("karaoke-word-active");
+      prevActiveWordIdxRef.current = -1;
+    }
+
     previewTranslationsRef.current = {};
     originalTitleRef.current = chapter.title || "";
     originalContentRef.current = (chapter as any).contentOriginal || chapter.content || "";
@@ -233,20 +331,31 @@ export default function ChapterReadView({
       content: originalContentRef.current
     };
 
+    const rawOrig = (chapter as any).contentOriginal || chapter.content || "";
+    const displayedText = chapter.content || "";
+    const detectedOrig = detectReaderTextLang(rawOrig);
+    const detectedDisplayed = detectReaderTextLang(displayedText);
+    setDetectedSourceLang(detectedOrig);
+
     const isTrans = !!(chapter as any).isTranslated;
-    const hasViMarkers = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđĐ]/i.test(chapter.content || "");
-    if (isTrans || hasViMarkers || (chapter.content && (chapter as any).contentOriginal && chapter.content !== (chapter as any).contentOriginal)) {
+    const isActuallyVi =
+      (isTrans && detectedDisplayed === "vi") ||
+      detectedOrig === "vi" ||
+      detectedDisplayed === "vi";
+
+    if (isActuallyVi) {
       translationsCache.current['vi'] = {
         title: chapter.title || "",
-        content: (chapter as any).contentTranslated || chapter.content || ""
+        content: (chapter as any).contentTranslated || displayedText,
       };
       setHasTranslated(true);
+      setSelectedLang("vi");
     } else {
       setHasTranslated(false);
+      setSelectedLang(isManga ? "vi" : "auto");
     }
 
-    setSelectedLang("vi");
-    setCurrentContent(chapter.content || "");
+    setCurrentContent(displayedText);
     setCurrentTitle(chapter.title || "");
   }, [chapter.id]);
 
@@ -291,16 +400,26 @@ export default function ChapterReadView({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Lọc danh sách chương theo từ khóa tìm kiếm
+  // ═══ [V18-GĐ2] useDeferredValue + cửa sổ hóa danh sách 800+ chương (<2ms thay vì render 1.600 nút DOM cùng lúc) ═══
+  const deferredChapterSearch = useDeferredValue(chapterSearch);
   const filteredChapters = useMemo(() => {
-    if (!chapterSearch.trim()) return chaptersList;
-    const q = chapterSearch.toLowerCase().trim();
+    if (!deferredChapterSearch.trim()) return chaptersList;
+    const q = deferredChapterSearch.toLowerCase().trim();
     return chaptersList.filter(
       (c) =>
         String(c.orderIndex).includes(q) ||
         (c.title && c.title.toLowerCase().includes(q))
     );
-  }, [chaptersList, chapterSearch]);
+  }, [chaptersList, deferredChapterSearch]);
+
+  const windowedChapters = useMemo(() => {
+    if (showAllChaptersInList || deferredChapterSearch.trim() || filteredChapters.length <= 100) {
+      return filteredChapters;
+    }
+    const curIdx = filteredChapters.findIndex((c) => c.id === chapter.id);
+    const start = Math.max(0, (curIdx >= 0 ? curIdx : 0) - 35);
+    return filteredChapters.slice(start, start + 100);
+  }, [filteredChapters, showAllChaptersInList, deferredChapterSearch, chapter.id]);
 
   // Quét toàn bộ ảnh có trong chương hiện tại và chuyển sang /studio
   const handleOpenLuminaStudio = async () => {
@@ -424,14 +543,24 @@ export default function ChapterReadView({
   const fullCleanText = useMemo(() => paragraphs.join(" "), [paragraphs]);
   const mangaImages: any[] = (chapter as any).images || [];
 
-  // ── Karaoke Sync: Lắng nghe sự kiện từ AudioPlayer (tự nhường 4s nếu người đọc đang vuốt tay/cuộn!) ──
+  // ═══ [V18-GĐ2] Imperative Zero-Re-Render Karaoke Sync (0 React re-render/giây khi Audio đang đọc!) ═══
   useEffect(() => {
     const pauseAutoScroll = () => {
       userScrollLockUntilRef.current = Date.now() + 4000;
     };
     const handleWordSync = (e: Event) => {
       const { index } = (e as CustomEvent).detail;
-      setActiveWordIndex(index);
+      const prevIdx = prevActiveWordIdxRef.current;
+      if (prevIdx !== index) {
+        if (prevIdx >= 0) {
+          document.getElementById(`word-${prevIdx}`)?.classList.remove("karaoke-word-active");
+        }
+        const nextEl = document.getElementById(`word-${index}`);
+        if (nextEl) {
+          nextEl.classList.add("karaoke-word-active");
+        }
+        prevActiveWordIdxRef.current = index;
+      }
 
       if (Date.now() < userScrollLockUntilRef.current) return;
 
@@ -524,60 +653,67 @@ export default function ChapterReadView({
     }
   }, [activeParagraphIndex, novel.id, chapter.id]);
 
-  // ── Track History ───────────────────────────────────────────────────────
+  // ── Track History — [V18-GĐ3] Chống gửi trùng POST khi chuyển tab trình duyệt (dedup theo userId:chapterId) ──
   useEffect(() => {
-    if (session && chapter.id) {
-      fetch("/api/user/history", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ novelId: novel.id, chapterId: chapter.id }),
-      });
-    }
+    const uid = (session?.user as any)?.id as string | undefined;
+    if (!uid || !chapter.id) return;
+    const key = `${uid}:${chapter.id}`;
+    if (lastTrackedHistoryRef.current === key) return;
+    lastTrackedHistoryRef.current = key;
+    const ac = new AbortController();
+    fetch("/api/user/history", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: ac.signal,
+      body: JSON.stringify({ novelId: novel.id, chapterId: chapter.id }),
+    }).catch(() => {});
+    return () => ac.abort();
   }, [session, chapter.id, novel.id]);
-
-
 
   // ── Auto Translate & Play Logic khi Tự Động Chuyển Chương ─────────────────
   useEffect(() => {
     const shouldAutoPlay = sessionStorage.getItem("nebula_trigger_autoplay") === "true";
+    let timerId: ReturnType<typeof setTimeout> | null = null;
     if (shouldAutoPlay && !isManga) {
-       // Xóa cờ ngay lập tức để tránh vòng lặp nếu user F5 lại trang
        sessionStorage.removeItem("nebula_trigger_autoplay");
-       
        const isTranslated = (chapter as any).isTranslated;
-       
        if (!isTranslated && !hasTranslated) {
-          // TRƯỜNG HỢP 1: Chương chưa dịch -> Tự động gọi dịch, sau đó mới phát nhạc
-          console.log("Nebula: Tự động kích hoạt dịch ngôn ngữ cho chương tiếp theo...");
-          handleTranslate().then(() => {
-             // Đợi nội dung React cập nhật DOM xong mới kích hoạt Audio Player
-             setTimeout(() => {
+          handleTranslate("vi").then(() => {
+             timerId = setTimeout(() => {
                 window.dispatchEvent(new Event("nebula-force-play"));
              }, 1000);
           });
        } else {
-          // TRƯỜNG HỢP 2: Chương đã dịch (hoặc là truyện Tiếng Việt) -> Phát nhạc luôn
-          setTimeout(() => {
+          timerId = setTimeout(() => {
              window.dispatchEvent(new Event("nebula-force-play"));
-          }, 500); // Đợi UI render xong
+          }, 500);
        }
     }
+    return () => {
+      if (timerId) clearTimeout(timerId);
+    };
   }, [chapter.id]);
 
-  // ── Cơ chế 1 (V14.1): Tự động nạp bản dịch sẵn trên ổ đĩa (<0.1s, 0 tốn API) theo ngôn ngữ riêng của từng người đọc ──
+  // ── [V21-MangaPreTranslate] Tự động nạp bản dịch sẵn trên ổ đĩa (0ms, 0 tốn API):
+  //    Nếu độc giả mới chưa chọn ngôn ngữ (savedLang === "") mà Admin đã dịch sẵn Tiếng Việt ("vi") -> hiện bản dịch Việt NGAY LẬP TỨC 0ms!
+  //    Nếu người đọc đã chủ động chọn "auto" (Bản gốc) -> giữ nguyên bản gốc theo ý người đọc.
   useEffect(() => {
     if (!isManga || hasPublishedManga) return;
     let savedLang = "";
     try {
       savedLang = localStorage.getItem("lumina_manga_last_lang") || "";
     } catch {}
-    if (!savedLang || savedLang === "auto") return;
-    const cachedForLang = cachedMangaByLang?.[savedLang];
+    if (savedLang === "auto") return;
+    const targetLang =
+      savedLang ||
+      (cachedMangaByLang?.["vi"] && Object.keys(cachedMangaByLang["vi"]).length > 0 ? "vi" : "");
+    if (!targetLang) return;
+    const cachedForLang = cachedMangaByLang?.[targetLang];
     if (!cachedForLang || Object.keys(cachedForLang).length === 0) return;
 
     setAutoTranslatedMap({ ...cachedForLang });
-    setAutoMangaLang(savedLang);
-    setSelectedLang(savedLang);
+    setAutoMangaLang(targetLang);
+    setSelectedLang(targetLang);
     setMangaViewMode("translated");
   }, [chapter.id, isManga, hasPublishedManga]);
 
@@ -762,6 +898,12 @@ export default function ChapterReadView({
       ? autoMangaLang
       : (selectedLang && selectedLang !== "auto" ? selectedLang : "vi");
 
+    // [V18-GĐ3] AbortController cho Dịch lại 1 trang (chống ghi đè khi đổi chương/ngôn ngữ/spam click)
+    const prevCtrl = singlePageAbortMapRef.current.get(pageIdx);
+    if (prevCtrl) prevCtrl.abort();
+    const pageAc = new AbortController();
+    singlePageAbortMapRef.current.set(pageIdx, pageAc);
+
     setTranslatingPageIndices((prev) => (prev.includes(pageIdx) ? prev : [...prev, pageIdx]));
     setMangaViewMode("translated");
     setAutoMangaLang(targetLang);
@@ -770,6 +912,7 @@ export default function ChapterReadView({
       const res = await fetch("/api/manga/translate/scan-page", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: pageAc.signal,
         body: JSON.stringify({
           imageUrl: rawUrl,
           sourceLang: "auto",
@@ -782,8 +925,10 @@ export default function ChapterReadView({
           textStyle: getMangaTextStyle(),
         }),
       });
+      if (pageAc.signal.aborted) return;
       if (res.ok) {
         const data = await res.json();
+        if (pageAc.signal.aborted) return;
         if (data.finalUrl) {
           const bustUrl = `${data.finalUrl}${data.finalUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
           setAutoTranslatedMap((prev) => ({ ...prev, [pageIdx]: bustUrl }));
@@ -796,9 +941,13 @@ export default function ChapterReadView({
         const err = await res.json().catch(() => ({}));
         toast.error(err.message || `Không thể dịch lại Trang ${pageIdx + 1}.`);
       }
-    } catch {
+    } catch (err: any) {
+      if (err?.name === "AbortError" || pageAc.signal.aborted) return;
       toast.error(`Lỗi kết nối khi dịch lại Trang ${pageIdx + 1}.`);
     } finally {
+      if (singlePageAbortMapRef.current.get(pageIdx) === pageAc) {
+        singlePageAbortMapRef.current.delete(pageIdx);
+      }
       setTranslatingPageIndices((prev) => prev.filter((x) => x !== pageIdx));
     }
   };
@@ -1167,8 +1316,8 @@ export default function ChapterReadView({
     if (firstBatch.length > 0 && !controller.signal.aborted) {
       parallelTasks.push(processBatchPages(firstBatch));
     }
-    // Khớp 1-1 với AI_SEMAPHORE = 6 và 10 bể Gemini siêu tốc: 1 lô tiên phong (Trang 1-2) + 5 luồng nền = tổng 6 luồng song song!
-    const maxBgWorkers = firstBatch.length > 0 ? 5 : 6;
+    // [V18-GĐ4] Khớp chuẩn AI_SEMAPHORE = 6 (không vượt lên 7 khi prewarm đang chạy song song)
+    const maxBgWorkers = (firstBatch.length > 0 || inFlightPrewarmIndices.length > 0) ? 5 : 6;
     const workerCount = Math.min(maxBgWorkers, remainingBatches.length);
     for (let w = 0; w < workerCount; w++) {
       parallelTasks.push(
@@ -1215,12 +1364,64 @@ export default function ChapterReadView({
       setIsAutoTranslatingManga(false);
       setTranslatingPageIndices([]);
       if (failCount === 0) {
+        mangaResumeStateRef.current = null;
         toast.success(`Hoàn tất tự động dịch ${doneCount}/${mangaImages.length} trang sang ${langLabel}!`);
       } else {
         toast.warning(`Đã dịch xong ${doneCount}/${mangaImages.length} trang (${failCount} trang lỗi nhẹ — bạn có thể bấm Dịch lại ngay trên trang đó).`);
       }
     }
   };
+
+  // [V19-MobileResume] Tự nối lại tiến độ dịch Manga khi mở lại màn hình điện thoại (không dịch lại trang đã xong)
+  useEffect(() => {
+    if (!isManga || mangaImages.length === 0) return;
+
+    const tryResumeInterruptedManga = () => {
+      const pending = mangaResumeStateRef.current;
+      if (!pending || isResumingMangaRef.current) return;
+      if (document.visibilityState !== "visible") return;
+      // Chỉ tự nối lại nếu còn trang chưa dịch và không đang dịch dở
+      if (autoTranslatedCountRef.current >= mangaImages.length) {
+        mangaResumeStateRef.current = null;
+        return;
+      }
+      mangaResumeStateRef.current = null;
+      isResumingMangaRef.current = true;
+      window.setTimeout(async () => {
+        try {
+          if (
+            document.visibilityState !== "visible" ||
+            isAutoTranslatingMangaRef.current ||
+            autoTranslatedCountRef.current >= mangaImages.length
+          ) {
+            return;
+          }
+          const doneNow = autoTranslatedCountRef.current;
+          toast.info(`Đã kết nối lại — tiếp tục dịch từ trang ${doneNow + 1}/${mangaImages.length}...`);
+          await handleStartAutoTranslateManga(pending.lang, false);
+        } finally {
+          isResumingMangaRef.current = false;
+        }
+      }, 650);
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        if (isAutoTranslatingMangaRef.current && autoMangaLangRef.current && autoMangaLangRef.current !== "auto") {
+          mangaResumeStateRef.current = { lang: autoMangaLangRef.current, interruptedAt: Date.now() };
+        }
+      } else if (document.visibilityState === "visible") {
+        tryResumeInterruptedManga();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", tryResumeInterruptedManga);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", tryResumeInterruptedManga);
+    };
+  }, [isManga, mangaImages.length, chapter.id]);
 
   const handleSelectLanguage = async (targetLang: string) => {
     setIsLangDropdownOpen(false);
@@ -1264,11 +1465,19 @@ export default function ChapterReadView({
       return;
     }
 
-    if (targetLang === selectedLang && (hasTranslated || targetLang === 'auto')) {
+    if (targetLang === selectedLang && (targetLang === 'auto' || (hasTranslated && Boolean(translationsCache.current[targetLang]))) && !isTranslating) {
       return;
     }
 
+    // Chống spam đổi ngôn ngữ: hủy ngay luồng dịch cũ đang chạy dở để không bao giờ ghi đè chữ ngôn ngữ cũ lên ngôn ngữ mới!
+    translateSeqRef.current += 1;
+    if (translateAbortRef.current) {
+      translateAbortRef.current.abort();
+      translateAbortRef.current = null;
+    }
+
     if (targetLang === 'auto') {
+      setIsTranslating(false);
       setSelectedLang('auto');
       const orig = translationsCache.current['auto'] || {
         title: originalTitleRef.current,
@@ -1285,6 +1494,7 @@ export default function ChapterReadView({
     }
 
     if (translationsCache.current[targetLang]) {
+      setIsTranslating(false);
       const cached = translationsCache.current[targetLang];
       setSelectedLang(targetLang);
       setCurrentContent(cached.content);
@@ -1300,6 +1510,14 @@ export default function ChapterReadView({
   };
 
   const handleTranslate = async (targetLang: string = selectedLang) => {
+    // Khởi tạo phiên dịch mới & hủy bỏ mọi phiên dịch cũ nếu người đọc spam đổi ngôn ngữ liên tục
+    const reqId = ++translateSeqRef.current;
+    if (translateAbortRef.current) {
+      translateAbortRef.current.abort();
+    }
+    const ac = new AbortController();
+    translateAbortRef.current = ac;
+
     // Lưu backup nội dung hiện tại để khôi phục nếu dịch lỗi
     const contentBackup = currentContent;
     const titleBackup = currentTitle;
@@ -1321,6 +1539,7 @@ export default function ChapterReadView({
       const response = await fetch(`/api/translation/translate/${chapter.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: ac.signal,
         body: JSON.stringify({
           targetLang,
           mode: useAiContext ? "ai" : "nmt",
@@ -1328,6 +1547,7 @@ export default function ChapterReadView({
           t: Date.now(),
         }),
       });
+      if (reqId !== translateSeqRef.current || ac.signal.aborted) return;
       
       // Validate Content-Type: phải là stream, không được là HTML
       const contentType = response.headers.get('content-type') || '';
@@ -1357,50 +1577,68 @@ export default function ChapterReadView({
       let streamError = "";
       let latestTitle = currentTitle;
 
+      // ═══ [V18-GĐ2] Carry-over NDJSON streamBuffer chống rớt dòng/đoạn văn khi TCP phân mảnh gói tin ═══
       if (reader) {
         console.log("Nebula: Stream reader connected.");
+        let streamBuffer = "";
+        const processNdjsonLine = (rawLine: string) => {
+          const line = rawLine.trim();
+          if (!line) return;
+          if (reqId !== translateSeqRef.current || ac.signal.aborted) return;
+          try {
+            const data = JSON.parse(line);
+            if (data.status === "connected" || data.status === "warming_up") {
+              return;
+            }
+            if (data.status === "title_translated") {
+              latestTitle = data.title;
+              setCurrentTitle(data.title);
+              setChaptersList((prev) =>
+                prev.map((c) => (c.id === chapter.id ? { ...c, title: data.title } : c))
+              );
+              return;
+            }
+            if (data.error) {
+              console.error("Nebula Data Error:", data.error);
+              streamError = data.error;
+              return;
+            }
+            if (data.chunk) {
+              if (!hasTranslated) setHasTranslated(true);
+              fullTranslation += data.chunk;
+              setCurrentContent(fullTranslation);
+            }
+          } catch {
+            console.warn("Nebula: Skipping invalid line", line.slice(0, 80));
+          }
+        };
+
         while (true) {
+          if (reqId !== translateSeqRef.current || ac.signal.aborted) {
+            try { await reader.cancel(); } catch {}
+            return;
+          }
           const { done, value } = await reader.read();
           if (done) break;
+          if (reqId !== translateSeqRef.current || ac.signal.aborted) {
+            try { await reader.cancel(); } catch {}
+            return;
+          }
 
-          const chunk = decoder.decode(value, { stream: true });
-          const lines = chunk.split("\n");
-
+          streamBuffer += decoder.decode(value, { stream: true });
+          const lines = streamBuffer.split("\n");
+          streamBuffer = lines.pop() || "";
           for (const line of lines) {
-            if (!line.trim()) continue;
-            try {
-              const data = JSON.parse(line);
-              if (data.status === "connected" || data.status === "warming_up") {
-                console.log("Nebula Handshake:", data.msg || data.message);
-                continue;
-              }
-              if (data.status === "title_translated") {
-                console.log("Nebula: Title translated ->", data.title);
-                latestTitle = data.title;
-                setCurrentTitle(data.title);
-                // Update chapters list with the translated title
-                setChaptersList(prev => prev.map(c => 
-                  c.id === chapter.id ? { ...c, title: data.title } : c
-                ));
-                continue;
-              }
-              if (data.error) {
-                // Ghi nhận lỗi nhưng KHÔNG throw — tiếp tục đọc stream
-                console.error("Nebula Data Error:", data.error);
-                streamError = data.error;
-                continue;
-              }
-              if (data.chunk) {
-                if (!hasTranslated) setHasTranslated(true);
-                fullTranslation += data.chunk;
-                setCurrentContent(fullTranslation);
-              }
-            } catch (e) {
-              console.warn("Nebula: Skipping invalid line", line.slice(0, 80));
-            }
+            processNdjsonLine(line);
           }
         }
+        streamBuffer += decoder.decode();
+        if (streamBuffer.trim()) {
+          processNdjsonLine(streamBuffer);
+        }
       }
+
+      if (reqId !== translateSeqRef.current || ac.signal.aborted) return;
 
       if (fullTranslation.length > 0) {
         translationsCache.current[targetLang] = {
@@ -1415,7 +1653,7 @@ export default function ChapterReadView({
               sessionStorage.removeItem(key);
             }
           });
-        } catch (e) {}
+        } catch {}
         const langName = SUPPORTED_LANGUAGES.find(l => l.code === targetLang)?.name || targetLang;
         toast.success(`Đã dịch sang ${langName} thành công!`);
       } else if (streamError) {
@@ -1430,13 +1668,21 @@ export default function ChapterReadView({
         toast.error("Dữ liệu nhận được từ AI đang trống. Vui lòng thử lại.");
       }
     } catch (error: any) {
+      if (error?.name === "AbortError" || reqId !== translateSeqRef.current || ac.signal.aborted) {
+        return;
+      }
       console.error("Nebula Critical Failure:", error);
       toast.error("Lỗi AI: " + error.message);
       // Khôi phục nội dung cũ khi dịch lỗi
       setCurrentContent(contentBackup); 
       setCurrentTitle(titleBackup);
     } finally {
-      setIsTranslating(false);
+      if (reqId === translateSeqRef.current) {
+        setIsTranslating(false);
+        if (translateAbortRef.current === ac) {
+          translateAbortRef.current = null;
+        }
+      }
     }
   };
 
@@ -1469,6 +1715,7 @@ export default function ChapterReadView({
   };
 
   // ── Render Word-by-Word (Karaoke) ──────────────────────────────────────
+  // ═══ [V18-Fix] Tua Karaoke chính xác tới BẤT KỲ từ nào (lùi / tiến / chunk chưa tải / trước khi bấm Play / đủ 11 ngôn ngữ!) ═══
   const handleWordClick = (e: React.MouseEvent, gIdx: number, pIndex: number) => {
     e.stopPropagation();
     // Chặn kích hoạt nhầm khi người dùng đang vuốt cuộn trang trên điện thoại!
@@ -1477,27 +1724,63 @@ export default function ChapterReadView({
       return;
     }
     setActiveParagraphIndex(pIndex);
-    
-    // Gửi tín hiệu Seek đến AudioPlayer
-    const metadata = (window as any).NEBULA_AUDIO_METADATA;
-    if (metadata && metadata.length > 0) {
-       // 1. Tìm metadata có viewIdx khớp hoàn hảo với gIdx trên giao diện
-       let targetMeta = metadata.find((m: any) => m.viewIdx === gIdx);
-       
-       // 2. Fallback: Nếu không khớp chính xác (do ngắt câu hoặc từ viết tắt), tìm từ gần nhất trong bán kính 5 từ
-       if (!targetMeta) {
-          const sorted = [...metadata].sort((a: any, b: any) => Math.abs(a.viewIdx - gIdx) - Math.abs(b.viewIdx - gIdx));
-          if (sorted.length > 0 && Math.abs(sorted[0].viewIdx - gIdx) <= 5) {
-             targetMeta = sorted[0];
-          }
-       }
 
-       if (targetMeta) {
-          window.dispatchEvent(new CustomEvent("nebula-audio-seek", { 
-            detail: { offsetMs: targetMeta.offset } 
-          }));
-       }
+    // Phản hồi thị giác tức thì 0ms tại đúng từ vừa bấm
+    const prevIdx = prevActiveWordIdxRef.current;
+    if (prevIdx !== gIdx) {
+      if (prevIdx >= 0) {
+        document.getElementById(`word-${prevIdx}`)?.classList.remove("karaoke-word-active");
+      }
+      document.getElementById(`word-${gIdx}`)?.classList.add("karaoke-word-active");
+      prevActiveWordIdxRef.current = gIdx;
     }
+
+    // Tìm metadata khớp nếu chunk đã tải sẵn; nếu chưa tải vẫn gửi kèm `viewIdx` để AudioPlayer nhảy thẳng tới đúng chunk đó!
+    const metadata = (window as any).NEBULA_AUDIO_METADATA;
+    let targetMeta: any = null;
+    if (Array.isArray(metadata) && metadata.length > 0) {
+      targetMeta = metadata.find((m: any) => m.viewIdx === gIdx) || null;
+      if (!targetMeta) {
+        let bestDist = Infinity;
+        for (let i = 0; i < metadata.length; i++) {
+          const d = Math.abs((metadata[i].viewIdx ?? -99999) - gIdx);
+          if (d < bestDist) {
+            bestDist = d;
+            targetMeta = metadata[i];
+          }
+        }
+        if (bestDist > 8) {
+          targetMeta = null;
+        }
+      }
+    }
+
+    if (globalAudioTrack && globalAudioTrack.chapterId !== chapter.id) {
+      switchToViewingTrack(false);
+      window.setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent("nebula-audio-seek", {
+            detail: {
+              viewIdx: gIdx,
+              pIndex,
+              offsetMs: undefined,
+            },
+          })
+        );
+      }, 140);
+      return;
+    }
+
+    window.dispatchEvent(
+      new CustomEvent("nebula-audio-seek", {
+        detail: {
+          viewIdx: gIdx,
+          pIndex,
+          offsetMs: typeof targetMeta?.offset === "number" ? targetMeta.offset : undefined,
+          chunkIndex: typeof targetMeta?.chunkIndex === "number" ? targetMeta.chunkIndex : undefined,
+        },
+      })
+    );
   };
 
   const activeBgTheme = READER_BG_THEMES[readerPrefs.bgTheme] || READER_BG_THEMES.system;
@@ -1509,85 +1792,209 @@ export default function ChapterReadView({
       ? (isDark ? "#0B0D17" : "var(--bg-page)")
       : activeBgTheme.bg;
 
-  const renderKaraokeContent = () => {
-    let globalIdx = 0;
-    const noSpace = isNoSpaceLanguage(fullCleanText, selectedLang);
-    const colorPast =
-      readerPrefs.bgTheme === "system"
-        ? (isDark ? "rgba(229,197,216,0.40)" : "rgba(107,45,80,0.40)")
-        : activeBgTheme.muted;
-    const colorDefault =
-      readerPrefs.textColor ||
-      (readerPrefs.bgTheme === "system"
-        ? (isDark ? "rgba(255,240,247,0.88)" : "rgba(26,10,20,0.82)")
-        : activeBgTheme.text);
-    const colorActive = effectiveSurfaceDark ? activeKaraoke.dark : activeKaraoke.light;
+  // [V18-Fix] Đồng nhất mã ngôn ngữ tách từ giữa ChapterReadView và AudioPlayer (tránh lệch chỉ số viewIdx ở ZH/JA/TH khi selectedLang="auto")
+  const effectiveKaraokeLang =
+    selectedLang === "auto" && detectedSourceLang !== "auto" ? detectedSourceLang : selectedLang;
 
+  // ═══ [V18-GĐ2] Memoize tách từ + Event Delegation trên container (xóa 9.000 closure & 3.000 inline style mỗi khung hình!) ═══
+  const tokenizedParagraphs = useMemo(() => {
+    let globalIdx = 0;
     return paragraphs.map((p, pIndex) => {
-      const words = tokenizeForKaraoke(p, selectedLang);
+      const words = tokenizeForKaraoke(p, effectiveKaraokeLang);
       const pStart = globalIdx;
       globalIdx += words.length;
+      return { pIndex, pStart, words };
+    });
+  }, [paragraphs, effectiveKaraokeLang]);
 
-      return (
+  const noSpaceLang = useMemo(
+    () => isNoSpaceLanguage(fullCleanText, effectiveKaraokeLang),
+    [fullCleanText, effectiveKaraokeLang]
+  );
+
+  const colorDefault =
+    readerPrefs.textColor ||
+    (readerPrefs.bgTheme === "system"
+      ? isDark
+        ? "rgba(255,240,247,0.88)"
+        : "rgba(26,10,20,0.82)"
+      : activeBgTheme.text);
+
+  const handleDelegatedTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const t = e.touches?.[0];
+    if (t) touchStartPosRef.current = { x: t.clientX, y: t.clientY, moved: false };
+  };
+
+  const handleDelegatedTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const t = e.touches?.[0];
+    const st = touchStartPosRef.current;
+    if (t && st && (Math.abs(t.clientX - st.x) > 8 || Math.abs(t.clientY - st.y) > 8)) {
+      st.moved = true;
+    }
+  };
+
+  const handleDelegatedTouchEnd = () => {
+    // [V18-Fix] Giải phóng cờ moved sau 120ms để không bao giờ nuốt nhầm cú bấm chuột/chạm kế tiếp sau khi cuộn!
+    const snapshot = touchStartPosRef.current;
+    if (snapshot?.moved) {
+      setTimeout(() => {
+        if (touchStartPosRef.current === snapshot) {
+          touchStartPosRef.current = null;
+        }
+      }, 120);
+    }
+  };
+
+  const handleDelegatedWordClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = (e.target as HTMLElement)?.closest?.("[data-gidx]") as HTMLElement | null;
+    if (!target) return;
+    const gIdx = Number(target.dataset.gidx);
+    const pIdx = Number(target.dataset.pidx);
+    if (Number.isInteger(gIdx) && Number.isInteger(pIdx)) {
+      handleWordClick(e, gIdx, pIdx);
+    }
+  };
+
+  const renderKaraokeContent = () => (
+    <div
+      onTouchStart={handleDelegatedTouchStart}
+      onTouchMove={handleDelegatedTouchMove}
+      onTouchEnd={handleDelegatedTouchEnd}
+      onClick={handleDelegatedWordClick}
+      style={{
+        fontSize: `${readerPrefs.fontSize}px`,
+        lineHeight: String(readerPrefs.lineHeight),
+        fontFamily: activeFont.css,
+        color: colorDefault,
+      }}
+    >
+      {tokenizedParagraphs.map(({ pIndex, pStart, words }) => (
         <p
           key={pIndex}
           id={`p-${pIndex}`}
           onClick={() => setActiveParagraphIndex(pIndex)}
-          style={{
-            marginBottom: "2.6rem",
-            fontSize: `${readerPrefs.fontSize}px`,
-            lineHeight: String(readerPrefs.lineHeight),
-            fontFamily: activeFont.css,
-            cursor: "pointer",
-          }}
+          className="mb-10 cursor-pointer"
         >
           {words.map((word, wIdx) => {
             const gIdx = pStart + wIdx;
-            const isActive = activeWordIndex === gIdx;
-            const isPast = activeWordIndex > gIdx && activeWordIndex !== -1;
-
             return (
               <span
                 key={gIdx}
                 id={`word-${gIdx}`}
-                onTouchStart={(e) => {
-                  const t = e.touches?.[0];
-                  if (t) touchStartPosRef.current = { x: t.clientX, y: t.clientY, moved: false };
-                }}
-                onTouchMove={(e) => {
-                  const t = e.touches?.[0];
-                  const st = touchStartPosRef.current;
-                  if (t && st && (Math.abs(t.clientX - st.x) > 8 || Math.abs(t.clientY - st.y) > 8)) {
-                    st.moved = true;
-                  }
-                }}
-                onClick={(e) => handleWordClick(e, gIdx, pIndex)}
-                style={{
-                  display: "inline-block",
-                  marginRight: noSpace ? "0px" : "4px",
-                  padding: noSpace ? "0 1px" : "0 2px",
-                  borderRadius: "4px",
-                  fontFamily: activeFont.css,
-                  transition: "all 0.15s ease",
-                  color: isActive ? colorActive : isPast ? colorPast : colorDefault,
-                  textShadow: isActive ? activeKaraoke.glow : "none",
-                  transform: isActive ? "scale(1.06)" : "scale(1)",
-                  background: isActive ? activeKaraoke.bg : "transparent",
-                  fontWeight: isActive ? "700" : "500",
-                }}
+                data-gidx={gIdx}
+                data-pidx={pIndex}
+                className={`karaoke-word inline-block font-medium ${noSpaceLang ? "mr-0 px-[1px]" : "mr-1 px-[2px]"}`}
               >
                 {word}
               </span>
             );
           })}
         </p>
-      );
-    });
-  };
+      ))}
+    </div>
+  );
 
   const coverSrc = novel.coverImage?.startsWith('http')
     ? `/api/proxy?url=${encodeURIComponent(novel.coverImage)}`
     : (novel.coverImage || '');
+
+  // ═══ [V20-GlobalAudio] Đăng ký chương tiểu thuyết hiện tại vào GlobalAudioContext (giữ sống khi rời trang) ═══
+  const triggerAutoNextRef = useRef(triggerAutoNext);
+  triggerAutoNextRef.current = triggerAutoNext;
+  const effectiveAudioLang =
+    selectedLang === "auto" && detectedSourceLang !== "auto" ? detectedSourceLang : selectedLang;
+
+  useEffect(() => {
+    if (isManga) return;
+    syncViewingTrack({
+      chapterId: chapter.id,
+      novelId: novel.id,
+      chapterUrl: `/read/${novel.id}/${chapter.id}`,
+      prevChapterUrl: prevChapter ? `/read/${novel.id}/${prevChapter.id}` : undefined,
+      nextChapterUrl: nextChapter ? `/read/${novel.id}/${nextChapter.id}` : undefined,
+      nextChapterId: nextChapter?.id,
+      title: currentTitle || chapter.title,
+      novelTitle: novel.title,
+      coverImage: coverSrc,
+      content: fullCleanText,
+      language: effectiveAudioLang,
+      isTranslating,
+      onEndedInReader: () => {
+        if (nextChapter) triggerAutoNextRef.current();
+      },
+    });
+  }, [
+    isManga,
+    chapter.id,
+    novel.id,
+    novel.title,
+    prevChapter?.id,
+    nextChapter?.id,
+    currentTitle,
+    chapter.title,
+    coverSrc,
+    fullCleanText,
+    effectiveAudioLang,
+    isTranslating,
+    syncViewingTrack,
+  ]);
+
+  useEffect(() => {
+    if (isManga) return;
+    const chapId = chapter.id;
+    return () => {
+      clearViewingTrack(chapId);
+    };
+  }, [isManga, chapter.id, clearViewingTrack]);
+
+  // ═══ [V22-SlidingPrefetch] Cửa sổ trượt dịch ngầm 3 chương kế tiếp (N+1, N+2, N+3) theo đúng ngôn ngữ đang xem ═══
+  // Chỉ kích hoạt sau 4 giây đứng tại chương (tránh bắn thừa khi bấm lướt) và sau khi chương hiện tại đã dịch xong!
+  const lastPrefetchWindowKeyRef = useRef<string>("");
+  useEffect(() => {
+    if (!nextChapter || isTranslating || isAutoTranslatingManga) return;
+    const activePrefetchLang = isManga
+      ? mangaViewMode !== "original" && autoMangaLang && autoMangaLang !== "auto"
+        ? autoMangaLang
+        : ""
+      : selectedLang && selectedLang !== "auto"
+      ? selectedLang
+      : "";
+
+    if (!activePrefetchLang) return;
+    // Truyện tranh nặng GPU nên chỉ chạy dịch đón đầu ngầm khi người đọc đã đăng nhập
+    if (isManga && !session?.user) return;
+
+    const key = `${novel.id}:${chapter.id}:${activePrefetchLang}`;
+    if (lastPrefetchWindowKeyRef.current === key) return;
+
+    const timer = window.setTimeout(() => {
+      if (document.visibilityState !== "visible") return;
+      lastPrefetchWindowKeyRef.current = key;
+      fetch("/api/translation/prefetch-window", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          storyId: novel.id,
+          currentChapterId: chapter.id,
+          targetLang: activePrefetchLang,
+          windowSize: 3,
+        }),
+      }).catch(() => {});
+    }, 4000);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    novel.id,
+    chapter.id,
+    nextChapter?.id,
+    isManga,
+    isTranslating,
+    isAutoTranslatingManga,
+    mangaViewMode,
+    autoMangaLang,
+    selectedLang,
+    session?.user,
+  ]);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -1670,29 +2077,29 @@ export default function ChapterReadView({
       <ReadingProgressBar />
 
       {/* Header */}
-      <header className={`fixed top-0 left-0 right-0 z-[1000] backdrop-blur-xl px-4 sm:px-8 py-3.5 flex items-center justify-between border-b shadow-[0_2px_16px_rgba(0,0,0,0.06)] transition-all ${
+      <header className={`fixed top-0 left-0 right-0 z-[1000] backdrop-blur-xl px-3 sm:px-6 md:px-8 py-2.5 md:py-3.5 flex flex-wrap md:flex-nowrap items-center justify-between gap-y-2 gap-x-2 border-b shadow-[0_2px_16px_rgba(0,0,0,0.06)] transition-all ${
         isDark ? "bg-[#0B0D17]/95 border-[#EC4899]/15 text-[#F1F5F9]" : "bg-white/92 border-pink-100 text-[#1A0A14]"
       }`}>
         {/* Left: Back button, Menu & Titles */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           <Link
             href={`/novel/${novel.id}`}
             prefetch={false}
-            className={`p-2.5 sm:p-3 border rounded-xl text-[#E91E8C] hover:bg-[#E91E8C] hover:text-white hover:border-[#E91E8C] transition-all group ${
+            className={`p-2 sm:p-3 border rounded-xl text-[#E91E8C] hover:bg-[#E91E8C] hover:text-white hover:border-[#E91E8C] transition-all group ${
               isDark ? "bg-[#0F172A] border-[#EC4899]/20" : "bg-[#FDF2F8] border-pink-200"
             }`}
             title="Quay lại truyện"
           >
-            <ArrowLeft size={18} className="group-hover:-translate-x-1 transition-transform" />
+            <ArrowLeft size={17} className="group-hover:-translate-x-1 transition-transform" />
           </Link>
           <button
             onClick={() => setIsSidebarOpen(true)}
-            className={`p-2.5 sm:p-3 border rounded-xl hover:text-[#E91E8C] transition-all ${
+            className={`p-2 sm:p-3 border rounded-xl hover:text-[#E91E8C] transition-all ${
               isDark ? "bg-[#0F172A] border-[#EC4899]/20 text-[#EC4899]/70 hover:bg-[#EC4899]/10" : "bg-[#FDF2F8] border-pink-200 text-[#9D5E7B] hover:bg-[#FCE7F3]"
             }`}
             title="Mở danh sách chương"
           >
-            <Menu size={18} />
+            <Menu size={17} />
           </button>
           <div className="space-y-0.5 hidden xl:block">
             <p className="text-[9px] font-black text-[#E91E8C] uppercase tracking-widest italic truncate max-w-[180px]">{novel.title}</p>
@@ -1701,7 +2108,7 @@ export default function ChapterReadView({
         </div>
 
         {/* Center: Thanh chọn chương trên Header */}
-        <div className="flex items-center gap-1 sm:gap-1.5" id="header-chapter-selector">
+        <div className="flex items-center gap-1 sm:gap-1.5 ml-auto md:ml-0" id="header-chapter-selector">
           {/* Nút Chương Trước */}
           <button
             onClick={() => prevChapter && router.push(`/read/${novel.id}/${prevChapter.id}`)}
@@ -1781,7 +2188,7 @@ export default function ChapterReadView({
                   )}
 
                   <div className="overflow-y-auto max-h-64 space-y-1 pr-1">
-                    {filteredChapters.map((c) => {
+                    {windowedChapters.map((c) => {
                       const isCurrent = c.id === chapter.id;
                       return (
                         <button
@@ -1807,6 +2214,15 @@ export default function ChapterReadView({
                         </button>
                       );
                     })}
+                    {!showAllChaptersInList && filteredChapters.length > windowedChapters.length && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllChaptersInList(true)}
+                        className="w-full py-2 text-[11px] font-bold text-[#E91E8C] hover:underline"
+                      >
+                        Hiện tất cả {filteredChapters.length} chương (hoặc gõ ô tìm kiếm)
+                      </button>
+                    )}
                     {filteredChapters.length === 0 && (
                       <p className="text-center py-4 text-xs text-gray-400">Không tìm thấy chương nào</p>
                     )}
@@ -1834,7 +2250,9 @@ export default function ChapterReadView({
         </div>
 
         {/* Right: Tự động dịch (Manga), LuminaStudio, Font Size, AI Dịch */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className={`w-full md:w-auto flex flex-wrap md:flex-nowrap items-center justify-between md:justify-end gap-1.5 sm:gap-2.5 pt-2 md:pt-0 border-t md:border-t-0 shrink-0 ${
+          isDark ? "border-[#EC4899]/15" : "border-pink-100/90"
+        }`}>
           {/* Nút [Tự động dịch] toàn chương Manga ngay bên trái Lumina Studio (Ảnh 3) */}
           {isManga && (
             <button
@@ -1844,7 +2262,7 @@ export default function ChapterReadView({
                   ? handleStopAutoTranslateManga()
                   : handleStartAutoTranslateManga()
               }
-              className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all border shadow-sm active:scale-95 cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 rounded-xl font-black text-[11px] sm:text-xs uppercase tracking-wide sm:tracking-wider transition-all border shadow-sm active:scale-95 cursor-pointer ${
                 isAutoTranslatingManga
                   ? "bg-rose-500 border-rose-500 text-white hover:bg-rose-600"
                   : hasAutoTranslatedManga
@@ -1869,7 +2287,8 @@ export default function ChapterReadView({
               ) : (
                 <>
                   <Languages size={14} />
-                  <span>Tự động dịch</span>
+                  <span className="hidden sm:inline">Tự động dịch</span>
+                  <span className="sm:hidden">Dịch AI</span>
                 </>
               )}
             </button>
@@ -1879,7 +2298,7 @@ export default function ChapterReadView({
           <button
             onClick={handleOpenLuminaStudio}
             disabled={isScanningStudio}
-            className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all border shadow-sm active:scale-95 cursor-pointer ${
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 rounded-xl font-black text-[11px] sm:text-xs uppercase tracking-wide sm:tracking-wider transition-all border shadow-sm active:scale-95 cursor-pointer ${
               isDark
                 ? "bg-gradient-to-r from-pink-500/15 via-purple-500/15 to-pink-500/15 border-[#EC4899]/35 text-[#F472B6] hover:bg-[#EC4899] hover:text-white"
                 : "bg-gradient-to-r from-pink-500/10 via-purple-500/10 to-pink-500/10 border-pink-300 text-[#E91E8C] hover:bg-[#E91E8C] hover:text-white"
@@ -1955,12 +2374,11 @@ export default function ChapterReadView({
             </button>
           )}
 
-          {/* Language Selector Dropdown */}
+          {/* Language Selector Dropdown (cho phép bấm chuyển ngay cả khi đang dịch -> tự hủy luồng cũ!) */}
           <div className="relative" ref={langDropdownRef}>
             <button
               onClick={() => setIsLangDropdownOpen(prev => !prev)}
-              disabled={isTranslating}
-              className={`flex items-center justify-between gap-2 px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl font-bold text-xs border transition-all disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer min-w-[125px] shadow-sm ${
+              className={`flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 rounded-xl font-bold text-[11px] sm:text-xs border transition-all cursor-pointer min-w-[96px] sm:min-w-[125px] shadow-sm ${
                 isDark
                   ? "bg-[#0F172A] text-slate-100 border-[#EC4899]/35 hover:border-[#EC4899]"
                   : "bg-white text-[#1A0A14] border-pink-200 hover:border-[#E91E8C]/50"
@@ -1972,7 +2390,11 @@ export default function ChapterReadView({
                   <Loader2 size={13} className="animate-spin text-[#E91E8C] shrink-0" />
                 )}
                 <span className="truncate">
-                  {isTranslating ? 'Đang dịch...' : (SUPPORTED_LANGUAGES.find(l => l.code === selectedLang)?.name || 'Tiếng Việt')}
+                  {isTranslating
+                    ? 'Đang dịch...'
+                    : selectedLang === 'auto' && !isManga && detectedSourceLang !== 'auto'
+                    ? `Gốc (${SUPPORTED_LANGUAGES.find(l => l.code === detectedSourceLang)?.name || detectedSourceLang})`
+                    : (SUPPORTED_LANGUAGES.find(l => l.code === selectedLang)?.name || 'Tiếng Việt')}
                 </span>
               </div>
               <ChevronDown
@@ -2013,7 +2435,11 @@ export default function ChapterReadView({
                               : 'hover:bg-pink-50/50 hover:text-black font-normal'
                         }`}
                       >
-                        <span>{lang.name}</span>
+                        <span>
+                          {lang.code === 'auto' && !isManga && detectedSourceLang !== 'auto'
+                            ? `Gốc (${SUPPORTED_LANGUAGES.find(l => l.code === detectedSourceLang)?.name || detectedSourceLang})`
+                            : lang.name}
+                        </span>
                         <span className="flex items-center gap-1.5">
                           {hasCachedLang && (
                             <span
@@ -2042,7 +2468,7 @@ export default function ChapterReadView({
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 pt-28 pb-40 px-4 sm:px-6 md:px-10">
+      <main className="relative z-10 pt-36 md:pt-28 pb-40 px-4 sm:px-6 md:px-10">
         <div
           className="mx-auto transition-all duration-200"
           style={{ maxWidth: `${isManga ? readerPrefs.mangaWidth : readerPrefs.maxWidth}px` }}
@@ -2151,17 +2577,62 @@ export default function ChapterReadView({
                       : `/api/proxy?url=${encodeURIComponent(matchedTrans)}${refParam}`
                     : null;
                   const isPageTranslating = translatingPageIndices.includes(i);
+                  const retrySeed = mangaImgRetrySeed[i] || 0;
+                  const activeSrc = mangaViewMode === 'translated' && transSrc ? transSrc : origSrc;
+                  const finalImgSrc =
+                    retrySeed > 0 && !activeSrc.startsWith('data:')
+                      ? `${activeSrc}${activeSrc.includes('?') ? '&' : '?'}retry=${retrySeed}`
+                      : activeSrc;
+                  const isPageFailed = Boolean(failedMangaPages[i]);
 
                   return (
                     <div key={i} data-manga-page-idx={i} className="w-full relative">
                       {mangaViewMode === 'compare' && transSrc ? (
                         <MangaCompareSlider originalUrl={origSrc} translatedUrl={transSrc} alt={`Trang ${i + 1}`} />
+                      ) : isPageFailed ? (
+                        <div className={`w-full min-h-[260px] rounded-2xl border border-dashed flex flex-col items-center justify-center gap-3 p-6 text-center ${
+                          isDark ? 'bg-[#0F172A]/80 border-[#EC4899]/30 text-slate-300' : 'bg-white/90 border-pink-200 text-[#6B2D50]'
+                        }`}>
+                          <ImageIcon size={32} className="text-[#E91E8C]/70" />
+                          <p className="text-sm font-bold">Không thể tải ảnh Trang {i + 1} từ máy chủ nguồn</p>
+                          <p className="text-xs opacity-75 max-w-sm">Ảnh gốc có thể đang bận hoặc bị gián đoạn tạm thời từ CDN nguồn.</p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFailedMangaPages((prev) => ({ ...prev, [i]: false }));
+                              setMangaImgRetrySeed((prev) => ({ ...prev, [i]: (prev[i] || 0) + 1 }));
+                            }}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E91E8C] text-white text-xs font-bold hover:bg-[#C01278] transition-all cursor-pointer shadow-sm"
+                          >
+                            <RotateCw size={13} />
+                            Thử tải lại Trang {i + 1}
+                          </button>
+                        </div>
                       ) : (
                         <img
-                          src={mangaViewMode === 'translated' && transSrc ? transSrc : origSrc}
+                          src={finalImgSrc}
                           className="w-full h-auto rounded-lg"
                           loading="lazy"
+                          decoding="async"
                           alt={`Trang ${i + 1}`}
+                          onError={() => {
+                            // [V18-MobileFix] Tự động thử tải lại ngầm 2 lần (900ms -> 1800ms) trước khi hiện khung báo lỗi khi CDN nguồn nghẽn tạm thời
+                            if (retrySeed < 2) {
+                              const nextAttempt = retrySeed + 1;
+                              setTimeout(() => {
+                                setMangaImgRetrySeed((prev) =>
+                                  (prev[i] || 0) < nextAttempt ? { ...prev, [i]: nextAttempt } : prev
+                                );
+                              }, nextAttempt * 900);
+                            } else {
+                              setFailedMangaPages((prev) => ({ ...prev, [i]: true }));
+                            }
+                          }}
+                          onLoad={() => {
+                            if (failedMangaPages[i]) {
+                              setFailedMangaPages((prev) => ({ ...prev, [i]: false }));
+                            }
+                          }}
                         />
                       )}
                       <div className="absolute top-3 right-3 flex items-center gap-1.5">
@@ -2256,20 +2727,7 @@ export default function ChapterReadView({
         </div>
       </main>
 
-      {/* Audio Player */}
-      {!isManga && (
-        <AudioPlayer
-          chapterId={chapter.id}
-          nextChapterId={nextChapter?.id}
-          title={chapter.title}
-          content={fullCleanText}
-          language={selectedLang}
-          isTranslating={isTranslating}
-          onEnded={() => nextChapter && triggerAutoNext()}
-          onPrev={prevChapter ? () => router.push(`/read/${novel.id}/${prevChapter.id}`) : undefined}
-          onNext={nextChapter ? () => router.push(`/read/${novel.id}/${nextChapter.id}`) : undefined}
-        />
-      )}
+      {/* [V20-GlobalAudio] AudioPlayer được giữ sống toàn cục trong GlobalAudioHost (layout.tsx) */}
 
       {/* Sidebar */}
       <AnimatePresence>
@@ -2300,7 +2758,7 @@ export default function ChapterReadView({
                 </button>
               </div>
               <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-                {chaptersList.map((c) => (
+                {windowedChapters.map((c) => (
                   <button
                     key={c.id}
                     onClick={() => router.push(`/read/${novel.id}/${c.id}`)}
@@ -2314,20 +2772,28 @@ export default function ChapterReadView({
                     <p className="text-sm font-black mt-0.5">{c.title}</p>
                   </button>
                 ))}
+                {!showAllChaptersInList && filteredChapters.length > windowedChapters.length && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllChaptersInList(true)}
+                    className="w-full py-2.5 text-xs font-bold text-[#E91E8C] bg-[#FDF2F8] rounded-xl border border-pink-200 hover:bg-pink-100"
+                  >
+                    Tải đủ {filteredChapters.length} chương
+                  </button>
+                )}
               </div>
             </motion.div>
           </>
         )}
       </AnimatePresence>
 
-      {/* Trợ lý AI Đọc truyện */}
-      {(chapter.content || (chapter as any).contentTranslated) && (
-        <ReaderAICompanion
-          chapterId={chapter.id}
-          storyTitle={novel.title}
-          chapterTitle={chapter.title}
-        />
-      )}
+      {/* Trợ lý AI Đọc truyện — Hoạt động cho CẢ Tiểu thuyết lẫn Truyện tranh */}
+      <ReaderAICompanion
+        chapterId={chapter.id}
+        storyTitle={novel.title}
+        chapterTitle={chapter.title}
+        isManga={isManga}
+      />
     </div>
   );
 }

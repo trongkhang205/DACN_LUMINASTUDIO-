@@ -35,7 +35,9 @@ export function SearchView({ query, searchResults }: SearchViewProps) {
               <div>
                 <h1 className="text-4xl md:text-5xl font-black text-[#1A0A14] italic tracking-tight uppercase">Kết quả tìm kiếm</h1>
                 <div className="mt-1 px-3 py-1 bg-white border border-pink-100 rounded-full w-fit">
-                  <span className="text-[9px] font-black uppercase tracking-[0.4em] text-[#9D5E7B]">Đang tìm kiếm...</span>
+                  <span className="text-[9px] font-black uppercase tracking-[0.4em] text-[#9D5E7B]">
+                    {query ? "Hoàn tất tra cứu" : "Gợi ý nổi bật"}
+                  </span>
                 </div>
               </div>
             </div>

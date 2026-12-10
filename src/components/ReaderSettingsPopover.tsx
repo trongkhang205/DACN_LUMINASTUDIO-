@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { Palette, RotateCcw, Check, X } from "lucide-react";
 
@@ -226,11 +227,25 @@ export function ReaderSettingsPopover({
   hasTranslatedManga = false,
 }: ReaderSettingsPopoverProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
+
+  useEffect(() => {
+    const check = () => setIsMobileViewport(window.innerWidth < 640);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
     const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!popoverRef.current || !popoverRef.current.contains(target))
+      ) {
         onClose();
       }
     };
@@ -256,34 +271,33 @@ export function ReaderSettingsPopover({
     saveReaderPrefs(DEFAULT_READER_PREFS);
   };
 
-  return (
-    <div className="relative" ref={containerRef}>
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-label="Tùy chỉnh trải nghiệm đọc"
-        aria-expanded={isOpen}
-        title="Tùy chỉnh màu chữ, nền đọc, font & kiểu chữ dịch"
-        className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-xl font-bold text-xs border transition-all cursor-pointer shadow-sm active:scale-95 ${
-          isOpen
-            ? "bg-[#E91E8C] text-white border-[#E91E8C] shadow-md shadow-pink-500/20"
-            : isDark
-            ? "bg-[#0F172A] border-[#EC4899]/30 text-[#F472B6] hover:bg-[#EC4899]/15"
-            : "bg-[#FDF2F8] border-pink-200 text-[#9D5E7B] hover:text-[#E91E8C] hover:border-[#E91E8C]/40"
-        }`}
-      >
-        <Palette size={15} />
-        <span className="hidden xl:inline">Giao diện</span>
-      </button>
-
-      <AnimatePresence>
-        {isOpen && (
+  // ═══ [V18-MobileFix] Trên điện thoại (<640px) render qua Portal căn giữa full khung hình & nổi trên AudioPlayer (không bao giờ bị cắt lệch trái!) ═══
+  const panelNode = (
+    <AnimatePresence>
+      {isOpen && (
+        <>
+          {isMobileViewport && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              onClick={onClose}
+              className="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-[2190]"
+              aria-hidden="true"
+            />
+          )}
           <motion.div
+            ref={popoverRef}
             initial={{ opacity: 0, y: 8, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.96 }}
             transition={{ duration: 0.16, ease: "easeOut" }}
-            className={`absolute right-0 top-full mt-2 w-[320px] sm:w-[360px] max-h-[82vh] overflow-y-auto rounded-2xl border p-4 sm:p-5 shadow-2xl backdrop-blur-2xl z-[1300] space-y-4 ${
+            className={`${
+              isMobileViewport
+                ? "fixed inset-x-3 top-[116px] max-h-[calc(100dvh-132px)] z-[2200]"
+                : "absolute right-0 top-full mt-2 w-[360px] max-h-[82vh] z-[1300]"
+            } overflow-y-auto rounded-2xl border p-4 sm:p-5 shadow-2xl backdrop-blur-2xl space-y-4 ${
               isDark
                 ? "bg-[#0F172A]/98 border-[#EC4899]/30 text-slate-100"
                 : "bg-white/98 border-pink-200 text-[#1A0A14] shadow-[0_20px_50px_rgba(233,30,140,0.16)]"
@@ -668,8 +682,34 @@ export function ReaderSettingsPopover({
               </>
             )}
           </motion.div>
-        )}
-      </AnimatePresence>
+        </>
+      )}
+    </AnimatePresence>
+  );
+
+  return (
+    <div className="relative" ref={containerRef}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-label="Tùy chỉnh trải nghiệm đọc"
+        aria-expanded={isOpen}
+        title="Tùy chỉnh màu chữ, nền đọc, font & kiểu chữ dịch"
+        className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-xl font-bold text-xs border transition-all cursor-pointer shadow-sm active:scale-95 ${
+          isOpen
+            ? "bg-[#E91E8C] text-white border-[#E91E8C] shadow-md shadow-pink-500/20"
+            : isDark
+            ? "bg-[#0F172A] border-[#EC4899]/30 text-[#F472B6] hover:bg-[#EC4899]/15"
+            : "bg-[#FDF2F8] border-pink-200 text-[#9D5E7B] hover:text-[#E91E8C] hover:border-[#E91E8C]/40"
+        }`}
+      >
+        <Palette size={15} />
+        <span className="hidden xl:inline">Giao diện</span>
+      </button>
+
+      {isMobileViewport && typeof document !== "undefined"
+        ? createPortal(panelNode, document.body)
+        : panelNode}
     </div>
   );
 }

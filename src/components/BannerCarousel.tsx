@@ -5,15 +5,17 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Star, BookOpen, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { Novel } from "@/models/types";
+import { resolveStoryDisplayTitle, useTitleDisplayMode } from "@/lib/title-display-prefs";
 
 interface BannerCarouselProps {
   novels: Novel[];
 }
 
-export function BannerCarousel({ novels }: BannerCarouselProps) {
+// ═══ [V18-GĐ2] Xóa vòng lặp setInterval 50ms (20 re-render/giây -> 0) bằng CSS keyframes + React.memo ═══
+export const BannerCarousel = React.memo(function BannerCarousel({ novels }: BannerCarouselProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [progress, setProgress] = useState(0);
   const [isDark, setIsDark] = useState(false);
+  const [titleMode] = useTitleDisplayMode();
   const INTERVAL = 8000;
 
   useEffect(() => {
@@ -43,26 +45,16 @@ export function BannerCarousel({ novels }: BannerCarouselProps) {
   }, []);
 
   useEffect(() => {
-    queueMicrotask(() => {
-      setCurrentIndex(0);
-      setProgress(0);
-    });
+    setCurrentIndex(0);
   }, [novels]);
 
   useEffect(() => {
     if (!novels.length) return;
-    queueMicrotask(() => setProgress(0));
-    const start = Date.now();
-    const tick = setInterval(() => {
-      const elapsed = Date.now() - start;
-      const p = Math.min((elapsed / INTERVAL) * 100, 100);
-      setProgress(p);
-    }, 50);
     const timer = setTimeout(() => {
       setCurrentIndex((prev) => (prev + 1) % novels.length);
     }, INTERVAL);
-    return () => { clearInterval(tick); clearTimeout(timer); };
-  }, [novels, currentIndex]);
+    return () => clearTimeout(timer);
+  }, [novels.length, currentIndex]);
 
   if (!novels || !novels.length) return null;
 
@@ -135,12 +127,31 @@ export function BannerCarousel({ novels }: BannerCarouselProps) {
                   <span className="text-[9px] font-black uppercase tracking-[0.3em]">Nổi bật</span>
                 </div>
 
-                {/* Title */}
-                <h2 className={`text-3xl md:text-5xl font-black italic uppercase leading-[1.25] tracking-[0.05em] drop-shadow-md ${
-                  isDark ? "text-white" : "text-[#1A0A14]"
-                }`}>
-                  {current.title}
-                </h2>
+                {/* Title — [V18-Title] hỗ trợ chế độ Tiếng Việt / Song ngữ / Tên gốc */}
+                {(() => {
+                  const { primary, secondary } = resolveStoryDisplayTitle(
+                    current.title,
+                    current.originalTitle,
+                    titleMode,
+                    false
+                  );
+                  return (
+                    <div>
+                      <h2 className={`text-3xl md:text-5xl font-black italic uppercase leading-[1.25] tracking-[0.05em] drop-shadow-md ${
+                        isDark ? "text-white" : "text-[#1A0A14]"
+                      }`}>
+                        {primary}
+                      </h2>
+                      {secondary && (
+                        <p className={`mt-1 text-xs md:text-sm font-bold tracking-wide truncate max-w-2xl ${
+                          isDark ? "text-pink-200/80" : "text-[#9D5E7B]"
+                        }`}>
+                          {secondary}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Genre tags */}
                 {current.genre && current.genre.length > 0 && (
@@ -266,16 +277,16 @@ export function BannerCarousel({ novels }: BannerCarouselProps) {
           ))}
         </div>
 
-        {/* Progress bar */}
+        {/* Progress bar — [V18-GĐ2] Pure GPU CSS scaleX (0 JS re-render/giây!) */}
         <div className={`flex-1 ml-6 h-1 rounded-full overflow-hidden ${
           isDark ? "bg-white/10" : "bg-[#1A0A14]/10"
         }`}>
           <div
-            className="h-full bg-[#E91E8C] rounded-full transition-none shadow-[0_0_10px_rgba(233,30,140,0.5)]"
-            style={{ width: `${progress}%` }}
+            key={`bar-${currentIndex}-${novels.length}`}
+            className="h-full w-full bg-[#E91E8C] rounded-full shadow-[0_0_10px_rgba(233,30,140,0.5)] lumina-banner-progress-bar"
           />
         </div>
       </div>
     </div>
   );
-}
+});

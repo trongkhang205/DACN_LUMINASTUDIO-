@@ -1,21 +1,21 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   Play,
   Pause,
   SkipForward,
   SkipBack,
-  Volume2,
-  VolumeX,
   Settings,
-  Zap,
   Headphones,
   Heart,
   Loader2,
   ChevronDown,
   ChevronUp,
+  X,
+  ArrowUpRight,
 } from "lucide-react";
+import Link from "next/link";
 import { motion, AnimatePresence, useDragControls } from "framer-motion";
 import { toast } from "sonner";
 import {
@@ -24,11 +24,20 @@ import {
   KOKORO_VI_VOICE_OPTIONS,
   getKokoroViVoiceLabel,
   getVoicePairForLang,
+  splitEmotionAwareChunks,
 } from "@/lib/audio-emotion";
 import {
   normalizeKaraokeToken,
   tokenizeForKaraoke,
 } from "@/lib/karaoke-tokenizer";
+import {
+  findChunkStartInViewWords,
+  computeChunkWordRanges,
+  resolveLocalTimeFromMeta,
+  findActiveWordAtTime,
+} from "@/lib/karaoke-matcher";
+import { useWakeLock } from "@/hooks/useWakeLock";
+import { useMediaSession } from "@/hooks/useMediaSession";
 
 function dataUrlToBlobUrl(dataUrl: string): string {
   if (!dataUrl || !dataUrl.startsWith("data:")) return dataUrl;
@@ -63,24 +72,39 @@ interface AudioPlayerProps {
   chapterId: string;
   nextChapterId?: string;
   title: string;
+  novelTitle?: string;
+  coverImage?: string;
   content: string;
   language?: string;
   onEnded: () => void;
   onPrev?: () => void;
   onNext?: () => void;
   isTranslating?: boolean;
+  // [V20-GlobalAudio] Hỗ trợ chế độ Mini-Player nổi khi rời trang chương sang Trang chủ / BXH / Truyện khác
+  presentationMode?: "full" | "mini";
+  chapterUrl?: string;
+  viewingOtherChapter?: { title: string; onSwitch: () => void } | null;
+  onPlaybackChange?: (playing: boolean, hasActiveSession: boolean) => void;
+  onDismiss?: () => void;
 }
 
 export function AudioPlayer({
   chapterId,
   nextChapterId,
   title,
+  novelTitle,
+  coverImage,
   content,
   language = "auto",
   onEnded,
   onPrev,
   onNext,
   isTranslating = false,
+  presentationMode = "full",
+  chapterUrl,
+  viewingOtherChapter = null,
+  onPlaybackChange,
+  onDismiss,
 }: AudioPlayerProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -97,6 +121,8 @@ export function AudioPlayer({
   const [showSettings, setShowSettings] = useState(false);
   const [settingsChanged, setSettingsChanged] = useState(false);
   const [autoPlay, setAutoPlay] = useState(false);
+  // [V18-BgAudio] Tùy chọn giữ sáng màn hình khi đang nghe (mặc định tắt để khóa màn hình nghe nền tiết kiệm pin)
+  const [keepScreenAwake, setKeepScreenAwake] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('light');
 
   const effectiveLang = detectClientLang(content, language);
@@ -154,6 +180,8 @@ export function AudioPlayer({
     // Chỉ chạy ở client: khôi phục cài đặt tự phát, giọng đọc, engine và chế độ cảm xúc
     const savedAutoPlay = localStorage.getItem("nebula_autoplay") === "true";
     setAutoPlay(savedAutoPlay);
+    const savedWake = localStorage.getItem("nebula_keep_awake") === "true";
+    setKeepScreenAwake(savedWake);
     const savedGender = localStorage.getItem("nebula_voice_gender");
     if (savedGender === "male" || savedGender === "female") {
       setGender(savedGender);
@@ -173,6 +201,10 @@ export function AudioPlayer({
   }, []);
   
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const onPrevRef = useRef(onPrev);
+  const onNextRef = useRef(onNext);
+  onPrevRef.current = onPrev;
+  onNextRef.current = onNext;
   const dragControls = useDragControls();
   const isFirstMount = useRef(true);
   const playSessionIdRef = useRef(0);
@@ -184,15 +216,37 @@ export function AudioPlayer({
   const chunkBlobUrlsRef = useRef<string[]>([]);
   const prevContentRef = useRef<string>(content);
   const hotSwappingRef = useRef(false);
+  const hotSwapDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeLoadSigRef = useRef<string>("");
+  const handlePlayRef = useRef<(opts?: { hotSwapFromChunk?: number }) => Promise<void>>(async () => {});
   const blobUrlRef = useRef<string | null>(null);
   const preloadedChunk0Ref = useRef<{ key: string; chunk: any; blobUrl: string } | null>(null);
   const preloadedPoolRef = useRef<Map<string, { key: string; chunk: any; blobUrl: string }>>(new Map());
   const [readyVoices, setReadyVoices] = useState<Record<string, boolean>>({});
   const nextPrewarmedRef = useRef<string>("");
   const pendingSeekMsRef = useRef<number | null>(null);
+  // [V18-Fix] Theo dõi mục tiêu tua theo đúng viewIdx & chunkIndex (kể cả khi tua lùi/tiến vào chunk chưa tải hoặc trước khi bấm Play!)
+  const pendingSeekTargetRef = useRef<{
+    viewIdx: number;
+    chunkIndex: number;
+    ratioInChunk: number;
+  } | null>(null);
+  const wasPlayingBeforeTranslateRef = useRef(false);
+  const latestContentRef = useRef(content);
+  const latestLangRef = useRef(effectiveLang);
+  const latestEmotionRef = useRef(emotionMode);
+  latestContentRef.current = content;
+  latestLangRef.current = effectiveLang;
+  latestEmotionRef.current = emotionMode;
   const lastDispatchedViewIdxRef = useRef<number>(-1);
+  // [V18-Fix2] Khóa chống nháy/tele ngược về đầu chunk trong ~50ms lúc audio.currentTime đang nhảy vị trí seek
+  const seekLockUntilRef = useRef<number>(0);
+  const seekTargetSecRef = useRef<number | null>(null);
   const constraintsRef = useRef<HTMLDivElement>(null);
   const prewarmKeyRef = useRef<string>("");
+
+  // [V19-Modular] Thuật toán findChunkStartInViewWords, computeChunkWordRanges, resolveLocalTimeFromMeta
+  // đã được tách ra pure module @/lib/karaoke-matcher để giảm độ phức tạp & kiểm thử đơn vị 100%.
 
   const buildPrewarmKey = (vId: string, eng: string = engine, emo: EmotionMode = emotionMode) =>
     `${chapterId}|${vId}|${eng}|${emo}|${content.slice(0, 120)}|${content.length}`;
@@ -202,8 +256,12 @@ export function AudioPlayer({
   const ensureUnlockedAudioElement = () => {
     if (!audioRef.current) {
       audioRef.current = new Audio();
-      (audioRef.current as any).playsInline = true;
     }
+    try {
+      (audioRef.current as any).playsInline = true;
+      audioRef.current.setAttribute("playsinline", "true");
+      audioRef.current.setAttribute("webkit-playsinline", "true");
+    } catch {}
     return audioRef.current;
   };
 
@@ -221,9 +279,20 @@ export function AudioPlayer({
     chunkBlobUrlsRef.current = [];
   };
 
-  const stopActiveSession = (clearSrc: boolean = false) => {
+  const stopActiveSession = (clearSrc: boolean = false, clearGlobals: boolean = false) => {
     playSessionIdRef.current += 1;
+    activeLoadSigRef.current = "";
     lastDispatchedViewIdxRef.current = -1;
+    if (clearGlobals && typeof window !== "undefined") {
+      (window as any).NEBULA_AUDIO_METADATA = [];
+      (window as any)._allChunks = [];
+      (window as any)._currentPlayingIndex = -1;
+      (window as any)._lastVIdx = 0;
+    }
+    if (hotSwapDebounceRef.current) {
+      clearTimeout(hotSwapDebounceRef.current);
+      hotSwapDebounceRef.current = null;
+    }
     if ((window as any)._audioAbortController) {
       try { (window as any)._audioAbortController.abort(); } catch {}
       (window as any)._audioAbortController = null;
@@ -233,6 +302,10 @@ export function AudioPlayer({
       (window as any)._karaokeRafId = null;
     }
     if (audioRef.current) {
+      if ((audioRef.current as any)._progressHandler) {
+        audioRef.current.removeEventListener("timeupdate", (audioRef.current as any)._progressHandler);
+        (audioRef.current as any)._progressHandler = null;
+      }
       audioRef.current.oncanplay = null;
       audioRef.current.onloadeddata = null;
       audioRef.current.onloadedmetadata = null;
@@ -257,8 +330,34 @@ export function AudioPlayer({
     }
   }, [speed]);
 
+  const putPreloadedPool = (key: string, entry: { key: string; chunk: any; blobUrl: string }) => {
+    const pool = preloadedPoolRef.current;
+    if (pool.has(key)) {
+      const old = pool.get(key);
+      if (old?.blobUrl && old.blobUrl !== entry.blobUrl && old.blobUrl.startsWith("blob:")) {
+        try { URL.revokeObjectURL(old.blobUrl); } catch {}
+      }
+      pool.delete(key);
+    }
+    pool.set(key, entry);
+    // Giới hạn tối đa 8 Blob URL trong RAM (LRU) -> chống rò rỉ bộ nhớ nếu spam đổi 12 ngôn ngữ liên tục!
+    while (pool.size > 8) {
+      const oldestKey = pool.keys().next().value;
+      if (!oldestKey) break;
+      const oldest = pool.get(oldestKey);
+      pool.delete(oldestKey);
+      if (oldest?.blobUrl && oldest.blobUrl.startsWith("blob:") && preloadedChunk0Ref.current?.blobUrl !== oldest.blobUrl) {
+        try { URL.revokeObjectURL(oldest.blobUrl); } catch {}
+      }
+    }
+  };
+
   useEffect(() => {
     if (isFirstMount.current) return;
+    if (hotSwapDebounceRef.current) {
+      clearTimeout(hotSwapDebounceRef.current);
+      hotSwapDebounceRef.current = null;
+    }
     // Khi đang dịch stream từng đoạn -> KHÔNG ngắt/khởi động lại liên tục hàng chục lần! Chờ dịch xong hẳn mới nạp Audio 1 lần.
     if (isTranslating) {
       return;
@@ -266,24 +365,48 @@ export function AudioPlayer({
     const contentChanged = prevContentRef.current !== content;
     prevContentRef.current = content;
 
-    const wasActive = isPlayingRef.current || isLoadingRef.current;
+    const wasActive =
+      isPlayingRef.current ||
+      isLoadingRef.current ||
+      hotSwappingRef.current ||
+      wasPlayingBeforeTranslateRef.current;
+    if (contentChanged) {
+      currentPlayingIndexRef.current = -1;
+      chunkStartViewIdxRef.current.clear();
+      pendingSeekTargetRef.current = null;
+      pendingSeekMsRef.current = null;
+    }
     const resumeChunkIdx = !contentChanged && currentPlayingIndexRef.current >= 0
       ? currentPlayingIndexRef.current
       : 0;
 
     // Giữ nguyên phần tử <audio> (clearSrc=false) để KHÔNG làm mất quyền phát tự động trên trình duyệt di động!
-    stopActiveSession(false);
+    // [V18-Fix] Khi đổi ngôn ngữ/nội dung mới -> xóa sạch NEBULA_AUDIO_METADATA & _allChunks cũ để click tua không đọc nhầm ngôn ngữ trước!
+    stopActiveSession(false, contentChanged);
 
     if (wasActive && content.trim().length >= 20) {
-      // ĐỔI GIỌNG / CẢM XÚC / ENGINE LIỀN MẠCH: phát tiếp ngay tại chunk hiện tại (không xoay đợi từ đầu, không bị tắt tiếng!)
+      wasPlayingBeforeTranslateRef.current = false;
+      // CHỐNG SPAM ĐỔI CÀI ĐẶT / GIỌNG LIÊN TỤC: gom mọi cú click trong 180ms thành ĐÚNG 1 yêu cầu duy nhất!
       hotSwappingRef.current = true;
       setSettingsChanged(false);
       setIsPlaying(false);
       isPlayingRef.current = false;
-      void handlePlay({ hotSwapFromChunk: resumeChunkIdx });
-      return;
+      setIsLoading(true);
+      isLoadingRef.current = true;
+      hotSwapDebounceRef.current = setTimeout(() => {
+        hotSwapDebounceRef.current = null;
+        void handlePlayRef.current({ hotSwapFromChunk: resumeChunkIdx });
+      }, 180);
+      return () => {
+        if (hotSwapDebounceRef.current) {
+          clearTimeout(hotSwapDebounceRef.current);
+          hotSwapDebounceRef.current = null;
+        }
+      };
     }
 
+    wasPlayingBeforeTranslateRef.current = false;
+    hotSwappingRef.current = false;
     setSettingsChanged(true);
     setIsPlaying(false);
     setIsLoading(false);
@@ -297,11 +420,13 @@ export function AudioPlayer({
     if (prewarmKeyRef.current === currentPrewarmKey) return;
 
     let cancelled = false;
+    const ac = new AbortController();
     const timer = setTimeout(() => {
       prewarmKeyRef.current = currentPrewarmKey;
       fetch(`/api/translation/audio/${chapterId}?prewarm=1&inline=1`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: ac.signal,
         body: JSON.stringify({
           voice,
           gender: activeVoiceOption.gender,
@@ -316,21 +441,20 @@ export function AudioPlayer({
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
-          if (cancelled || !data?.chunk0?.audio) return;
+          if (cancelled || ac.signal.aborted || !data?.chunk0?.audio) return;
           const nextBlob = dataUrlToBlobUrl(data.chunk0.audio);
           if (preloadedChunk0Ref.current?.blobUrl && preloadedChunk0Ref.current.blobUrl.startsWith("blob:")) {
-            URL.revokeObjectURL(preloadedChunk0Ref.current.blobUrl);
+            const oldUrl = preloadedChunk0Ref.current.blobUrl;
+            const stillInPool = Array.from(preloadedPoolRef.current.values()).some((v) => v.blobUrl === oldUrl);
+            if (!stillInPool) URL.revokeObjectURL(oldUrl);
           }
-          preloadedChunk0Ref.current = {
+          const entry = {
             key: currentPrewarmKey,
             chunk: data.chunk0,
             blobUrl: nextBlob,
           };
-          preloadedPoolRef.current.set(currentPrewarmKey, {
-            key: currentPrewarmKey,
-            chunk: data.chunk0,
-            blobUrl: nextBlob,
-          });
+          preloadedChunk0Ref.current = entry;
+          putPreloadedPool(currentPrewarmKey, entry);
           setReadyVoices((prev) => ({ ...prev, [voice]: true }));
           if (data.chunk0.emotionLabel) setEmotion(data.chunk0.emotionLabel);
           if (data.chunk0.engine) {
@@ -343,26 +467,28 @@ export function AudioPlayer({
           }
         })
         .catch(() => {});
-    }, 100);
+    }, 220);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      ac.abort();
     };
   }, [chapterId, voice, activeVoiceOption.gender, engine, emotionMode, language, content, isTranslating, isPlaying, isLoading, currentPrewarmKey]);
 
   // ── Smart Bounded Preload (V15): Trong lúc đang nghe giọng mặc định, tải ngầm Chunk 0 của 2 giọng thay thế gần nhất
-  //    (nối tiếp nhau, 0 nghẽn CPU) để mở Cài đặt đổi giọng phát liền < 50ms! ──
+  //    (nối tiếp nhau, 0 nghẽn CPU, tự Abort nếu user spam đổi cài đặt!) để mở Cài đặt đổi giọng phát liền < 50ms! ──
   useEffect(() => {
     if (!isPlaying || isTranslating || !chapterId || !content || content.trim().length < 20) return;
     let cancelled = false;
+    const ac = new AbortController();
     const altCandidates = useKokoroViVoices
       ? KOKORO_VI_VOICE_OPTIONS.filter((v) => v.id !== voice).slice(0, 2).map((v) => ({ id: v.id, gender: v.gender }))
       : [gender === "male" ? voicePair.female : voicePair.male];
 
     const timer = setTimeout(async () => {
       for (const alt of altCandidates) {
-        if (cancelled) return;
+        if (cancelled || ac.signal.aborted) return;
         const altKey = buildPrewarmKey(alt.id);
         if (preloadedPoolRef.current.has(altKey)) {
           setReadyVoices((prev) => (prev[alt.id] ? prev : { ...prev, [alt.id]: true }));
@@ -372,6 +498,7 @@ export function AudioPlayer({
           const r = await fetch(`/api/translation/audio/${chapterId}?prewarm=1&inline=1`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            signal: ac.signal,
             body: JSON.stringify({
               voice: alt.id,
               gender: alt.gender,
@@ -384,11 +511,11 @@ export function AudioPlayer({
               text: content,
             }),
           });
-          if (!r.ok || cancelled) continue;
+          if (!r.ok || cancelled || ac.signal.aborted) continue;
           const data = await r.json();
-          if (cancelled || !data?.chunk0?.audio) continue;
+          if (cancelled || ac.signal.aborted || !data?.chunk0?.audio) continue;
           const bUrl = dataUrlToBlobUrl(data.chunk0.audio);
-          preloadedPoolRef.current.set(altKey, { key: altKey, chunk: data.chunk0, blobUrl: bUrl });
+          putPreloadedPool(altKey, { key: altKey, chunk: data.chunk0, blobUrl: bUrl });
           setReadyVoices((prev) => ({ ...prev, [alt.id]: true }));
         } catch {}
       }
@@ -397,14 +524,20 @@ export function AudioPlayer({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      ac.abort();
     };
   }, [isPlaying, isTranslating, chapterId, voice, gender, engine, emotionMode, language, content, useKokoroViVoices]);
 
   // ── Tự phát ngay khi dịch xong nếu người dùng đang nghe hoặc đã bấm Play lúc đang dịch ──
   useEffect(() => {
-    if (isTranslating && isPlaying) {
-      audioRef.current?.pause();
+    if (isTranslating && (isPlaying || isPlayingRef.current || isLoadingRef.current || hotSwappingRef.current)) {
+      wasPlayingBeforeTranslateRef.current = true;
+      stopActiveSession(false, true);
       setIsPlaying(false);
+      isPlayingRef.current = false;
+      setIsLoading(false);
+      isLoadingRef.current = false;
+      hotSwappingRef.current = false;
       setPendingPlayOnTranslate(true);
     }
   }, [isTranslating, isPlaying]);
@@ -412,9 +545,12 @@ export function AudioPlayer({
   useEffect(() => {
     if (pendingPlayOnTranslate && !isTranslating && content.trim().length > 20) {
       setPendingPlayOnTranslate(false);
-      setTimeout(() => {
-        window.dispatchEvent(new Event("nebula-force-play"));
-      }, 120);
+      const t = setTimeout(() => {
+        if (!isPlayingRef.current && !isLoadingRef.current && !hotSwappingRef.current) {
+          void handlePlayRef.current();
+        }
+      }, 150);
+      return () => clearTimeout(t);
     }
   }, [pendingPlayOnTranslate, isTranslating, content]);
 
@@ -430,9 +566,8 @@ export function AudioPlayer({
     isPlayingRef.current = false;
     isLoadingRef.current = false;
     
-    // Reset isFirstMount để auto-play hoạt động đúng khi chuyển chương
-    // Lần đầu mount thật sự sẽ được xử lý bởi setTimeout bên dưới
-    isFirstMount.current = false;
+    // [V18-GĐ2] Giữ nguyên isFirstMount=true trong 150ms đầu để localStorage hydration không trigger false settingsChanged!
+    // (Sau 150ms, timer ở effect [] sẽ hạ isFirstMount về false)
 
     // Revoke Blob URL cũ để giải phóng bộ nhớ
     if (blobUrlRef.current) {
@@ -440,11 +575,21 @@ export function AudioPlayer({
       blobUrlRef.current = null;
     }
 
-    // Cleanup khi unmount component
+    // Cleanup khi unmount component (dọn sạch cả biến global window._* tránh rò rỉ bộ nhớ)
     return () => {
       stopActiveSession(true);
+      try {
+        delete (window as any)._allChunks;
+        delete (window as any)._playChunk;
+        delete (window as any).NEBULA_AUDIO_METADATA;
+        delete (window as any)._currentPlayingIndex;
+        delete (window as any)._lastVIdx;
+      } catch {}
       if (audioRef.current) {
-        audioRef.current = null;
+        try {
+          audioRef.current.pause();
+          audioRef.current.removeAttribute("src");
+        } catch {}
       }
       if (blobUrlRef.current) {
         URL.revokeObjectURL(blobUrlRef.current);
@@ -464,82 +609,298 @@ export function AudioPlayer({
     };
   }, [chapterId]);
 
-  // Đánh dấu lần đầu mount xong sau 1 tick
+  // Đánh dấu lần đầu mount xong sau khi hydrate xong localStorage
   useEffect(() => {
-    const t = setTimeout(() => { isFirstMount.current = false; }, 100);
+    const t = setTimeout(() => { isFirstMount.current = false; }, 150);
     return () => clearTimeout(t);
   }, []);
 
-  // Cập nhật playbackRate của audio ngay lập tức khi tốc độ thay đổi
-  useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.playbackRate = speed;
+  // ═══ [V19-Modular] Media Session API & Wake Lock đã tách sang hooks độc lập ═══
+  const onMediaPlay = useCallback(() => {
+    ensureUnlockedAudioElement();
+    if (audioRef.current?.src && audioRef.current.paused && !audioRef.current.ended) {
+      audioRef.current
+        .play()
+        .then(() => {
+          setIsPlaying(true);
+          isPlayingRef.current = true;
+        })
+        .catch(() => {
+          void handlePlayRef.current();
+        });
+    } else {
+      void handlePlayRef.current();
     }
-  }, [speed]);
+  }, []);
+
+  const onMediaPause = useCallback(() => {
+    audioRef.current?.pause();
+    setIsPlaying(false);
+    isPlayingRef.current = false;
+  }, []);
+
+  const onMediaStop = useCallback(() => {
+    stopActiveSession(false);
+    setIsPlaying(false);
+    isPlayingRef.current = false;
+  }, []);
+
+  const onMediaPrev = useCallback(() => {
+    onPrevRef.current?.();
+  }, []);
+
+  const onMediaNext = useCallback(() => {
+    onNextRef.current?.();
+  }, []);
+
+  const { updateMediaSessionPosition } = useMediaSession({
+    audioRef,
+    speedRef,
+    isPlaying,
+    speed,
+    title,
+    novelTitle,
+    coverImage,
+    chapterId,
+    hasPrev: Boolean(onPrev),
+    hasNext: Boolean(onNext),
+    onPlayAction: onMediaPlay,
+    onPauseAction: onMediaPause,
+    onStopAction: onMediaStop,
+    onPrevAction: onMediaPrev,
+    onNextAction: onMediaNext,
+  });
+
+  // ═══ [V18-BgAudio] Tự đồng bộ lại chữ Karaoke & cuộn đúng vị trí ngay khi mở lại màn hình / quay về tab ═══
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      const el = audioRef.current;
+      if (!el || el.paused || el.ended) return;
+      const metadata: any[] = Array.isArray((window as any).NEBULA_AUDIO_METADATA)
+        ? (window as any).NEBULA_AUDIO_METADATA
+        : [];
+      const ci = (window as any)._currentPlayingIndex ?? -1;
+      const chunks: any[] = Array.isArray((window as any)._allChunks) ? (window as any)._allChunks : [];
+      const chunk = chunks.find((c: any) => c.chunkIndex === ci);
+      if (!chunk || metadata.length === 0) return;
+
+      const currentMs = (chunk.baseOffset || 0) + (el.currentTime || 0) * 1000;
+      const chunkMeta = metadata.filter((m: any) => m.chunkIndex === ci);
+      const hit = findActiveWordAtTime(chunkMeta, currentMs);
+      if (hit && typeof hit.viewIdx === "number") {
+        lastDispatchedViewIdxRef.current = hit.viewIdx;
+        window.dispatchEvent(new CustomEvent("nebula-word-sync", { detail: { index: hit.viewIdx } }));
+        document.getElementById(`word-${hit.viewIdx}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      updateMediaSessionPosition();
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [updateMediaSessionPosition]);
+
+  useWakeLock(keepScreenAwake && isPlaying);
+
+  // ═══ [V20-GlobalAudio] Đồng bộ trạng thái phát lên GlobalAudioContext + tự bắt lại Karaoke khi quay về chương ═══
+  const prevPresentationRef = useRef(presentationMode);
+  useEffect(() => {
+    const hasSession = Boolean(isPlaying || isLoading || audioRef.current?.src);
+    onPlaybackChange?.(isPlaying, hasSession);
+  }, [isPlaying, isLoading, onPlaybackChange]);
+
+  useEffect(() => {
+    const prevMode = prevPresentationRef.current;
+    prevPresentationRef.current = presentationMode;
+    if (prevMode === "mini" && presentationMode === "full") {
+      const el = audioRef.current;
+      if (!el || el.ended) return;
+      const metadata: any[] = Array.isArray((window as any).NEBULA_AUDIO_METADATA)
+        ? (window as any).NEBULA_AUDIO_METADATA
+        : [];
+      const ci = (window as any)._currentPlayingIndex ?? -1;
+      const chunks: any[] = Array.isArray((window as any)._allChunks) ? (window as any)._allChunks : [];
+      const chunk = chunks.find((c: any) => c.chunkIndex === ci);
+      if (!chunk || metadata.length === 0) return;
+      const currentMs = (chunk.baseOffset || 0) + (el.currentTime || 0) * 1000;
+      const chunkMeta = metadata.filter((m: any) => m.chunkIndex === ci);
+      const hit = findActiveWordAtTime(chunkMeta, currentMs);
+      if (hit && typeof hit.viewIdx === "number") {
+        lastDispatchedViewIdxRef.current = hit.viewIdx;
+        window.setTimeout(() => {
+          window.dispatchEvent(new CustomEvent("nebula-word-sync", { detail: { index: hit.viewIdx } }));
+          document.getElementById(`word-${hit.viewIdx}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 140);
+      }
+    }
+  }, [presentationMode]);
+
+  const handleStopAndDismiss = useCallback(() => {
+    stopActiveSession(false);
+    setIsPlaying(false);
+    isPlayingRef.current = false;
+    onPlaybackChange?.(false, false);
+    onDismiss?.();
+  }, [onDismiss, onPlaybackChange]);
 
   // Lắng nghe sự kiện force-play từ ChapterReadView (sau khi auto-translate xong hoặc chuyển chương tự động)
   useEffect(() => {
     const forcePlay = () => {
-      if (!isPlaying && !isLoading) {
-         handlePlay();
+      if (!isPlayingRef.current && !isLoadingRef.current) {
+         void handlePlayRef.current();
       }
     };
     window.addEventListener("nebula-force-play", forcePlay);
     return () => window.removeEventListener("nebula-force-play", forcePlay);
-  }, [isPlaying, isLoading, content, voice, engine]);
+  }, []);
 
-  // ── Nhận tín hiệu Click-to-Seek từ Karaoke (chính xác tới từng chữ trên cả Desktop & Mobile!) ──
+  // ── Nhận tín hiệu Click-to-Seek từ Karaoke (chính xác tới từng chữ — lùi/tiến/chunk chưa tải/đủ 11 ngôn ngữ!) ──
+  // ═══ [V18-Fix] Toàn bộ logic Click-to-Seek dùng `viewIdx` + `chunkWordRanges` dùng chung 1-1 với Backend ═══
   useEffect(() => {
      const handleSeek = (e: any) => {
-        const { offsetMs } = e.detail;
-        if (typeof offsetMs !== "number" || !Number.isFinite(offsetMs) || offsetMs < 0) return;
+        const detail = e?.detail || {};
+        const rawOffsetMs = detail.offsetMs;
+        const viewIdx = typeof detail.viewIdx === "number" && detail.viewIdx >= 0 ? detail.viewIdx : null;
+        const hintChunkIndex = typeof detail.chunkIndex === "number" && detail.chunkIndex >= 0 ? detail.chunkIndex : null;
+
+        if (viewIdx === null && (typeof rawOffsetMs !== "number" || !Number.isFinite(rawOffsetMs) || rawOffsetMs < 0)) {
+          return;
+        }
         ensureUnlockedAudioElement();
 
-        const metadata = (window as any).NEBULA_AUDIO_METADATA;
-        const targetMeta = metadata?.find((m: any) => m.offset >= offsetMs)
-          || (Array.isArray(metadata) && metadata.length > 0 ? metadata[metadata.length - 1] : null);
-        
-        if (targetMeta) {
-           const targetChunkIndex = targetMeta.chunkIndex;
-           const targetChunk = (window as any)._allChunks?.find((c: any) => c.chunkIndex === targetChunkIndex);
-           
-           if (!targetChunk) {
-              // Chunk chưa tải xong -> xếp hàng đợi tự nhảy đúng giây ngay khi chunk đó về tới!
-              pendingSeekMsRef.current = offsetMs;
-              toast.info("Đang đồng bộ đoạn bạn vừa chọn...");
-              if (!isPlayingRef.current && !isLoadingRef.current) {
-                void handlePlay();
-              }
-              return;
-           }
+        const curContent = latestContentRef.current || "";
+        const curLang = latestLangRef.current || "vi";
+        const curEmo = latestEmotionRef.current || "auto";
+        if (curContent.trim().length < 5) return;
 
-           pendingSeekMsRef.current = null;
-           const targetLocalTime = Math.max(0, (offsetMs - (targetChunk.baseOffset || 0)) / 1000);
-           const currentPlayingIndex = (window as any)._currentPlayingIndex;
-           
-           // Nếu đang phát đúng chunk đó -> tua ngay tới đúng giây
-           if (audioRef.current && currentPlayingIndex === targetChunkIndex) {
-              const dur = audioRef.current.duration;
-              const safeSec = isFinite(dur) && dur > 0.15 ? Math.min(targetLocalTime, Math.max(0, dur - 0.12)) : targetLocalTime;
-              audioRef.current.currentTime = safeSec;
-              if (audioRef.current.paused) {
-                audioRef.current.play().then(() => {
-                  setIsPlaying(true);
-                  isPlayingRef.current = true;
-                }).catch(() => {});
+        const metadata: any[] = Array.isArray((window as any).NEBULA_AUDIO_METADATA)
+          ? (window as any).NEBULA_AUDIO_METADATA
+          : [];
+        const loadedChunks: any[] = Array.isArray((window as any)._allChunks)
+          ? (window as any)._allChunks
+          : [];
+
+        // 1. Tính phạm vi từ [startWord, endWord) chuẩn xác của mọi chunk 0..N-1
+        const ranges = computeChunkWordRanges(curContent, curLang, curEmo);
+        let targetChunkIndex: number | null = hintChunkIndex;
+        let ratioInChunk = 0;
+
+        if (viewIdx !== null && ranges.length > 0) {
+          // Ưu tiên kiểm tra xem viewIdx có nằm trong khoảng thực tế của một chunk đã tải sẵn không
+          let matchedLoadedChunkIdx: number | null = null;
+          if (metadata.length > 0) {
+            const exactM = metadata.find((m: any) => m.viewIdx === viewIdx);
+            if (exactM && typeof exactM.chunkIndex === "number") {
+              matchedLoadedChunkIdx = exactM.chunkIndex;
+            } else {
+              // Kiểm tra theo dải [minViewIdx..maxViewIdx] của từng chunk đã nạp
+              const byChunk = new Map<number, { min: number; max: number }>();
+              for (let i = 0; i < metadata.length; i++) {
+                const m = metadata[i];
+                if (typeof m.chunkIndex !== "number" || typeof m.viewIdx !== "number") continue;
+                const cur = byChunk.get(m.chunkIndex);
+                if (!cur) byChunk.set(m.chunkIndex, { min: m.viewIdx, max: m.viewIdx });
+                else {
+                  if (m.viewIdx < cur.min) cur.min = m.viewIdx;
+                  if (m.viewIdx > cur.max) cur.max = m.viewIdx;
+                }
               }
-           } else {
-              // Nhảy sang chunk khác
-              if ((window as any)._playChunk) {
-                 void (window as any)._playChunk(targetChunkIndex, targetLocalTime);
-                 setIsPlaying(true);
-                 isPlayingRef.current = true;
+              for (const [ci, bounds] of byChunk.entries()) {
+                if (viewIdx >= bounds.min && viewIdx <= bounds.max) {
+                  matchedLoadedChunkIdx = ci;
+                  break;
+                }
               }
-           }
-        } else {
-           pendingSeekMsRef.current = offsetMs;
-           void handlePlay();
+            }
+          }
+
+          const plannedRange =
+            ranges.find((r) => viewIdx >= r.startWord && viewIdx < r.endWord) ||
+            (viewIdx >= ranges[ranges.length - 1].endWord ? ranges[ranges.length - 1] : ranges[0]);
+
+          targetChunkIndex = matchedLoadedChunkIdx !== null ? matchedLoadedChunkIdx : plannedRange.chunkIndex;
+          const refRange = ranges[targetChunkIndex] || plannedRange;
+          ratioInChunk =
+            refRange.wordCount > 1
+              ? Math.max(0, Math.min(0.95, (viewIdx - refRange.startWord) / refRange.wordCount))
+              : 0;
+        } else if (typeof rawOffsetMs === "number" && metadata.length > 0) {
+          const fallbackMeta =
+            metadata.find((m: any) => m.offset >= rawOffsetMs) || metadata[metadata.length - 1];
+          if (fallbackMeta && typeof fallbackMeta.chunkIndex === "number") {
+            targetChunkIndex = fallbackMeta.chunkIndex;
+          }
         }
+
+        if (targetChunkIndex === null) {
+          targetChunkIndex = 0;
+        }
+
+        const targetChunk = loadedChunks.find((c: any) => c.chunkIndex === targetChunkIndex && !c.failed && c.audio);
+
+        // 2. Nếu chunk đích ĐÃ CÓ SẴN trong RAM -> tua tức thì (<20ms) không cần tải lại!
+        if (targetChunk && (window as any)._playChunk) {
+          pendingSeekMsRef.current = null;
+          pendingSeekTargetRef.current = null;
+
+          const baseOffset = targetChunk.baseOffset || 0;
+          const chunkDurMs = Number(targetChunk.durationMs) || 4000;
+          const chunkMeta = metadata.filter((m: any) => m.chunkIndex === targetChunkIndex);
+
+          let targetLocalTime = 0;
+          if (viewIdx !== null) {
+            targetLocalTime = resolveLocalTimeFromMeta(chunkMeta, baseOffset, chunkDurMs, viewIdx, ratioInChunk);
+          } else if (typeof rawOffsetMs === "number") {
+            targetLocalTime = Math.max(0, (rawOffsetMs - baseOffset) / 1000);
+          }
+
+          if (viewIdx !== null) {
+            lastDispatchedViewIdxRef.current = viewIdx;
+            window.dispatchEvent(new CustomEvent("nebula-word-sync", { detail: { index: viewIdx } }));
+          }
+
+          const currentPlayingIndex = (window as any)._currentPlayingIndex;
+          const el = audioRef.current;
+          if (el && currentPlayingIndex === targetChunkIndex && el.src && el.readyState >= 1) {
+            const dur = el.duration;
+            const safeSec = isFinite(dur) && dur > 0.15 ? Math.min(Math.max(0, targetLocalTime), Math.max(0, dur - 0.12)) : Math.max(0, targetLocalTime);
+            // [V18-Fix2] Khóa karaokeLoop trong lúc trình duyệt đang hoàn tất seek để tuyệt đối không nháy ngược về vị trí cũ!
+            seekTargetSecRef.current = safeSec;
+            seekLockUntilRef.current = Date.now() + 650;
+            try {
+              el.currentTime = safeSec;
+            } catch {}
+            if (el.paused) {
+              el.play().then(() => {
+                setIsPlaying(true);
+                isPlayingRef.current = true;
+              }).catch(() => {});
+            }
+          } else {
+            seekTargetSecRef.current = Math.max(0, targetLocalTime);
+            seekLockUntilRef.current = Date.now() + 900;
+            void (window as any)._playChunk(targetChunkIndex, targetLocalTime);
+            setIsPlaying(true);
+            isPlayingRef.current = true;
+          }
+          return;
+        }
+
+        // 3. Nếu chunk đích CHƯA TẢI (người đọc bấm tua sang đoạn sau khi đang stream, tua lùi về chunk 0..k-1 sau hot-swap, hoặc bấm chữ trước khi ấn Play!)
+        // -> Nhảy thẳng luồng stream tới đúng `targetChunkIndex` và phát ngay từ chính chữ vừa bấm!
+        pendingSeekMsRef.current = typeof rawOffsetMs === "number" ? rawOffsetMs : null;
+        pendingSeekTargetRef.current = {
+          viewIdx: viewIdx ?? 0,
+          chunkIndex: targetChunkIndex,
+          ratioInChunk,
+        };
+        if (viewIdx !== null) {
+          lastDispatchedViewIdxRef.current = viewIdx;
+          window.dispatchEvent(new CustomEvent("nebula-word-sync", { detail: { index: viewIdx } }));
+        }
+        setIsLoading(true);
+        isLoadingRef.current = true;
+        void handlePlayRef.current({ hotSwapFromChunk: targetChunkIndex });
      };
      window.addEventListener("nebula-audio-seek", handleSeek);
      return () => window.removeEventListener("nebula-audio-seek", handleSeek);
@@ -552,6 +913,12 @@ export function AudioPlayer({
         ? opts.hotSwapFromChunk
         : -1;
     const isHotSwap = hotSwapChunk >= 0;
+    const loadSig = `${chapterId}|${voice}|${engine}|${emotionMode}|${language}|${content.length}|${hotSwapChunk}`;
+
+    // Chống spam bấm Play liên tục 5 lần khi đúng cấu hình đó đang tải dở
+    if (!isHotSwap && isLoadingRef.current && activeLoadSigRef.current === loadSig) {
+      return;
+    }
 
     if (!isHotSwap && audioRef.current?.src && !audioRef.current.ended && !settingsChanged) {
       audioRef.current.play().then(() => {
@@ -563,6 +930,7 @@ export function AudioPlayer({
 
     // Luôn ngắt hoàn toàn phiên phát / stream cũ trước khi mở phiên mới!
     stopActiveSession(false);
+    activeLoadSigRef.current = loadSig;
     const sessionId = playSessionIdRef.current;
 
     let spinnerTimer: ReturnType<typeof setTimeout> | null = null;
@@ -706,13 +1074,25 @@ export function AudioPlayer({
         audio.onended = null;
 
         let started = false;
-        let seekApplied = startTimeSec <= 0;
+        let seekApplied = false;
+        if (startTimeSec > 0) {
+          seekTargetSecRef.current = startTimeSec;
+          seekLockUntilRef.current = Date.now() + 900;
+        } else {
+          seekTargetSecRef.current = null;
+          seekLockUntilRef.current = 0;
+        }
         const applyTargetSeek = () => {
-           if (startTimeSec <= 0) return;
            const dur = audio.duration;
-           if (!isFinite(dur) || dur <= 0) return;
-           const safeSec = Math.min(Math.max(0, startTimeSec), Math.max(0, dur - 0.12));
-           if (Math.abs(audio.currentTime - safeSec) > 0.2) {
+           if (!isFinite(dur) || dur <= 0) {
+             if (startTimeSec <= 0) {
+               try { audio.currentTime = 0; seekApplied = true; } catch {}
+             }
+             return;
+           }
+           const safeSec = startTimeSec <= 0 ? 0 : Math.min(Math.max(0, startTimeSec), Math.max(0, dur - 0.12));
+           if (startTimeSec > 0) seekTargetSecRef.current = safeSec;
+           if (Math.abs(audio.currentTime - safeSec) > 0.15) {
              try {
                audio.currentTime = safeSec;
                seekApplied = true;
@@ -795,8 +1175,28 @@ export function AudioPlayer({
           }
         };
 
+        // [V18-BgAudio] KHÔNG gọi audio.load() khi nối đoạn nền -> giữ nguyên phiên phát nền của Safari iOS / Android Chrome khi khóa màn hình!
         audio.src = targetChunk.audio;
-        audio.load();
+        if (startTimeSec <= 0) {
+          // Với nối đoạn tự nhiên (onended -> chunk kế tiếp), gọi play() ngay trong cùng tick để OS không hạ phiên phát nền!
+          audio.playbackRate = speedRef.current;
+          audio.volume = typeof targetChunk.clientVolume === "number"
+            ? Math.max(0.75, Math.min(1.0, targetChunk.clientVolume))
+            : 0.96;
+          audio.play().then(() => {
+            if (sessionId !== playSessionIdRef.current) return;
+            started = true;
+            audio.oncanplay = null;
+            audio.onloadeddata = null;
+            setIsPlaying(true);
+            isPlayingRef.current = true;
+            updateMediaSessionPosition();
+          }).catch(() => {
+            // Nếu blob đang parse, onloadeddata / oncanplay -> startPlayback() sẽ tự tiếp quản!
+          });
+        } else if (audio.readyState >= 2) {
+          startPlayback();
+        }
       };
 
       (window as any)._playChunk = playChunk;
@@ -807,39 +1207,73 @@ export function AudioPlayer({
         cancelAnimationFrame((window as any)._karaokeRafId);
       }
 
+      // ═══ [V18-GĐ2] O(1) Map Index cho Karaoke rAF (xóa bỏ .filter() 60 FPS) + giảm ghi localStorage còn mỗi 4 giây ═══
+      let cachedMetaLen = 0;
+      const metaByChunk = new Map<number, any[]>();
+      const chunkByIndex = new Map<number, any>();
+
       const karaokeLoop = () => {
         if (sessionId !== playSessionIdRef.current) return;
-        if (!audio.paused && !audio.ended) {
+        // [V18-Fix2] Không phát tín hiệu karaoke khi audio đang seek hoặc chưa nhảy tới đúng targetSec (triệt tiêu 100% lỗi tele ngược về đầu chunk!)
+        const isSettlingSeek =
+          audio.seeking ||
+          pendingSeekTargetRef.current !== null ||
+          (seekTargetSecRef.current !== null &&
+            Date.now() < seekLockUntilRef.current &&
+            Math.abs(audio.currentTime - seekTargetSecRef.current) > 0.35);
+        if (
+          seekTargetSecRef.current !== null &&
+          (!audio.seeking &&
+            (Math.abs(audio.currentTime - seekTargetSecRef.current) <= 0.35 ||
+              Date.now() >= seekLockUntilRef.current))
+        ) {
+          seekTargetSecRef.current = null;
+        }
+        if (!audio.paused && !audio.ended && !isSettlingSeek) {
           const metadata = (window as any).NEBULA_AUDIO_METADATA;
           if (metadata && metadata.length > 0) {
+            if (metadata.length !== cachedMetaLen) {
+              metaByChunk.clear();
+              for (let i = 0; i < metadata.length; i++) {
+                const item = metadata[i];
+                const arr = metaByChunk.get(item.chunkIndex);
+                if (arr) arr.push(item);
+                else metaByChunk.set(item.chunkIndex, [item]);
+              }
+              cachedMetaLen = metadata.length;
+            }
             const ci = (window as any)._currentPlayingIndex ?? 0;
-            const targetChunk = (window as any)._allChunks?.find((c: any) => c.chunkIndex === ci);
+            let targetChunk = chunkByIndex.get(ci);
+            if (!targetChunk) {
+              targetChunk = (window as any)._allChunks?.find((c: any) => c.chunkIndex === ci);
+              if (targetChunk) chunkByIndex.set(ci, targetChunk);
+            }
             if (targetChunk) {
               const baseOffset = targetChunk.baseOffset || 0;
-              const currentMs = baseOffset + (audio.currentTime * 1000);
-              const currentMetadata = metadata.filter((m: any) => m.chunkIndex === ci);
-              if (currentMetadata.length > 0) {
-                 let left = 0;
-                 let right = currentMetadata.length - 1;
-                 let idx = -1;
-                 while (left <= right) {
-                    const mid = Math.floor((left + right) / 2);
-                    const m = currentMetadata[mid];
-                    const next = currentMetadata[mid + 1];
-                    if (currentMs >= m.offset && (!next || currentMs < next.offset)) {
-                       idx = mid;
-                       break;
-                    }
-                    if (currentMs < m.offset) right = mid - 1;
-                    else left = mid + 1;
-                 }
-                 if (idx !== -1) {
-                   const viewIdx = currentMetadata[idx].viewIdx !== undefined ? currentMetadata[idx].viewIdx : idx;
-                   if (viewIdx !== lastDispatchedViewIdxRef.current) {
-                     lastDispatchedViewIdxRef.current = viewIdx;
-                     window.dispatchEvent(new CustomEvent("nebula-word-sync", { detail: { index: viewIdx } }));
-                   }
-                 }
+              const currentMs = baseOffset + audio.currentTime * 1000;
+              const currentMetadata = metaByChunk.get(ci);
+              if (currentMetadata && currentMetadata.length > 0) {
+                let left = 0;
+                let right = currentMetadata.length - 1;
+                let idx = -1;
+                while (left <= right) {
+                  const mid = (left + right) >> 1;
+                  const m = currentMetadata[mid];
+                  const next = currentMetadata[mid + 1];
+                  if (currentMs >= m.offset && (!next || currentMs < next.offset)) {
+                    idx = mid;
+                    break;
+                  }
+                  if (currentMs < m.offset) right = mid - 1;
+                  else left = mid + 1;
+                }
+                if (idx !== -1) {
+                  const viewIdx = currentMetadata[idx].viewIdx !== undefined ? currentMetadata[idx].viewIdx : idx;
+                  if (viewIdx !== lastDispatchedViewIdxRef.current) {
+                    lastDispatchedViewIdxRef.current = viewIdx;
+                    window.dispatchEvent(new CustomEvent("nebula-word-sync", { detail: { index: viewIdx } }));
+                  }
+                }
               }
             }
           }
@@ -848,14 +1282,25 @@ export function AudioPlayer({
       };
       (window as any)._karaokeRafId = requestAnimationFrame(karaokeLoop);
 
+      let lastProgressSaveTs = 0;
+      let lastMediaPosTs = 0;
       const progressHandler = () => {
         if (sessionId !== playSessionIdRef.current) return;
+        const nowTs = Date.now();
+        if (nowTs - lastMediaPosTs >= 1200) {
+          lastMediaPosTs = nowTs;
+          updateMediaSessionPosition();
+        }
+        if (nowTs - lastProgressSaveTs < 4000) return;
+        lastProgressSaveTs = nowTs;
         if (audio.currentTime > 0) {
-           const ci = (window as any)._currentPlayingIndex ?? 0;
-           const chunk = (window as any)._allChunks?.find((c: any) => c.chunkIndex === ci);
-           const baseOffset = chunk?.baseOffset ?? 0;
-           const globalMs = baseOffset + audio.currentTime * 1000;
-           localStorage.setItem(`nebula_audio_progress_${chapterId}`, String(Math.floor(globalMs)));
+          const ci = (window as any)._currentPlayingIndex ?? 0;
+          const chunk = chunkByIndex.get(ci) || (window as any)._allChunks?.find((c: any) => c.chunkIndex === ci);
+          const baseOffset = chunk?.baseOffset ?? 0;
+          const globalMs = baseOffset + audio.currentTime * 1000;
+          try {
+            localStorage.setItem(`nebula_audio_progress_${chapterId}`, String(Math.floor(globalMs)));
+          } catch {}
         }
       };
       if ((audio as any)._progressHandler) {
@@ -865,50 +1310,80 @@ export function AudioPlayer({
       audio.addEventListener("timeupdate", progressHandler);
 
       // Tách sẵn danh sách từ trên giao diện bằng bộ tách dùng chung (hỗ trợ đủ 11 ngôn ngữ kể cả JA/ZH/TH!)
-      const viewWords = tokenizeForKaraoke(content, language);
+      const viewWords = tokenizeForKaraoke(content, effectiveLang);
       const normalizedViewWords = viewWords.map((w) => normalizeKaraokeToken(w));
+      const plannedRanges = computeChunkWordRanges(content, effectiveLang, emotionMode);
 
-      // Khi Hot-Swap từ chunk k -> khôi phục đúng vị trí chữ Karaoke của chunk k!
+      // Khi Hot-Swap / nhảy tới chunk k -> khôi phục đúng vị trí chữ Karaoke của chunk k (kể cả khi nhảy thẳng sang chunk chưa tải!)
       if (isHotSwap) {
         const savedStart = chunkStartViewIdxRef.current.get(hotSwapChunk);
-        (window as any)._lastVIdx = typeof savedStart === "number" ? savedStart : 0;
+        const plannedStart = plannedRanges[hotSwapChunk]?.startWord;
+        (window as any)._lastVIdx =
+          typeof savedStart === "number"
+            ? savedStart
+            : typeof plannedStart === "number"
+            ? plannedStart
+            : 0;
       } else {
         (window as any)._lastVIdx = 0;
       }
 
       const alignChunkMetadata = (data: any) => {
-        let vIdx = (window as any)._lastVIdx || 0;
-        if (data.chunkIndex === 0) vIdx = 0;
-        else if (isHotSwap && data.chunkIndex === hotSwapChunk && chunkStartViewIdxRef.current.has(hotSwapChunk)) {
-          vIdx = chunkStartViewIdxRef.current.get(hotSwapChunk)!;
+        // ═══ [V18-Fix2] Khớp neo chặt theo nội dung chunk + cấm substring match xa gây tele & đứng chữ! ═══
+        const plannedRange = plannedRanges[data.chunkIndex];
+        let hintStart = (window as any)._lastVIdx || 0;
+        if (data.chunkIndex === 0) {
+          hintStart = 0;
+        } else if (plannedRange) {
+          hintStart = plannedRange.startWord;
+        } else if (isHotSwap && data.chunkIndex === hotSwapChunk && chunkStartViewIdxRef.current.has(hotSwapChunk)) {
+          hintStart = chunkStartViewIdxRef.current.get(hotSwapChunk)!;
         }
-        chunkStartViewIdxRef.current.set(data.chunkIndex, vIdx);
+
+        const chunkLang = data.lang || effectiveLang;
+        const isNoSpace = /^(ja|zh|th)/i.test(chunkLang);
+        const chunkStartIdx =
+          data.chunkIndex === 0
+            ? 0
+            : data.chunkText
+            ? findChunkStartInViewWords(data.chunkText, normalizedViewWords, chunkLang, hintStart)
+            : hintStart;
+
+        chunkStartViewIdxRef.current.set(data.chunkIndex, chunkStartIdx);
 
         const rawList = Array.isArray(data.metadata) ? data.metadata : [];
         const totalMeta = rawList.length;
         const chunkTokensCount = data.chunkText
-          ? tokenizeForKaraoke(data.chunkText, data.lang || language).length
+          ? tokenizeForKaraoke(data.chunkText, chunkLang).length
           : totalMeta;
-        const chunkStartIdx = vIdx;
+
+        const nextPlannedStart = plannedRanges[data.chunkIndex + 1]?.startWord;
         const estimatedChunkEnd = Math.min(
-          viewWords.length - 1,
-          chunkStartIdx + Math.max(1, chunkTokensCount)
+          Math.max(0, viewWords.length - 1),
+          nextPlannedStart && nextPlannedStart > chunkStartIdx
+            ? nextPlannedStart - 1
+            : chunkStartIdx + Math.max(1, chunkTokensCount) - 1
         );
-        // Khóa trần tìm kiếm theo độ dài thực của chunk hiện tại (tránh cửa sổ 360 từ khớp nhầm sang cuối trang!)
-        const maxSearchAhead = Math.max(24, chunkTokensCount * 2);
+
+        let vIdx = chunkStartIdx;
+        // Cửa sổ khớp cực chặt (tối đa 5 từ phía trước cho Latin/VI/EN, 3 cụm cho CJK) -> TUYỆT ĐỐI không bao giờ khớp nhầm chữ "là" vào "lại"/"làm" cách 20 từ!
+        const tightLookAhead = isNoSpace ? 3 : 5;
 
         const mappedMeta = rawList.map((m: any, mPos: number) => {
           const cleanM = normalizeKaraokeToken(m.text || "");
           let foundIdx = -1;
           if (cleanM && viewWords.length > 0) {
-            const searchWindow = Math.min(vIdx + maxSearchAhead, estimatedChunkEnd + 16, viewWords.length);
-            for (let i = vIdx; i < searchWindow; i++) {
+            const searchEnd = Math.min(vIdx + tightLookAhead, estimatedChunkEnd + 1, viewWords.length);
+            for (let i = vIdx; i < searchEnd; i++) {
               const cleanV = normalizedViewWords[i];
               if (!cleanV) continue;
               const isExactMatch = cleanV === cleanM;
-              const isContainsMatch =
-                cleanV.length >= 2 && cleanM.length >= 2 && (cleanV.includes(cleanM) || cleanM.includes(cleanV));
-              if (isExactMatch || isContainsMatch) {
+              const isSafeCjkOverlap =
+                isNoSpace &&
+                cleanV.length >= 1 &&
+                cleanM.length >= 1 &&
+                (cleanV.includes(cleanM) || cleanM.includes(cleanV));
+              if (isExactMatch || isSafeCjkOverlap) {
                 foundIdx = i;
                 break;
               }
@@ -916,37 +1391,53 @@ export function AudioPlayer({
           }
 
           let viewIdx = vIdx;
-          if (foundIdx !== -1 && foundIdx <= estimatedChunkEnd + 12) {
+          if (foundIdx !== -1 && foundIdx <= estimatedChunkEnd) {
             viewIdx = foundIdx;
-            vIdx = Math.min(viewWords.length - 1, foundIdx + 1);
+            vIdx = Math.min(estimatedChunkEnd, foundIdx + 1);
           } else if (totalMeta > 0 && viewWords.length > 0) {
             const ratio = mPos / Math.max(1, totalMeta - 1);
-            const fallbackIdx = Math.min(
-              estimatedChunkEnd,
-              Math.max(vIdx, Math.round(chunkStartIdx + ratio * Math.max(0, estimatedChunkEnd - chunkStartIdx)))
+            const expectedIdx = Math.round(
+              chunkStartIdx + ratio * Math.max(0, estimatedChunkEnd - chunkStartIdx)
             );
-            viewIdx = fallbackIdx;
-            if (fallbackIdx > vIdx) vIdx = fallbackIdx;
+            // Tiến mượt theo tỷ lệ câu, không bao giờ nhảy cóc quá 1 từ khi bị miss normalization (vd số "100" -> "một trăm")
+            viewIdx = Math.min(estimatedChunkEnd, Math.max(vIdx, Math.min(vIdx + 1, expectedIdx)));
+            vIdx = Math.min(estimatedChunkEnd, Math.max(vIdx, viewIdx));
           }
 
           return { ...m, chunkIndex: data.chunkIndex, viewIdx };
         });
 
-        (window as any)._lastVIdx = Math.min(viewWords.length - 1, Math.max(vIdx, chunkStartIdx + chunkTokensCount));
+        (window as any)._lastVIdx = Math.min(
+          Math.max(0, viewWords.length - 1),
+          estimatedChunkEnd + 1
+        );
         return mappedMeta;
       };
 
-      // ═══ NHÁNH PHÁT TỨC THÌ (< 15 ms, 0 vòng xoay!): Dùng Chunk 0 từ RAM Pool (kể cả giọng vừa đổi trong Cài đặt!) ═══
+      // ═══ NHÁNH PHÁT TỨC THÌ (< 15 ms, 0 vòng xoay!): Dùng Chunk 0 từ RAM Pool (kể cả giọng vừa đổi hoặc bấm tua từ đầu!) ═══
       let startFromChunk = isHotSwap ? hotSwapChunk : 0;
       const preloaded =
         preloadedPoolRef.current.get(currentPrewarmKey) ||
         (preloadedChunk0Ref.current?.key === currentPrewarmKey ? preloadedChunk0Ref.current : null);
-      if (preloaded && (startFromChunk === 0) && globalResumeMs <= 0) {
+      if (preloaded && startFromChunk === 0 && (globalResumeMs <= 0 || pendingSeekTargetRef.current?.chunkIndex === 0)) {
         const c0Meta = alignChunkMetadata(preloaded.chunk);
         accumulatedMetadata = [...c0Meta];
         (window as any).NEBULA_AUDIO_METADATA = accumulatedMetadata;
         allChunks.push({ ...preloaded.chunk, audio: preloaded.blobUrl });
-        playChunk(0);
+        let initialSeekSec = 0;
+        if (pendingSeekTargetRef.current && pendingSeekTargetRef.current.chunkIndex === 0) {
+          const tgt = pendingSeekTargetRef.current;
+          pendingSeekTargetRef.current = null;
+          pendingSeekMsRef.current = null;
+          initialSeekSec = resolveLocalTimeFromMeta(
+            c0Meta,
+            preloaded.chunk.baseOffset ?? 0,
+            Number(preloaded.chunk.durationMs) || 4000,
+            tgt.viewIdx,
+            tgt.ratioInChunk
+          );
+        }
+        playChunk(0, initialSeekSec);
         if ((preloaded.chunk.totalChunks || 1) <= 1) {
           streamFinished = true;
           return;
@@ -1002,7 +1493,25 @@ export function AudioPlayer({
           isLoadingRef.current = false;
         }
 
-        // Kiểm tra nếu người dùng vừa bấm tua vào đúng chunk đang tải về tới
+        // [V18-Fix] Kiểm tra nếu người dùng vừa bấm tua tới đúng chunk đang tải về (theo viewIdx chính xác!)
+        const pendingTarget = pendingSeekTargetRef.current;
+        if (pendingTarget && pendingTarget.chunkIndex === data.chunkIndex) {
+          pendingSeekTargetRef.current = null;
+          pendingSeekMsRef.current = null;
+          const chunkStartMs = data.baseOffset ?? 0;
+          const chunkDurMs = Number(data.durationMs) || Math.max(2000, (data.chunkText?.length || 120) * 65);
+          const localSec = resolveLocalTimeFromMeta(
+            mappedMeta,
+            chunkStartMs,
+            chunkDurMs,
+            pendingTarget.viewIdx,
+            pendingTarget.ratioInChunk
+          );
+          void playChunk(data.chunkIndex, localSec);
+          return;
+        }
+
+        // Kiểm tra nếu người dùng vừa bấm tua vào đúng chunk đang tải về tới (theo offsetMs)
         const qMs = pendingSeekMsRef.current;
         if (qMs !== null) {
           const chunkStartMs = data.baseOffset ?? 0;
@@ -1051,7 +1560,7 @@ export function AudioPlayer({
            if (streamBuffer.trim()) {
               try {
                  processIncomingChunk(JSON.parse(streamBuffer));
-              } catch(e) {}
+              } catch {}
            }
            // Nếu tiến độ resume cũ nằm sát cuối chương (lớn hơn tổng thời lượng) -> xóa tiến độ cũ & phát lại sạch từ đầu!
            if (currentPlayingIndex === -1 && allChunks.length > 0) {
@@ -1076,7 +1585,7 @@ export function AudioPlayer({
           if (!line.trim()) continue;
           try {
             processIncomingChunk(JSON.parse(line));
-          } catch(e) {}
+          } catch {}
         }
       }
 
@@ -1098,13 +1607,15 @@ export function AudioPlayer({
       }
       if (sessionId === playSessionIdRef.current) {
         hotSwappingRef.current = false;
-        if (isPlayingRef.current || !isLoadingRef.current) {
-          setIsLoading(false);
-          isLoadingRef.current = false;
-        }
+        activeLoadSigRef.current = "";
+        setIsLoading(false);
+        isLoadingRef.current = false;
       }
     }
   };
+  useEffect(() => {
+    handlePlayRef.current = handlePlay;
+  });
 
 
   const togglePlay = () => {
@@ -1142,6 +1653,122 @@ export function AudioPlayer({
   // ── UI ───────────────────────────────────────────────────────────────────
   return (
     <>
+      {/* [V18-BgAudio] Phần tử <audio playsInline> gắn cố định trên DOM giúp iOS Safari & Android Chrome duy trì phát âm thanh nền ổn định */}
+      <audio ref={audioRef} playsInline preload="auto" className="hidden" aria-hidden="true" />
+
+      {/* ═══ [V20-GlobalAudio] CHẾ ĐỘ MINI-PLAYER NỔI KHI LƯỢN TRANG CHỦ / BXH / TRUYỆN KHÁC ═══ */}
+      {presentationMode === "mini" ? (
+        <div
+          data-testid="global-audio-mini-player"
+          role="region"
+          aria-label="Trình phát âm thanh thu gọn"
+          className="fixed bottom-[76px] left-3 right-3 md:bottom-5 md:left-5 md:right-auto md:w-[390px] z-[915] select-none"
+        >
+          <div
+            className={`flex items-center gap-2.5 px-3 py-2.5 rounded-2xl border backdrop-blur-2xl transition-all ${
+              isDark
+                ? "bg-[#0B0E18]/96 border-[#EC4899]/35 text-slate-100 shadow-[0_14px_38px_rgba(0,0,0,0.65)]"
+                : "bg-white/96 border-pink-200 text-[#1A0A14] shadow-[0_12px_34px_rgba(233,30,140,0.18)]"
+            }`}
+          >
+            {/* Cover / Equalizer Badge */}
+            <Link
+              href={chapterUrl || "#"}
+              className="relative w-10 h-10 rounded-xl overflow-hidden shrink-0 flex items-center justify-center bg-gradient-to-br from-[#E91E8C] to-[#F472B6] text-white shadow-sm"
+              title="Quay lại chương đang nghe"
+            >
+              {coverImage ? (
+                <img src={coverImage} alt={novelTitle || title} className="w-full h-full object-cover" />
+              ) : (
+                <Headphones size={18} />
+              )}
+              <span
+                className={`absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full border-2 ${
+                  isDark ? "border-[#0B0E18]" : "border-white"
+                } ${isPlaying ? "bg-emerald-400 animate-pulse" : "bg-amber-400"}`}
+              />
+            </Link>
+
+            {/* Title & Return Link */}
+            <Link
+              href={chapterUrl || "#"}
+              data-testid="mini-audio-return"
+              className="flex-1 min-w-0 group"
+              title="Bấm để quay lại chương đang nghe"
+            >
+              <div className="flex items-center gap-1">
+                <span className={`text-[9px] font-black uppercase tracking-wider ${isDark ? "text-pink-400" : "text-[#E91E8C]"}`}>
+                  {isLoading ? "Đang tải..." : isPlaying ? "Đang nghe" : "Tạm dừng"}
+                </span>
+                <ArrowUpRight size={10} className="opacity-60 group-hover:opacity-100 transition-opacity" />
+              </div>
+              <p className="text-xs font-extrabold truncate leading-tight">
+                {title}
+              </p>
+              {novelTitle && (
+                <p className={`text-[10px] truncate leading-tight ${isDark ? "text-slate-400" : "text-[#7A4B63]"}`}>
+                  {novelTitle}
+                </p>
+              )}
+            </Link>
+
+            {/* Switch to currently viewed chapter B (Spotify-style) */}
+            {viewingOtherChapter && (
+              <button
+                type="button"
+                onClick={viewingOtherChapter.onSwitch}
+                data-testid="mini-audio-switch"
+                className={`px-2.5 py-1.5 rounded-xl text-[10px] font-extrabold shrink-0 cursor-pointer transition-all ${
+                  isDark
+                    ? "bg-pink-500/20 text-pink-200 hover:bg-pink-500/35 border border-pink-500/30"
+                    : "bg-pink-50 text-[#C01278] hover:bg-pink-100 border border-pink-200"
+                }`}
+                title={`Chuyển sang nghe ${viewingOtherChapter.title}`}
+              >
+                Nghe chương này
+              </button>
+            )}
+
+            {/* Play / Pause */}
+            <button
+              type="button"
+              onClick={togglePlay}
+              data-testid="mini-audio-toggle"
+              aria-label={isPlaying ? "Tạm dừng âm thanh" : "Phát tiếp âm thanh"}
+              className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer shadow-md ${
+                isDark
+                  ? "bg-white text-slate-900 hover:bg-pink-50"
+                  : "bg-[#E91E8C] text-white hover:bg-[#C01278]"
+              }`}
+            >
+              {isLoading ? (
+                <Loader2 size={18} className="animate-spin" />
+              ) : isPlaying ? (
+                <Pause size={18} fill="currentColor" />
+              ) : (
+                <Play size={18} fill="currentColor" className="ml-0.5" />
+              )}
+            </button>
+
+            {/* Stop & Dismiss */}
+            <button
+              type="button"
+              onClick={handleStopAndDismiss}
+              data-testid="mini-audio-close"
+              aria-label="Tắt hẳn âm thanh"
+              title="Tắt hẳn âm thanh"
+              className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                isDark
+                  ? "text-slate-400 hover:text-white hover:bg-white/10"
+                  : "text-[#8E5B74] hover:text-[#1A0A14] hover:bg-pink-100/80"
+              }`}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Vùng giới hạn phạm vi lơ lửng: giữ thanh phát luôn nằm trong khung nhìn màn hình */}
       <div
         ref={constraintsRef}
@@ -1531,6 +2158,47 @@ export function AudioPlayer({
                           />
                         </button>
                       </div>
+
+                      {/* [V18-BgAudio] Tùy chọn Giữ sáng màn hình (Wake Lock) — mặc định tắt để khóa máy nghe nền */}
+                      <div className={`pt-2 border-t flex items-center justify-between ${
+                        isDark ? "border-[#EC4899]/15" : "border-pink-100"
+                      }`}>
+                        <label
+                          className={`text-[9px] font-black uppercase tracking-widest cursor-pointer ${
+                            isDark ? "text-[#94A3B8]" : "text-[#7A355A]"
+                          }`}
+                          onClick={() => {
+                            const newVal = !keepScreenAwake;
+                            setKeepScreenAwake(newVal);
+                            localStorage.setItem("nebula_keep_awake", String(newVal));
+                          }}
+                        >
+                          Giữ Sáng Màn Hình
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newVal = !keepScreenAwake;
+                            setKeepScreenAwake(newVal);
+                            localStorage.setItem("nebula_keep_awake", String(newVal));
+                          }}
+                          className={`relative w-10 h-5 rounded-full transition-colors cursor-pointer ${
+                            keepScreenAwake
+                              ? isDark
+                                ? "bg-[#EC4899]"
+                                : "bg-[#E91E8C]"
+                              : isDark
+                              ? "bg-[#1E293B]"
+                              : "bg-pink-100"
+                          }`}
+                        >
+                          <div
+                            className={`absolute top-1 left-1 w-3 h-3 rounded-full transition-transform bg-white shadow-sm ${
+                              keepScreenAwake ? "translate-x-5" : "translate-x-0"
+                            }`}
+                          />
+                        </button>
+                      </div>
                     </div>
                   </motion.div>
                 )}
@@ -1552,21 +2220,31 @@ export function AudioPlayer({
           </div>
         </div>
 
-        {/* Audio Visualizer (Only show when expanded) */}
+        {/* Audio Visualizer — [V18-GĐ2] Pure CSS scaleY (0 Math.random() / 0 layout reflow) */}
         {!isMinimized && (
-          <div className="absolute -bottom-1.5 left-10 right-10 h-1 flex items-end justify-between px-10 gap-1 overflow-hidden opacity-40 pointer-events-none">
-            {[...Array(40)].map((_, i) => (
-              <motion.div
+          <div className="absolute -bottom-1.5 left-10 right-10 h-3 flex items-end justify-between px-10 gap-1 overflow-hidden opacity-45 pointer-events-none">
+            {Array.from({ length: 32 }, (_, i) => (
+              <div
                 key={i}
-                animate={{ height: isPlaying ? [2, 12, 2, 8, 4] : 2 }}
-                transition={{ repeat: Infinity, duration: 0.5 + Math.random(), delay: i * 0.05 }}
-                className={`w-full rounded-full ${isDark ? "bg-[#EC4899]" : "bg-[#E91E8C]"}`}
+                className={`w-full h-full rounded-full ${isDark ? "bg-[#EC4899]" : "bg-[#E91E8C]"} ${
+                  isPlaying ? "lumina-audio-bar" : "scale-y-[0.2] origin-bottom transition-transform duration-300"
+                }`}
+                style={
+                  isPlaying
+                    ? ({
+                        ["--bar-dur" as any]: `${(0.65 + ((i * 19) % 10) * 0.08).toFixed(2)}s`,
+                        ["--bar-delay" as any]: `${((i % 8) * 0.07).toFixed(2)}s`,
+                      } as React.CSSProperties)
+                    : undefined
+                }
               />
             ))}
           </div>
         )}
       </motion.div>
     </AnimatePresence>
+        </>
+      )}
     </>
   );
 }
