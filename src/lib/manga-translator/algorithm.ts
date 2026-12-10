@@ -1,12 +1,8 @@
-import { getActiveGeminiModels } from "@/lib/gemini-models";
 import axios from "axios";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { askGeminiMultimodal } from "@/lib/gemini";
 import { TextBubble } from "@/models/mangaStudio";
 import { getLanguageName } from "./languages";
 import { SmartFreeTranslator } from "./nmt-translator";
-
-const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY || "";
-const genAI = new GoogleGenerativeAI(apiKey);
 
 /**
  * Phân tích và sửa lỗi chuỗi JSON trả về từ AI Vision nếu bị dính dấu '...', thiếu ngoặc, hoặc trailing comma
@@ -166,12 +162,10 @@ export async function scanAndTranslateMangaPage(
       console.warn("[manga-translator] Không thể tải buffer trực tiếp, thử tiếp tục với URL:", err.message);
     }
 
-    // 2a. Thử quét bằng Gemini AI Vision nếu có API Key
-    if (apiKey && base64Data) {
+    // 2a. [V23-HybridGroqOllama] Quét bằng AI Vision Hybrid (Multi-Key Gemini -> Groq Llama 4 Scout Vision -> Ollama Local Vision)
+    if (base64Data) {
       try {
         const sourceLangName = sourceLang === "auto" ? "Tự động nhận diện" : getLanguageName(sourceLang);
-        const targetLangName = getLanguageName(targetLang);
-
         const prompt = `
 Bạn là AI chuyên gia bản địa hóa và định vị dịch thuật truyện tranh (Manga, Manhwa, Comic) hàng đầu thế giới.
 Nhiệm vụ của bạn là phân tích bức ảnh trang truyện này:
@@ -202,62 +196,13 @@ TUYỆT ĐỐI KHÔNG dùng dấu ba chấm '...' hay '…' để rút gọn:
 ]
 `;
 
-        const activeModels = await getActiveGeminiModels(apiKey);
-        // Ưu tiên các model Flash nhanh nhất, bỏ bớt model chậm
-        const candidateModels = Array.from(new Set([
-          process.env.GEMINI_MODEL,
-          ...activeModels,
-          "gemini-2.5-flash",
-          "gemini-2.5-flash-lite",
-          "gemini-3.5-flash-lite",
-        ].filter(Boolean) as string[]));
+        const responseText = await askGeminiMultimodal(
+          prompt,
+          [{ mimeType, data: base64Data }],
+          { temperature: 0.1, maxOutputTokens: 2048 }
+        );
 
-        // Tạo hàm thử 1 model, trả về result hoặc throw
-        const tryModel = async (modelName: string) => {
-          const model = genAI.getGenerativeModel({
-            model: modelName,
-            generationConfig: { responseMimeType: "application/json", temperature: 0.1 },
-          });
-          const r = await model.generateContent([
-            prompt,
-            { inlineData: { data: base64Data, mimeType: mimeType as any } },
-          ]);
-          if (!r) throw new Error("No result");
-          console.log(`[manga-translator] Phân tích ảnh thành công với Gemini model: ${modelName}`);
-          return r;
-        };
-
-        // Thử song song 2 model đầu tiên (race), nếu cả 2 lỗi thì thử tuần tự các model còn lại
-        let result: any = null;
-        const [primary, secondary, ...rest] = candidateModels;
-
-        // Race giữa primary và secondary (nếu có)
-        if (primary && secondary) {
-          try {
-            result = await Promise.race([
-              tryModel(primary),
-              new Promise<any>((_, reject) =>
-                setTimeout(() => tryModel(secondary).then(r => { result = r; }).catch(reject), 800)
-              ).catch(() => tryModel(secondary)),
-            ]);
-          } catch (_) {
-            // Nếu race thất bại, thử lần lượt secondary rồi các model còn lại
-            for (const modelName of [secondary, ...rest]) {
-              try {
-                result = await tryModel(modelName);
-                break;
-              } catch (err: any) {
-                console.warn(`[manga-translator] Model ${modelName} lỗi (${err.message})`);
-              }
-            }
-          }
-        } else if (primary) {
-          // Chỉ có 1 model
-          try { result = await tryModel(primary); } catch (_) {}
-        }
-
-        if (result) {
-          const responseText = result.response.text();
+        if (responseText) {
           const rawList: any[] = safeParseGeminiJson(responseText);
 
           if (Array.isArray(rawList) && rawList.length > 0) {

@@ -1,10 +1,9 @@
-import { getActiveGeminiModels } from "@/lib/gemini-models";
 import axios from "axios";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { prisma } from "@/lib/prisma";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { askGeminiMultimodal } from "@/lib/gemini";
 import { TextBubble, MangaTranslationJobData, MangaPageResultData } from "@/models/mangaStudio";
 
 function saveRenderedBase64(dataUrl: string | undefined, prefix: string): string | null {
@@ -18,9 +17,7 @@ function saveRenderedBase64(dataUrl: string | undefined, prefix: string): string
   return `/api/uploads/manga/rendered/${fileName}`;
 }
 
-const genAI = new GoogleGenerativeAI(
-  process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY || ""
-);
+// [V23-HybridGroqOllama] Đã chuyển sang askGeminiMultimodal (Gemini -> Groq Vision -> Ollama Local Vision)
 
 // Lưu trữ in-memory phòng khi Prisma client chưa tạo migration hoặc DB đang cập nhật
 const memoryJobs = new Map<string, MangaTranslationJobData>();
@@ -363,37 +360,11 @@ Trả về DUY NHẤT một mảng JSON (không có markdown):
 ]
 `;
 
-      const activeModels = await getActiveGeminiModels(process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY || "");
-      const candidateModels = Array.from(new Set([
-        process.env.GEMINI_MODEL,
-        ...activeModels,
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-3.5-flash-lite",
-      ].filter(Boolean) as string[]));
-
-      let result: any = null;
-      for (const modelName of candidateModels) {
-        try {
-          const model = genAI.getGenerativeModel({ model: modelName });
-          result = await model.generateContent([
-            prompt,
-            {
-              inlineData: {
-                data: base64Image,
-                mimeType: "image/jpeg",
-              },
-            },
-          ]);
-          if (result) break;
-        } catch (err: any) {
-          console.warn(`[MangaTranslation] Model ${modelName} error, trying next:`, err.message);
-        }
-      }
-
-      if (!result) throw new Error("Tất cả các model Gemini đều không khả dụng");
-
-      const text = result.response.text();
+      const text = await askGeminiMultimodal(
+        prompt,
+        [{ mimeType: "image/jpeg", data: base64Image }],
+        { temperature: 0.15, maxOutputTokens: 2048 }
+      );
       const cleanJson = text.replace(/```json|```/g, "").trim();
       const parsed = JSON.parse(cleanJson);
 

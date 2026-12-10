@@ -15,6 +15,15 @@ echo.
 REM 1. Don cache cu (>14 ngay / >2GB / manga pre-V16) truoc khi khoi dong (~90ms)
 "C:\Program Files\nodejs\node.exe" "%~dp0scripts\maintenance\cleanup-cache.js"
 
+REM 1b. [V23-HybridGroqOllama] Tu dong bat Ollama API chay ngam 100% an cua so (khong pop-up GUI!)
+curl.exe -sf --max-time 1 http://127.0.0.1:11434/api/tags >nul 2>&1
+if errorlevel 1 (
+    if exist "%LOCALAPPDATA%\Programs\Ollama\ollama.exe" (
+        echo [OK] Dang kich hoat Ollama Local AI chay ngam ^(RTX 4060^)...
+        powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath \"$env:LOCALAPPDATA\Programs\Ollama\ollama.exe\" -ArgumentList 'serve' -WindowStyle Hidden"
+    )
+)
+
 REM 2. Khoi dong SONG SONG ca 2 server cung luc (Web ~0.5s, AI ~4s -> tong chi ~4-5 giay!)
 echo [OK] Dang khoi dong song song AI Service (:8001) va Web App (:3000)...
 start "Lumina AI Service (:8001)" cmd /k ""%~f0" --ai"

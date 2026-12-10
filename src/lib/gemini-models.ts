@@ -27,7 +27,8 @@ export async function getActiveGeminiModels(apiKey: string): Promise<string[]> {
                 !name.includes("imagen") &&
                 !name.includes("-tts") &&
                 !name.includes("-image") &&
-                !name.includes("audio")
+                !name.includes("audio") &&
+                !name.startsWith("gemini-3.1")
             );
 
           if (models.length > 0) {
