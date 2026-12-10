@@ -1313,18 +1313,19 @@ export default function ChapterReadView({
       );
     }
 
+    // [V23-LongChapterSmooth] Ưu tiên tuyệt đối Trang 1-2 (firstBatch) độc chiếm GPU & AI (~2.5-4s hiện ngay),
+    // sau đó mới thả tối đa 2-3 luồng nền (không bắn dồn 6 luồng cùng lúc làm nghẽn LaMa GPU 34s và 429 Groq!)
     if (firstBatch.length > 0 && !controller.signal.aborted) {
-      parallelTasks.push(processBatchPages(firstBatch));
+      await processBatchPages(firstBatch);
     }
-    // [V18-GĐ4] Khớp chuẩn AI_SEMAPHORE = 6 (không vượt lên 7 khi prewarm đang chạy song song)
-    const maxBgWorkers = (firstBatch.length > 0 || inFlightPrewarmIndices.length > 0) ? 5 : 6;
+
+    const maxBgWorkers = restCount > 24 ? 2 : 3;
     const workerCount = Math.min(maxBgWorkers, remainingBatches.length);
     for (let w = 0; w < workerCount; w++) {
       parallelTasks.push(
         (async () => {
-          // Nhường 2 ảnh đầu vào GPU trước 80ms để Trang 1-2 hiện lên ĐẦU TIÊN sau ~2.0-2.8s, ngay sau đó 5 luồng nền kéo tiếp phần còn lại!
-          if (firstBatch.length > 0 && !controller.signal.aborted) {
-            await waitMs(80 + w * 35);
+          if (w > 0 && !controller.signal.aborted) {
+            await waitMs(w * 250);
           }
           await batchWorker();
         })()
