@@ -4,6 +4,7 @@ import NextImage from "next/image";
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useSession } from "next-auth/react";
 import { canvasDraftKey,checkCanvas } from "@/lib/studio/canvas-quality";
+import { chooseSource } from "@/lib/bubble-translation";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -151,6 +152,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
   const [isGlossaryOpen, setIsGlossaryOpen] = useState(false);
   const [isCompareOpen, setIsCompareOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [partialMissingByPage, setPartialMissingByPage] = useState<Record<number, string[]>>({});
   // "clean": hiển thị ảnh thật đã thay chữ thẳng trong lòng bong bóng (0 khung hộp đè)
   // "edit": hiển thị nền đã tẩy chữ + lớp chữ trong suốt cho phép kéo thả & sửa tay
   const [studioViewMode, setStudioViewMode] = useState<"clean" | "edit">("clean");
@@ -977,24 +979,40 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
     return isComicStudioPage(page, activeJob) || Boolean(page.isDirty);
   };
 
-  // Dịch trực tiếp toàn bộ bóng thoại hiện có trên 1 trang sang targetLang (giữ nguyên vị trí, hình dáng, chỉnh sửa của người dùng)
+  // Dịch trực tiếp toàn bộ bóng thoại (hoặc chỉ danh sách bóng lỗi onlyIds) trên 1 trang sang targetLang
   const translatePageBubblesDirectly = async (
     page: MangaPageResultData,
-    pageIdx: number
-  ): Promise<boolean> => {
-    const bubbles = page.bubbles || [];
-    if (bubbles.length === 0) {
+    pageIdx: number,
+    onlyIds?: string[]
+  ): Promise<{ ok: boolean; isComplete: boolean; translatedCount: number; missingCount: number }> => {
+    const allBubbles = page.bubbles || [];
+    if (allBubbles.length === 0) {
       toast.error("Trang này chưa có bóng thoại nào để dịch. Hãy bấm 'Thêm khung thoại' trước.");
-      return false;
+      return { ok: false, isComplete: false, translatedCount: 0, missingCount: 0 };
+    }
+    const targetBubbles =
+      onlyIds && onlyIds.length > 0
+        ? allBubbles.filter((b) => onlyIds.includes(b.id))
+        : allBubbles;
+    if (targetBubbles.length === 0) {
+      return { ok: true, isComplete: true, translatedCount: 0, missingCount: 0 };
     }
 
+    // [V43-G12] Mặc định lấy nguyên văn gốc (originalText) trước để tránh dịch nối cầu sai nghĩa; chỉ dùng translatedText khi chưa có originalText
+    const snapshotBubblesJson = JSON.stringify(allBubbles.map((b) => [b.id, b.translatedText]));
     const res = await fetch("/api/studio/translate-bubbles", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        bubbles: bubbles.map((b) => ({
+        bubbles: targetBubbles.map((b, idx) => ({
           id: b.id,
-          text: (b.translatedText || b.originalText || "").trim(),
+          text: chooseSource({
+            id: b.id,
+            order: idx,
+            original: b.originalText || "",
+            translatedText: b.translatedText || "",
+            allowPivotFallback: !b.originalText,
+          }),
         })),
         sourceLang,
         targetLang,
@@ -1002,19 +1020,26 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
       }),
     });
     const data = await res.json();
-    if (!res.ok || !data.success || !Array.isArray(data.translations)) {
+    if (!res.ok || (!data.success && !data.partial) || !Array.isArray(data.translations)) {
       toast.error(data.message || "Không thể dịch các bóng thoại sang ngôn ngữ đã chọn.");
-      return false;
+      return { ok: false, isComplete: false, translatedCount: 0, missingCount: targetBubbles.length };
+    }
+
+    // Chặn phản hồi cũ về muộn ghi đè lên bản người dùng vừa sửa tay trong lúc đang chờ API
+    const liveBubbles = jobRef.current?.pageResults?.[pageIdx]?.bubbles || allBubbles;
+    if (JSON.stringify(liveBubbles.map((b) => [b.id, b.translatedText])) !== snapshotBubblesJson) {
+      toast.info("Bản thoại đã được chỉnh sửa trong lúc dịch — đã giữ nguyên bản sửa tay của bạn.");
+      return { ok: false, isComplete: false, translatedCount: 0, missingCount: 0 };
     }
 
     const map = new Map<string, string>();
     for (const item of data.translations as Array<{ id: string; translatedText: string }>) {
-      if (item?.id && typeof item.translatedText === "string") {
+      if (item?.id && typeof item.translatedText === "string" && item.translatedText.trim()) {
         map.set(item.id, item.translatedText);
       }
     }
 
-    const updatedBubbles = bubbles.map((b) => {
+    const updatedBubbles = liveBubbles.map((b) => {
       const nextText = map.get(b.id);
       if (!nextText) return b;
       return {
@@ -1024,6 +1049,19 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
       };
     });
 
+    const missingIds: string[] = Array.isArray(data.missingIds)
+      ? (data.missingIds as string[]).filter((id) => typeof id === "string")
+      : [];
+    const missingCount = missingIds.length;
+    const isComplete = data.status === "COMPLETE" && missingCount === 0;
+
+    setPartialMissingByPage((prev) => {
+      const next = { ...prev };
+      if (missingCount > 0) next[pageIdx] = missingIds;
+      else delete next[pageIdx];
+      return next;
+    });
+
     setJob((prevJob) => {
       if (!prevJob?.pageResults?.[pageIdx]) return prevJob;
       const nextPages = [...prevJob.pageResults];
@@ -1031,7 +1069,8 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
         ...nextPages[pageIdx],
         bubbles: updatedBubbles,
         isDirty: true,
-        status: "COMPLETED",
+        // [V43-G12] Chỉ chuyển COMPLETED khi đủ 100% bóng thoại; nếu PARTIAL giữ trạng thái PENDING để thử lại phần thiếu
+        status: isComplete ? "COMPLETED" : "PENDING",
       };
       const updatedJob = { ...prevJob, sourceLang, targetLang, pageResults: nextPages };
       jobRef.current = updatedJob;
@@ -1039,12 +1078,17 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
       return updatedJob;
     });
 
+    const doneTotal = liveBubbles.length - missingCount;
+    if (!isComplete && missingCount > 0) {
+      toast.warning(`PARTIAL (${doneTotal}/${liveBubbles.length}): thiếu ${missingCount} bóng — bấm "Thử lại bóng thiếu" để hoàn tất.`);
+    }
+
     setStudioViewMode("edit");
     setActiveSidebarTab("translations");
     if (updatedBubbles.length > 0 && pageIdx === currentPageIndexRef.current) {
-      setSelectedBubbleId(updatedBubbles[0].id);
+      setSelectedBubbleId(missingIds[0] || updatedBubbles[0].id);
     }
-    return true;
+    return { ok: true, isComplete, translatedCount: map.size, missingCount };
   };
 
   // Quét OCR hoặc Dịch bóng thoại hiện có của trang đang mở
@@ -1055,10 +1099,10 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
     try {
       // Nếu là trang truyện tranh AI sinh ra HOẶC người dùng đã chỉnh sửa/thêm thoại -> Dịch thẳng bóng thoại hiện có!
       if (!forceOcr && shouldTranslateExistingBubbles(currentPage, jobRef.current)) {
-        const ok = await translatePageBubblesDirectly(currentPage, currentPageIndex);
-        if (ok) {
+        const resBubble = await translatePageBubblesDirectly(currentPage, currentPageIndex);
+        if (resBubble.ok && resBubble.isComplete) {
           toast.success(
-            `Đã dịch ${currentPage.bubbles.length} bóng thoại sang ${targetLang.toUpperCase()} và hiển thị trực tiếp lên tranh!`
+            `Đã dịch đủ ${currentPage.bubbles.length}/${currentPage.bubbles.length} bóng thoại sang ${targetLang.toUpperCase()}!`
           );
         }
         return;
@@ -1511,7 +1555,8 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
         let pageOk = false;
         try {
           if (shouldTranslateExistingBubbles(page, jobRef.current)) {
-            pageOk = await translatePageBubblesDirectly(page, i);
+            const r = await translatePageBubblesDirectly(page, i);
+            pageOk = r.ok && r.isComplete;
           } else {
             const res = await fetch("/api/manga/translate/scan-page", {
               method: "POST",
@@ -2792,16 +2837,51 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
                 </button>
               </div>
 
+              {(partialMissingByPage[currentPageIndex]?.length || 0) > 0 && currentPage && (
+                <div className={`mb-3 p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs ${
+                  isDark
+                    ? "bg-amber-950/30 border-amber-500/40 text-amber-200"
+                    : "bg-amber-50 border-amber-300 text-amber-900"
+                }`}>
+                  <span>
+                    PARTIAL ({Math.max(0, (currentPage.bubbles?.length || 0) - partialMissingByPage[currentPageIndex].length)}/{currentPage.bubbles?.length || 0}) — còn {partialMissingByPage[currentPageIndex].length} bóng lỗi
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isScanningCurrentPage}
+                    onClick={async () => {
+                      setIsScanningCurrentPage(true);
+                      try {
+                        const r = await translatePageBubblesDirectly(currentPage, currentPageIndex, partialMissingByPage[currentPageIndex]);
+                        if (r.ok && r.isComplete) {
+                          toast.success(`Đã dịch bù đủ ${currentPage.bubbles.length}/${currentPage.bubbles.length} bóng (giữ nguyên các bóng cũ).`);
+                        }
+                      } finally {
+                        setIsScanningCurrentPage(false);
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-[11px] shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    Thử lại bóng thiếu
+                  </button>
+                </div>
+              )}
+
               {currentPage?.bubbles && currentPage.bubbles.length > 0 ? (
                 <div className="flex flex-col gap-3">
                   {currentPage.bubbles.map((bubble, bIdx) => {
                     const isSelected = selectedBubbleId === bubble.id;
+                    const isMissing = (partialMissingByPage[currentPageIndex] || []).includes(bubble.id);
                     return (
                       <div
                         key={bubble.id}
                         onClick={() => setSelectedBubbleId(bubble.id)}
                         className={`p-3 rounded-xl border transition-all cursor-pointer ${
-                          isSelected
+                          isMissing
+                            ? isDark
+                              ? "border-amber-500 bg-amber-950/20 ring-1 ring-amber-500/40"
+                              : "border-amber-400 bg-amber-50/70 ring-1 ring-amber-400/40"
+                            : isSelected
                             ? isDark
                               ? "border-pink-500 bg-pink-950/20 shadow-md shadow-pink-900/20 ring-1 ring-pink-500/50"
                               : "border-[#E91E8C] bg-[#FFF5F9] shadow-sm ring-1 ring-[#E91E8C]/30"
@@ -2814,6 +2894,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
                         <div className="flex items-center justify-between mb-2">
                           <span className="px-2 py-0.5 rounded-full bg-pink-600 text-white font-bold text-[10px] flex items-center gap-1">
                             Khung #{bubble.readingOrder || bIdx + 1}
+                            {isMissing && <span className="ml-1 px-1 rounded bg-amber-400 text-slate-950">Thiếu</span>}
                           </span>
                           <div className="flex items-center gap-1">
                             <button

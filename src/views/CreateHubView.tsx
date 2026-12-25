@@ -77,7 +77,25 @@ export function CreateHubView() {
     nonce: number;
   } | null>(null);
 
+  const lastComicTabRef = useRef<"prompt-comic" | "adapt-novel">(
+    tab === "adapt-novel" ? "adapt-novel" : "prompt-comic"
+  );
+
   const handleSwitchTab = useCallback((next: CreateTab) => {
+    if (next === "prompt-comic" || next === "adapt-novel") {
+      lastComicTabRef.current = next;
+    }
+    if (next === "characters") {
+      const fromId = activeByTab[lastComicTabRef.current];
+      if (fromId) {
+        setActiveByTab((prev) => ({ ...prev, characters: fromId }));
+        try {
+          localStorage.setItem(ACTIVE_PROJ_KEYS.characters, fromId);
+        } catch {
+          // ignore
+        }
+      }
+    }
     setTab(next);
     try {
       const url = new URL(window.location.href);
@@ -86,7 +104,7 @@ export function CreateHubView() {
     } catch {
       // ignore
     }
-  }, []);
+  }, [activeByTab]);
 
   const handleSelectProjectForTab = useCallback((targetTab: CreateTab, projectId: string) => {
     setActiveByTab((prev) => ({ ...prev, [targetTab]: projectId }));
@@ -585,10 +603,11 @@ export function CreateHubView() {
               onSelectProject={(pid) => handleSelectProjectForTab("characters", pid)}
               onProjectsChanged={fetchProjects}
               onGoToNovelToComic={() => {
+                const returnTab = lastComicTabRef.current;
                 if (activeCharProject?.id) {
-                  handleSelectProjectForTab("prompt-comic", activeCharProject.id);
+                  handleSelectProjectForTab(returnTab, activeCharProject.id);
                 }
-                handleSwitchTab("prompt-comic");
+                handleSwitchTab(returnTab);
               }}
             />
           </div>

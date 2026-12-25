@@ -35,18 +35,53 @@ function ScriptReview({job,approve}:{job:Job;approve:(review:unknown)=>void}) {
     setData({...data,pages:data.pages.map((p,i)=>i===index ? next : p)});
     setChecked(checked.filter(i=>i!==index));
   }
-  const input="block w-full rounded border p-2";
-  return <div className="w-full min-w-0 space-y-2 whitespace-normal break-words">
-    <select aria-label="Trang cần duyệt" value={index} onChange={e=>setIndex(Number(e.target.value))}>
-      {data.pages.map((_,i)=><option key={i} value={i}>Trang {(job.baseCount??0)+i+1} {checked.includes(i)?"✓":""}</option>)}
-    </select>
-    <div className="max-h-44 overflow-auto whitespace-pre-wrap">{storyInstructions(data.review)}{"\n"}
+  const isPageValid = (p: Script) =>
+    Boolean(p.summary.trim()) &&
+    !p.panels.some(
+      (panel) =>
+        panel.prompt.trim().length < 12 ||
+        (panel.needsCorrection && panel.dialogue.trim() && !panel.speaker)
+    );
+  const validIndexes = data.pages.map((p, i) => (isPageValid(p) ? i : -1)).filter((i) => i >= 0);
+  const invalidPageNumbers = data.pages
+    .map((p, i) => (isPageValid(p) ? -1 : (job.baseCount ?? 0) + i + 1))
+    .filter((n) => n > 0);
+
+  function checkAllValidPages() {
+    if (!data) return;
+    setChecked(validIndexes);
+    if (invalidPageNumbers.length > 0) {
+      const firstInvalidIdx = data.pages.findIndex((p) => !isPageValid(p));
+      if (firstInvalidIdx >= 0) setIndex(firstInvalidIdx);
+      toast.warning(
+        `Đã xác nhận ${validIndexes.length}/${job.total} trang hợp lệ. Trang cần sửa tay: ${invalidPageNumbers.join(", ")}.`
+      );
+    } else {
+      toast.success(`Đã xác nhận đủ ${validIndexes.length}/${job.total} trang hợp lệ — bạn có thể bấm "Duyệt và vẽ".`);
+    }
+  }
+
+  const input="block w-full rounded-lg border border-pink-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs";
+  return <div className="w-full min-w-0 space-y-2.5 whitespace-normal break-words rounded-xl border border-pink-200/80 dark:border-slate-700 p-3 bg-white/80 dark:bg-slate-950/60">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <select className="rounded-lg border border-pink-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-bold" aria-label="Trang cần duyệt" value={index} onChange={e=>setIndex(Number(e.target.value))}>
+        {data.pages.map((_,i)=><option key={i} value={i}>Trang {(job.baseCount??0)+i+1} {checked.includes(i)?"✓":""}</option>)}
+      </select>
+      <button
+        type="button"
+        onClick={checkAllValidPages}
+        className="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-pink-300 dark:border-pink-500/40 text-[#E91E8C] hover:bg-pink-50 dark:hover:bg-pink-500/10 cursor-pointer"
+      >
+        Xác nhận nhanh trang hợp lệ ({validIndexes.length}/{job.total})
+      </button>
+    </div>
+    <div className="max-h-44 overflow-auto whitespace-pre-wrap text-xs opacity-85">{storyInstructions(data.review)}{"\n"}
       {data.review.hasSource ? pageSource(data.review,job.total,index+1) : data.review.source}</div>
-    <label>Tóm tắt<textarea className={input} maxLength={400} value={page.summary} onChange={e=>update({...page,summary:e.target.value})}/></label>
-    {page.panels.map((panel,k)=><div key={k}>
-      {panel.needsCorrection && <div className="border-l-2 border-amber-500 pl-2">
-        <p>AI đã thử sửa một lần. Hãy đối chiếu hành động, nhân vật và chọn lại người nói.</p>
-        <label>Người nói khung {k+1}
+    <label className="block text-xs font-semibold">Tóm tắt<textarea className={input} maxLength={400} value={page.summary} onChange={e=>update({...page,summary:e.target.value})}/></label>
+    {page.panels.map((panel,k)=><div key={k} className="space-y-1.5">
+      {panel.needsCorrection && <div className="border-l-2 border-amber-500 pl-2 text-xs">
+        <p className="text-amber-600 dark:text-amber-300 font-semibold">AI đã thử sửa một lần. Hãy đối chiếu hành động, nhân vật và chọn lại người nói.</p>
+        <label className="block mt-1">Người nói khung {k+1}
           <select className={input} value={panel.speaker ?? ""} onChange={e=>update({...page,panels:page.panels.map((p,i)=>i===k?{...p,speaker:e.target.value}:p)})}>
             <option value="">Chọn nếu có thoại</option>
             <option value="__caption">Lời dẫn</option>
@@ -54,16 +89,28 @@ function ScriptReview({job,approve}:{job:Job;approve:(review:unknown)=>void}) {
           </select>
         </label>
       </div>}
-      <label>Khung {k+1} · {panel.cast.join(", ")}
+      <label className="block text-xs font-semibold">Khung {k+1} · {panel.cast.join(", ")}
         <textarea className={input} maxLength={520} value={panel.prompt} onChange={e=>update({...page,panels:page.panels.map((p,i)=>i===k?{...p,prompt:e.target.value}:p)})}/>
       </label>
-      <label>Thoại · {panel.speaker && panel.speaker!=="__caption" ? panel.speaker : "Lời dẫn"}
+      <label className="block text-xs font-semibold">Thoại · {panel.speaker && panel.speaker!=="__caption" ? panel.speaker : "Lời dẫn"}
         <input className={input} disabled={!panel.needsCorrection && !panel.speaker && panel.bubbleType!=="box"} maxLength={120} value={panel.dialogue} onChange={e=>update({...page,panels:page.panels.map((p,i)=>i===k?{...p,dialogue:e.target.value}:p)})}/>
       </label>
     </div>)}
-    <label><input type="checkbox" checked={checked.includes(index)} disabled={!page.summary.trim() || page.panels.some(p=>p.prompt.trim().length<12 || (p.needsCorrection && p.dialogue.trim() && !p.speaker))}
-      onChange={e=>setChecked(e.target.checked?[...checked,index]:checked.filter(i=>i!==index))}/> Đã đối chiếu ý nghĩa, mạch truyện, nhân vật, hành động, đạo cụ và thoại</label>
-    <button type="button" disabled={checked.length!==job.total} onClick={()=>approve({token:job.reviewToken,pages:data.pages})}>Duyệt và vẽ ({checked.length}/{job.total})</button>
+    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-pink-100 dark:border-slate-800">
+      <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+        <input type="checkbox" checked={checked.includes(index)} disabled={!isPageValid(page)}
+          onChange={e=>setChecked(e.target.checked?[...checked,index]:checked.filter(i=>i!==index))}/>
+        <span>Đã đối chiếu ý nghĩa, mạch truyện, nhân vật, hành động, đạo cụ và thoại</span>
+      </label>
+      <button
+        type="button"
+        disabled={checked.length!==job.total}
+        onClick={()=>approve({token:job.reviewToken,pages:data.pages})}
+        className="px-3.5 py-2 rounded-lg text-xs font-extrabold bg-[#E91E8C] text-white disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+      >
+        Duyệt và vẽ ({checked.length}/{job.total})
+      </button>
+    </div>
   </div>;
 }
 import type { StudioCharacterDTO, StudioComicChapterDTO } from "./types";

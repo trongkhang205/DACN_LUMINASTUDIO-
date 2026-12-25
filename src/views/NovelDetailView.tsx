@@ -227,7 +227,7 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
 
   return (
     <div
-      className={`min-h-screen transition-colors duration-300 ${isDark ? 'text-[#F8FAFC]' : 'bg-white text-[#1A0A14]'}`}
+      className={`min-h-screen overflow-x-hidden transition-colors duration-300 ${isDark ? 'text-[#F8FAFC]' : 'bg-white text-[#1A0A14]'}`}
       style={{ backgroundColor: isDark ? '#0B0D17' : '#FFFFFF' }}
     >
       <Header />
@@ -265,7 +265,7 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-16 items-start">
 
           {/* Left Column — Cover + Actions */}
-          <div className="lg:col-span-4 space-y-8">
+          <div className="lg:col-span-4 min-w-0 space-y-8">
 
             {/* Cover */}
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="relative group w-full max-w-[340px] mx-auto lg:mx-0">
@@ -415,7 +415,7 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
           </div>
 
           {/* Right Column — Info + Chapters */}
-          <div className="lg:col-span-8 space-y-14">
+          <div className="lg:col-span-8 min-w-0 space-y-14">
 
             {/* Title + Meta — [V18-Title] Trang chi tiết luôn hiện song ngữ gọn đẹp + nút chuyển nhanh */}
             <div className="space-y-6">
@@ -423,7 +423,7 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
                 <motion.h1
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className={`text-4xl md:text-5xl font-black leading-tight italic tracking-tight uppercase ${
+                  className={`text-3xl sm:text-4xl md:text-5xl font-black leading-tight italic tracking-tight uppercase break-words ${
                     isDark ? 'text-white' : 'text-[#1A0A14]'
                   }`}
                 >

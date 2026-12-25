@@ -8,6 +8,7 @@ import {
   Loader2,
   Globe,
   ShieldAlert,
+  AlertCircle,
   CheckCircle2,
   XCircle,
   Clock,
@@ -50,10 +51,11 @@ interface CrawlJobState {
   crawlEngine?: CrawlEngineMode;
   resolvedEngine?: string;
   requireApproval: boolean;
-  status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
+  status: "QUEUED" | "RUNNING" | "PAUSED" | "PARTIAL" | "COMPLETED" | "FAILED" | "CANCELLED";
   totalChapters: number;
   doneChapters: number;
   skippedChapters: number;
+  failedChapters?: number[];
   createdAt: number;
   updatedAt: number;
   logs: CrawlLogEntry[];
@@ -330,6 +332,10 @@ export default function AdminScannerView() {
         return "bg-pink-50 text-[#E91E8C] border-pink-200";
       case "QUEUED":
         return "bg-amber-50 text-amber-700 border-amber-200";
+      case "PAUSED":
+        return "bg-sky-50 text-sky-700 border-sky-200";
+      case "PARTIAL":
+        return "bg-amber-100 text-amber-800 border-amber-300";
       case "COMPLETED":
         return "bg-emerald-50 text-emerald-700 border-emerald-200";
       case "CANCELLED":
@@ -345,6 +351,10 @@ export default function AdminScannerView() {
         return "Đang cào";
       case "QUEUED":
         return "Đang chờ";
+      case "PAUSED":
+        return "Tạm dừng";
+      case "PARTIAL":
+        return "Thiếu mục (Partial)";
       case "COMPLETED":
         return "Hoàn tất";
       case "CANCELLED":
@@ -799,6 +809,38 @@ export default function AdminScannerView() {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
+                        {job.status === "PARTIAL" && (
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              try {
+                                const r = await fetch("/api/admin/scanner/jobs", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    url: job.url,
+                                    storyType: job.storyType,
+                                    crawlEngine: job.crawlEngine || "auto",
+                                    requireApproval: job.requireApproval,
+                                    rebuild: false,
+                                  }),
+                                });
+                                if (r.ok) {
+                                  toast.success("Đã xếp hàng thử lại các chương còn thiếu!");
+                                  await fetchJobs();
+                                } else {
+                                  toast.error("Không thể xếp hàng thử lại lúc này.");
+                                }
+                              } catch {
+                                toast.error("Lỗi kết nối khi thử lại mục thiếu.");
+                              }
+                            }}
+                            className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-600 text-white text-[10px] font-black uppercase tracking-wider hover:bg-amber-700 transition-colors"
+                          >
+                            <span>Thử lại mục thiếu</span>
+                          </button>
+                        )}
                         {job.storyId && job.status === "COMPLETED" && (
                           <Link
                             href={job.requireApproval ? "/admin/discovery" : `/novel/${job.storyId}`}
@@ -840,11 +882,18 @@ export default function AdminScannerView() {
                         </span>
                         <span className="font-mono text-[#E91E8C]">{pct}%</span>
                       </div>
+                      {Array.isArray(job.failedChapters) && job.failedChapters.length > 0 && (
+                        <div className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
+                          Thiếu/lỗi chương: {job.failedChapters.join(", ")}
+                        </div>
+                      )}
                       <div className="w-full h-2 rounded-full bg-white border border-pink-100 overflow-hidden">
                         <div
                           className={`h-full transition-all duration-500 ${
                             job.status === "FAILED"
                               ? "bg-rose-500"
+                              : job.status === "PARTIAL"
+                              ? "bg-amber-500"
                               : job.status === "COMPLETED"
                               ? "bg-emerald-500"
                               : "bg-[#E91E8C]"
@@ -878,10 +927,20 @@ export default function AdminScannerView() {
                   <span className="w-2 h-2 bg-[#E91E8C] rounded-full animate-pulse mr-2 shadow-[0_0_10px_#E91E8C]" />
                   <span>RUNNING</span>
                 </div>
+              ) : selectedJob?.status === "PARTIAL" ? (
+                <div className="flex items-center text-amber-700">
+                  <AlertCircle size={13} className="mr-1.5" />
+                  <span>PARTIAL ({selectedJob.doneChapters}/{selectedJob.totalChapters})</span>
+                </div>
               ) : selectedJob?.status === "COMPLETED" ? (
                 <div className="flex items-center text-emerald-600">
                   <CheckCircle2 size={13} className="mr-1.5" />
                   <span>DONE</span>
+                </div>
+              ) : selectedJob?.status === "FAILED" ? (
+                <div className="flex items-center text-rose-600">
+                  <XCircle size={13} className="mr-1.5" />
+                  <span>FAILED</span>
                 </div>
               ) : (
                 <div className="flex items-center text-[#9D5E7B]">

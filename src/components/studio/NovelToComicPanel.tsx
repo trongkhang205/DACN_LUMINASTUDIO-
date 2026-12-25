@@ -92,7 +92,18 @@ interface ExtractedCharDraft {
 }
 
 interface PanelDraftV3 extends ComicPanelDraft {
+  eventId?: string | null;
+  timelineVersion?: number | null;
   facesCount?: number;
+  previousImageUrl?: string | null;
+  panelReview?: Array<{ code: string; severity: string; evidence: string }>;
+  directionTrace?: {
+    traceId?: string;
+    ledgerSource?: string;
+    ipAdapterScale?: number;
+    allowRegionalSplit?: boolean;
+    resolvedStateIds?: string[];
+  };
   isSilentPanel?: boolean;
   combatPhase?: "inhale" | "motion" | "impact" | "exhale" | null;
   facingDirection?: "left" | "right" | "front" | "none";
@@ -655,6 +666,7 @@ export function NovelToComicPanel({
     });
     const data = await res.json();
     if (res.ok && data.success) {
+      currentTarget.current = { project: data.project.id, chapter: targetComicChapterId };
       await onProjectsChanged();
       onSelectProject(data.project.id);
       return data.project.id;
@@ -695,6 +707,13 @@ export function NovelToComicPanel({
     const built: PanelDraftV3[] = (script.panels || []).map((p: any, idx: number) => ({
       ...p,
       panelNumber: idx + 1,
+      eventId: typeof p.eventId === "string" && p.eventId.trim() ? p.eventId.trim() : null,
+      timelineVersion:
+        typeof p.timelineVersion === "number"
+          ? p.timelineVersion
+          : typeof script.timelineVersion === "number"
+          ? script.timelineVersion
+          : null,
       isSilentPanel: Boolean(p.isSilentPanel),
       combatPhase: p.combatPhase || null,
       facingDirection: p.facingDirection || "none",
@@ -766,6 +785,7 @@ export function NovelToComicPanel({
             artStyle,
             panelCount,
             projectId: effectiveProjectId,
+            targetComicChapterId: targetComicChapterId || undefined,
             previousEpisodeSummary: prevSum || undefined,
             storyBibleVi: activeProject?.description || undefined,
             lockedEnvironmentAnchorEn: effectiveLockedEnv || undefined,
@@ -812,6 +832,7 @@ export function NovelToComicPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           projectId: effectiveProjectId,
+          targetComicChapterId: targetComicChapterId || undefined,
           title: comicTitle.trim() || undefined,
           artStyle,
           panelCount,
@@ -863,7 +884,7 @@ export function NovelToComicPanel({
   const forgeExtractedCharacter = async (
     char: ExtractedCharDraft,
     projectId: string,
-    unloadAfter = true
+    unloadAfter = false
   ): Promise<{ id: string; name: string; avatarUrl: string } | null> => {
     const res = await fetch("/api/studio/characters/generate", {
       method: "POST",
@@ -900,7 +921,7 @@ export function NovelToComicPanel({
         toast.error("Không thể tạo bộ truyện để lưu nhân vật.");
         return;
       }
-      const forged = await forgeExtractedCharacter(char, projectId, true);
+      const forged = await forgeExtractedCharacter(char, projectId, false);
       if (forged?.avatarUrl) {
         setSelectedCastIds((prev) => (prev.includes(forged.id) ? prev : [...prev, forged.id]));
         toast.success(`Đã đúc tạo hình cho "${char.name}" và khóa mặt IP-Adapter!`);
@@ -936,25 +957,64 @@ export function NovelToComicPanel({
     );
   };
 
+  const resolvePanelTimelineBinding = (panel: PanelDraftV3) => {
+    const ledgerObj = continuityLedger && typeof continuityLedger === "object" ? continuityLedger : null;
+    const panelMap = ledgerObj?.panelEventMap && typeof ledgerObj.panelEventMap === "object" ? ledgerObj.panelEventMap : null;
+    const mappedEventId =
+      panelMap?.[String(panel.panelNumber)] ??
+      panelMap?.[`panel_${panel.panelNumber}`] ??
+      null;
+    const resolvedEventId =
+      (typeof panel.eventId === "string" && panel.eventId.trim() ? panel.eventId.trim() : null) ??
+      (typeof mappedEventId === "string" && mappedEventId.trim() ? mappedEventId.trim() : null);
+    const resolvedTimelineVersion =
+      typeof panel.timelineVersion === "number"
+        ? panel.timelineVersion
+        : typeof ledgerObj?.timelineVersion === "number"
+        ? ledgerObj.timelineVersion
+        : undefined;
+    return {
+      eventId: resolvedEventId ?? undefined,
+      timelineVersion: resolvedTimelineVersion,
+      panelNumber: panel.panelNumber,
+    };
+  };
+
   // Vẽ 1 khung tranh (Hyper-SD / Ultra + Adaptive IP-Adapter: tắt hẳn ở cảnh vật/hiện tượng/bối cảnh, hạ nhẹ 0.21 ở cảnh giao tranh để tư thế bùng nổ!)
   const renderPanelDirect = async (
     panel: PanelDraftV3,
     idx: number,
     overrideRefs?: string[],
-    unloadAfter = true,
+    unloadAfter = false,
     overrideOpts?: { layout?: PageLayoutTemplate; count?: number; seedBase?: number; environmentAnchorEn?: string }
   ): Promise<PanelDraftV3 | null> => {
     setRenderingPanelIdx(idx);
     try {
       const skipIp = isWideOrSceneryPanel(panel);
       const isCombat = isCombatActionPanel(panel);
+      const matchedChars = skipIp
+        ? []
+        : matchCastCharactersForPanel(activeProject?.characters || [], panel, 2);
       const matchedAvatars = skipIp
         ? []
         : overrideRefs !== undefined
         ? overrideRefs.slice(0, 2)
-        : matchCastCharactersForPanel(activeProject?.characters || [], panel, 2)
-            .map((c) => c.avatarUrl!)
-            .filter(Boolean);
+        : matchedChars.map((c) => c.avatarUrl!).filter(Boolean);
+      const visibleCharacterIds = matchedChars.map((c) => c.id);
+      const offscreenCharacterIds = (activeProject?.characters || [])
+        .filter((c) => {
+          if (visibleCharacterIds.includes(c.id)) return false;
+          const spokeInBubble = (panel.bubbles || []).some(
+            (b) => b.speaker && b.speaker.toLowerCase().includes(c.name.toLowerCase())
+          );
+          return spokeInBubble;
+        })
+        .map((c) => c.id);
+      const isContactInteraction = /\b(embrace|hug|holding hands|kiss|handing|grabbing)\b|(?:ôm|nắm tay|trao\s+vé|giữ\s+chặt\s+tay)/i.test(
+        `${panel.imagePromptEn || ""} ${panel.sceneDescriptionVi || ""}`
+      );
+      const traceId = `ui_${Date.now().toString(36)}_p${panel.panelNumber}`;
+      const timelineBinding = resolvePanelTimelineBinding(panel);
 
       // Giao tranh mạnh: hạ IP-Adapter xuống 0.21 để không bị kéo về tư thế đứng tĩnh của ảnh chân dung!
       const adaptiveIpScale = isCombat ? (matchedAvatars.length >= 2 ? 0.24 : 0.21) : 0.34;
@@ -965,6 +1025,15 @@ export function NovelToComicPanel({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          projectId: activeProject?.id || undefined,
+          chapterId: targetComicChapterId || undefined,
+          traceId,
+          eventId: timelineBinding.eventId,
+          timelineVersion: timelineBinding.timelineVersion,
+          panelNumber: timelineBinding.panelNumber,
+          visibleCharacterIds,
+          offscreenCharacterIds,
+          isContactInteraction,
           imagePromptEn: panel.imagePromptEn,
           negativePromptEn: panel.negativePromptEn,
           sceneType: panel.sceneType,
@@ -996,11 +1065,14 @@ export function NovelToComicPanel({
 
       const updated: PanelDraftV3 = {
         ...panel,
+        previousImageUrl: panel.imageUrl || panel.previousImageUrl,
         imageUrl: data.panelImage.imageUrl,
         provider: data.panelImage.model || data.panelImage.provider,
         seed: data.panelImage.seed,
         facesCount: Array.isArray(data.panelImage.faces) ? data.panelImage.faces.length : 0,
         bubbles: Array.isArray(data.placedBubbles) ? data.placedBubbles : panel.bubbles,
+        panelReview: Array.isArray(data.panelReview) ? data.panelReview : [],
+        directionTrace: data.directionTrace || undefined,
       };
 
       setPanels((prev) => prev.map((p, i) => (i === idx ? updated : p)));
@@ -1017,7 +1089,7 @@ export function NovelToComicPanel({
   const refinePanelDirect = async (
     panel: PanelDraftV3,
     idx: number,
-    unloadAfter = true
+    unloadAfter = false
   ): Promise<PanelDraftV3 | null> => {
     if (!panel.imageUrl) {
       toast.error(`Khung #${idx + 1} chưa có ảnh để nâng nét.`);
@@ -1026,16 +1098,23 @@ export function NovelToComicPanel({
     setRenderingPanelIdx(idx);
     try {
       const skipIp = isWideOrSceneryPanel(panel);
-      const matchedAvatars = skipIp
+      const matchedChars = skipIp
         ? []
-        : matchCastCharactersForPanel(activeProject?.characters || [], panel, 2)
-            .map((c) => c.avatarUrl!)
-            .filter(Boolean);
+        : matchCastCharactersForPanel(activeProject?.characters || [], panel, 2);
+      const matchedAvatars = matchedChars.map((c) => c.avatarUrl!).filter(Boolean);
+      const timelineBinding = resolvePanelTimelineBinding(panel);
 
       const res = await fetch("/api/studio/novel-to-comic/render-panel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          projectId: activeProject?.id || undefined,
+          chapterId: targetComicChapterId || undefined,
+          traceId: `ui_ref_${Date.now().toString(36)}_p${panel.panelNumber}`,
+          eventId: timelineBinding.eventId,
+          timelineVersion: timelineBinding.timelineVersion,
+          panelNumber: timelineBinding.panelNumber,
+          visibleCharacterIds: matchedChars.map((c) => c.id),
           imagePromptEn: panel.imagePromptEn,
           negativePromptEn: panel.negativePromptEn,
           sceneType: panel.sceneType,
@@ -1318,9 +1397,9 @@ export function NovelToComicPanel({
               ...prev,
               { pageNumber: curPageNo, title: scriptRes.title, imageUrl: savedUrl },
             ]);
+            completedPages += 1;
+            totalRenderedPanels += renderedPanels.length;
           }
-          completedPages += 1;
-          totalRenderedPanels += renderedPanels.length;
         }
         rollingSummary = scriptRes.summaryVi || rollingSummary;
         if (rollingSummary) setPreviousSummaryVi(rollingSummary);
@@ -1328,7 +1407,11 @@ export function NovelToComicPanel({
 
       if (completedPages > 0 && pagesToBuild > 1) {
         toast.success(
-          `Đã hoàn thành ${completedPages}/${pagesToBuild} trang (${totalRenderedPanels} khung) kèm bong bóng thoại trong Kho của tôi!`
+          `Đã hoàn thành và lưu ${completedPages}/${pagesToBuild} trang (${totalRenderedPanels} khung) kèm bong bóng thoại trong Kho của tôi!`
+        );
+      } else if (completedPages === 0 && pagesToBuild >= 1) {
+        toast.error(
+          "Chưa lưu được trang nào vào Kho của tôi. Hãy kiểm tra lại Bộ truyện / Chap đích rồi bấm Lưu trang."
         );
       }
     } finally {
@@ -1383,10 +1466,16 @@ export function NovelToComicPanel({
         return null;
       }
 
+      const returnedChapterId = data.page?.chapterId as string | undefined;
+      if (returnedChapterId && !targetComicChapterId) {
+        setTargetComicChapterId(returnedChapterId);
+        currentTarget.current = { project: projectId, chapter: returnedChapterId };
+      }
+
       if ((currentTarget.current.project && currentTarget.current.project !== projectId) ||
-          currentTarget.current.chapter !== targetComicChapterId) {
+          (targetComicChapterId && currentTarget.current.chapter && currentTarget.current.chapter !== targetComicChapterId)) {
         await onProjectsChanged();
-        return null;
+        return data.composedImageUrl as string;
       }
       savedVersion.current = data.page?.updatedAt;
       const returnedPageId = data.page?.id || savedPageId;
@@ -2822,6 +2911,46 @@ export function NovelToComicPanel({
                           <Sparkles className="w-3.5 h-3.5" />
                           Nâng Siêu Nét (giữ bố cục)
                         </button>
+                      )}
+                      {panel.previousImageUrl && panel.previousImageUrl !== panel.imageUrl && (
+                        <button
+                          type="button"
+                          disabled={renderingAll || renderingPanelIdx !== null}
+                          onClick={() => {
+                            setPanels((prev) =>
+                              prev.map((p, i) =>
+                                i === idx
+                                  ? { ...p, imageUrl: p.previousImageUrl, previousImageUrl: p.imageUrl }
+                                  : p
+                              )
+                            );
+                            toast.info(`Đã hoàn tác ảnh khung #${panel.panelNumber}.`);
+                          }}
+                          data-testid={`undo-panel-btn-${panel.panelNumber}`}
+                          className={`w-full py-1 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 ${
+                            isDark
+                              ? "bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800"
+                              : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                          }`}
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          Hoàn tác ảnh trước
+                        </button>
+                      )}
+                      {Array.isArray(panel.panelReview) && panel.panelReview.length > 0 && (
+                        <div
+                          data-testid={`panel-review-box-${panel.panelNumber}`}
+                          className={`w-full p-2 rounded-lg border text-[11px] leading-snug ${
+                            isDark
+                              ? "bg-amber-950/40 border-amber-500/40 text-amber-200"
+                              : "bg-amber-50 border-amber-300 text-amber-900"
+                          }`}
+                        >
+                          <div className="font-bold mb-0.5">Hậu kiểm ({panel.panelReview.length} cảnh báo):</div>
+                          {panel.panelReview.map((f, fi) => (
+                            <div key={fi}>• {f.evidence || f.code}</div>
+                          ))}
+                        </div>
                       )}
                     </div>
 

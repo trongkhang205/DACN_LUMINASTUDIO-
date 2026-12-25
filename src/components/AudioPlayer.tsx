@@ -1571,6 +1571,45 @@ export function AudioPlayer({
         }, 180);
       }
 
+      // [V43.1-R09] Gửi mapping phân vai theo speakerId thật (lưu bền theo truyện), mốc resumeSegmentId và expectedRevision
+      const speakerVoiceMap: Record<string, string> = {};
+      if (multiVoice) {
+        const malePool = ["kokoro:manh_dung", "kokoro:hung_thinh", "kokoro:tuan_ngoc"];
+        let mCursor = 0;
+        const storyScope =
+          typeof window !== "undefined" ? window.location.pathname.split("/").filter(Boolean)[1] || chapterId : chapterId;
+        const storageKey = `lumina_speaker_voices_${storyScope}`;
+        try {
+          const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
+          if (saved && typeof saved === "object") Object.assign(speakerVoiceMap, saved);
+        } catch {}
+        const matches = content.matchAll(/(?:^|\n)\s*([A-ZÀ-Ỹ][\p{L}]{1,18}(?:\s+[A-ZÀ-Ỹ][\p{L}]{1,18})?)\s*(?:[:：]|(?:nói|bảo|đáp|hỏi|hét|gọi|thì thầm)\b)/gu);
+        for (const m of matches) {
+          const sp = m[1]?.trim();
+          if (sp && !speakerVoiceMap[sp]) {
+            speakerVoiceMap[sp] = malePool[mCursor++ % malePool.length];
+          }
+        }
+        try {
+          if (Object.keys(speakerVoiceMap).length > 0) {
+            localStorage.setItem(storageKey, JSON.stringify(speakerVoiceMap));
+          }
+        } catch {}
+      }
+
+      const savedRevKey = `lumina_audio_rev_${chapterId}`;
+      const savedSegKey = `lumina_audio_seg_${chapterId}`;
+      let resumeSegmentId: string | undefined;
+      let expectedRevision: string | undefined;
+      try {
+        const sSeg = localStorage.getItem(savedSegKey);
+        const sRev = localStorage.getItem(savedRevKey);
+        if (sSeg && sRev && startFromChunk > 0) {
+          resumeSegmentId = sSeg;
+          expectedRevision = sRev;
+        }
+      } catch {}
+
       const response = await fetch(`/api/translation/audio/${chapterId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1584,12 +1623,22 @@ export function AudioPlayer({
           emotionMode,
           multiVoice,
           startFromChunk,
+          speakerVoiceMap,
+          ...(resumeSegmentId && expectedRevision ? { resumeSegmentId, expectedRevision } : {}),
           text: content,
         }),
       });
 
       if (sessionId !== playSessionIdRef.current) return;
 
+      if (response.status === 409) {
+         const conflict = await response.json().catch(() => ({}));
+         try {
+           localStorage.removeItem(savedSegKey);
+           if (conflict.activeRevision) localStorage.setItem(savedRevKey, String(conflict.activeRevision));
+         } catch {}
+         throw new Error(conflict.error || "Bản dịch chương đã thay đổi — vui lòng bấm phát lại cho phiên bản mới.");
+      }
       if (!response.ok) {
          const err = await response.json().catch(()=>({}));
          throw new Error(err.error || "Lỗi khởi tạo AI Audio");
