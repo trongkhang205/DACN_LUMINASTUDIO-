@@ -1,4 +1,6 @@
 import glob
+from contextlib import contextmanager, nullcontext
+from gpu_gate import gpu_slot
 import os
 import sys
 import threading
@@ -86,12 +88,9 @@ def get_gpu_providers(prefer_gpu: bool = True) -> List[Any]:
     return ["CPUExecutionProvider"]
 
 
-def gpu_run_lock(active_provider: str, model_lock: threading.RLock) -> threading.RLock:
-    """
-    Chọn khóa phù hợp theo backend đang chạy:
-    - DirectML: dùng GPU_DML_LOCK chung (bảo vệ 100% chống 0xC0000005).
-    - CUDA / CPU: dùng khóa riêng của từng model (CTD & LaMa chạy ĐỒNG THỜI trên 2 CUDA stream khác nhau!).
-    """
-    if active_provider == "DmlExecutionProvider":
-        return GPU_DML_LOCK
-    return model_lock
+@contextmanager
+def gpu_run_lock(active_provider: str, model_lock: threading.RLock):
+    """Take the hardware slot first, then the provider-specific lock."""
+    slot = nullcontext() if active_provider == "CPUExecutionProvider" else gpu_slot("manga-inference")
+    with slot, (GPU_DML_LOCK if active_provider == "DmlExecutionProvider" else model_lock):
+        yield

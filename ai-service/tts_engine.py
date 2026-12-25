@@ -363,6 +363,20 @@ def _is_male_voice(voice: str) -> bool:
     )
 
 
+class _CompositeCancelEvent:
+    """[V34-B28] Cô lập cờ hủy tầng Kokoro: đọc cancel_event cha nhưng set() chỉ hủy riêng tầng Kokoro, không làm hỏng fallback Edge-TTS."""
+
+    def __init__(self, parent: Optional[threading.Event] = None):
+        self._parent = parent
+        self._local = threading.Event()
+
+    def is_set(self) -> bool:
+        return self._local.is_set() or (self._parent is not None and self._parent.is_set())
+
+    def set(self) -> None:
+        self._local.set()
+
+
 async def _try_kokoro_vi(
     clean_text: str,
     voice: str,
@@ -375,8 +389,8 @@ async def _try_kokoro_vi(
     if cancel_event is not None and cancel_event.is_set():
         return b"", 0, "", []
     speed_float = max(0.80, min(1.25, 1.0 + rate_pct / 100.0))
-    # [V18-GĐ4] Gắn tier_cancel riêng để khi timeout 10s hoặc CancelledError, thread Kokoro dừng ngay, không giữ _INFER_LOCK!
-    tier_cancel = cancel_event if cancel_event is not None else threading.Event()
+    # [V34-B28] Dùng _CompositeCancelEvent tách biệt khỏi cancel_event cha -> timeout 10s chỉ dừng Kokoro, KHÔNG hủy fallback Edge-TTS!
+    tier_cancel = _CompositeCancelEvent(cancel_event)
     async with _get_onnx_semaphore():
         if tier_cancel.is_set():
             return b"", 0, "", []
@@ -481,7 +495,7 @@ async def synthesize_tts(
         -> Tầng 3: Piper ONNX (~0.35s)
         -> Tầng 4: Google TTS
     - Quốc tế `en / ja / fr / es`:
-      Tầng 1: Edge-TTS (4.2s) -> Tầng 2: Kokoro-82M INT8 ONNX nạp lười (~0.5s) -> Tầng 3: Google TTS
+      Ưu tiên Kokoro Multi khi prefer_local, còn lại ưu tiên Edge. Google TTS dự phòng.
     - Quốc tế `zh-CN / zh-TW / ko / de / ru / th / id`:
       Tầng 1: Edge-TTS (4.5s + cooldown 90s) -> Tầng 2: Google TTS (~0.4s)
     """
@@ -500,7 +514,9 @@ async def synthesize_tts(
     max_end_ms = 0
     used_engine = ""
 
-    if lang == "vi":
+    if skip_tag == "google_only":
+        pass
+    elif lang == "vi":
         edge_vi_voice = "vi-VN-NamMinhNeural" if is_male else "vi-VN-HoaiMyNeural"
         if prefer_local:
             # Tầng 1: Kokoro-Vietnamese 24kHz (Studio cục bộ, 0 mạng + mốc thời gian sóng âm thật từng câu!)
@@ -553,13 +569,32 @@ async def synthesize_tts(
                     audio_bytes, audio_mime, max_end_ms = wav, "audio/wav", dur
                     used_engine = "piper:vi_VN-vais1000"
     else:
-        # 10 ngôn ngữ quốc tế:
-        if cancel_event is not None and cancel_event.is_set():
-            raise asyncio.CancelledError("TTS client disconnected")
-        if skip_tag != "edge":
-            ab, bnd, mend, eng = await _try_edge(clean_text, voice, safe_rate, safe_pitch, lang)
-            if ab:
-                audio_bytes, boundaries, max_end_ms, used_engine = ab, bnd, mend, eng
+        tiers = ("kokoro", "edge") if prefer_local else ("edge", "kokoro")
+        for tier in tiers:
+            if cancel_event is not None and cancel_event.is_set():
+                raise asyncio.CancelledError("TTS client disconnected")
+            if audio_bytes:
+                break
+            if tier == skip_tag:
+                continue
+            if tier == "edge":
+                ab, bnd, mend, eng = await _try_edge(clean_text, voice, safe_rate, safe_pitch, lang)
+                if ab:
+                    audio_bytes, boundaries, max_end_ms, used_engine = ab, bnd, mend, eng
+                continue
+            try:
+                from kokoro_multi_engine import supports_kokoro_multi, synthesize_kokoro_multi
+                if supports_kokoro_multi(lang):
+                    k_speed = max(0.75, min(1.30, 1.0 + rate_pct / 100.0))
+                    wav, dur, vname = await asyncio.wait_for(
+                        asyncio.to_thread(synthesize_kokoro_multi, clean_text, lang, k_speed, is_male),
+                        timeout=12.0,
+                    )
+                    if wav:
+                        audio_bytes, audio_mime, max_end_ms = wav, "audio/wav", dur
+                        used_engine = f"kokoro-multi:{vname or lang}"
+            except Exception as kme:
+                print(f"[TTS/Kokoro-Multi] fallback failed: {str(kme)[:100]}")
 
     # Lưới an toàn cuối cùng (Google TTS ~0.3s — dừng ngay nếu client đã hủy!)
     if cancel_event is not None and cancel_event.is_set():

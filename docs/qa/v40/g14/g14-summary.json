@@ -1,0 +1,58 @@
+{
+  "qaBuild": "web-WG6fjy",
+  "buildId": "3G4w-rspMNHFSRq7nNmSu",
+  "projectId": "817374c0-1f13-4e81-a0aa-8a0b5030c7c0",
+  "projectTitle": "Chuyến tàu lúc 0 giờ 17",
+  "isPublic": false,
+  "characters": {
+    "an": {
+      "id": "f30e344a-b974-40c1-bb16-0b765680d862",
+      "ref": "/api/uploads/studio/08095b8e-b405-4b4c-bfcd-167d6bb08020/g14_ref_an_817374c0.jpg"
+    },
+    "minh": {
+      "id": "ac82c7d7-3b86-411a-bc78-eaa0f127c8f3",
+      "ref": "/api/uploads/studio/08095b8e-b405-4b4c-bfcd-167d6bb08020/g14_ref_minh_817374c0.jpg"
+    }
+  },
+  "chapters": {
+    "chap1": {
+      "id": "d6a132be-9e13-4c6f-a01b-85ea7f9cce50",
+      "title": "Tấm vé không có ga đến",
+      "pages": 15,
+      "elapsedMs": 144956
+    },
+    "chap2": {
+      "id": "48d09a37-94e4-404d-9b02-e55c371cd06f",
+      "title": "Mười bảy phút để trở về",
+      "basePages": 15,
+      "appendPages": 3,
+      "totalPages": 18,
+      "baseMs": 129468,
+      "appendMs": 28457,
+      "appendJobId": "9b50563d-0eac-4b2c-9baa-aec6e431b970"
+    }
+  },
+  "totalPages": 33,
+  "first30Preserved": true,
+  "canvasEditPage15": {
+    "beforeBubbleText": "Nghe chị nói đây An — tuyệt đối không được kéo cần chuyển ray!",
+    "afterBubbleText": "An ơi, nghe kỹ đây — tuyệt đối KHÔNG được kéo cần chuyển ray!"
+  },
+  "hardware": {
+    "peakVramMiB": 6438,
+    "peakGpuTempC": 78,
+    "peakRamMiB": 12654,
+    "totalRetries": 0
+  },
+  "readerChecks": {
+    "desktopCheck": {
+      "totalImgs": 33,
+      "brokenImgs": 0,
+      "overflowPx": 0
+    },
+    "mobileCheck": {
+      "overflowPx": 0
+    }
+  },
+  "demosUnchanged": true
+}

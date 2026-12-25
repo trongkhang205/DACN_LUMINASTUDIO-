@@ -1,0 +1,24 @@
+# Gói 05 · Hàng đợi, GPU và tiến trình Windows
+
+## Phạm vi
+
+- `scripts/windows/lumina.ps1` quản lý web, worker, relay, AI và renderer. Chỉ khởi động Ollama khi chưa có dịch vụ trên 11434. Ghi PID, thời điểm và đường dẫn vào `backups/service`. Khi dừng, ngừng web, yêu cầu worker dừng tại mốc an toàn rồi xả và đóng tiến trình thuộc phiên. Không dùng taskkill theo tên hoặc cổng. Lệnh `status` chỉ đọc thông tin phiên.
+- Worker độc lập dùng cùng giao dịch nhận việc với web. Kiểm tra SQL và tình trạng renderer, model trước khi lấy việc. Khoảng kiểm tra 3 giây, heartbeat 15 giây, quá 90 giây chuyển PAUSED. GET chỉ quan sát. JSON lỗi phải được xác minh trước khi chạy lại. Khi chạy Next riêng lẻ, các POST và PATCH vẫn có thể đánh thức worker, chưa có tiến trình kiểm tra định kỳ.
+- Các lệnh Ollama từ `gemini.ts`, `chapter-ai.ts`, `image-gen.ts`, `key_router.py` và `translator.py` đi qua relay loopback 18093 khi chạy bằng launcher. Relay chờ backend 11434 trả xong cả khi client đã bỏ kết nối. Nếu không chắc yêu cầu đã kết thúc, tệp `ollama.pending` chặn lượt mới. Kiểm tra tiến trình Ollama và xác nhận suy luận đã dừng trước khi xử lý mốc này. Không tự xóa theo thời gian.
+- `gpu_host.py` nạp renderer ngoài repo với lớp bao ASGI cho preencode, generate, refine. Khi đã có khóa, nhánh xả Ollama gọi trực tiếp để tránh tự chờ. Giữ khóa nội bộ của renderer. Máy chủ AI khóa lúc nạp, suy luận CTD, RT-DETR, LaMa và MangaOCR. TTS Kokoro dùng CPU. NMS, ghép ảnh và tác vụ CPU không chiếm khóa. Chỉ các tiến trình chạy qua launcher sử dụng chung cơ chế này. Ứng dụng bên ngoài có thể dùng GPU độc lập.
+
+## Kiểm chứng
+
+- `backups/g05-red.log` tái hiện 3 ca lỗi danh sách, tiếp tục tác vụ và health. `scripts/qa/v39_gpu_test.py` đạt 2/2 ca cắt kết nối và trạng thái backend chưa rõ với máy chủ nội bộ giả lập.
+- `scripts/qa/v39-supervisor.ps1` chạy bản sao bộ quản lý với dịch vụ Node giả trong thư mục riêng. Lần đầu Windows chưa trả đường dẫn khi tiến trình mới tạo, đã sửa dựa trên đường dẫn tuyệt đối đã dùng để khởi động. Lượt sau xác minh thời điểm và đường dẫn, tự khởi động lại PID 4556 thành 31640 rồi dừng đúng tiến trình. Không khởi động production.
+- Lượt GPU đầu phát hiện FastAPI trả 500 do mảng NumPy `_segCrop` trong kết quả OCR. Giữ mảng cho xử lý ảnh nội bộ và loại các trường tạm trước khi trả JSON. Phát hiện Ollama nhận khóa khi toàn GPU còn 7.418 MiB. Bổ sung bước xả renderer khi đổi loại tác vụ.
+- Lượt `gpu-kAxGtT` trên RTX 4060, SDXL Draft 640×832 seed 39205, `lumina-story:4b`, ONNX CUDA. Sáu lượt nhận khóa và nhả khớp, không chồng. Thời gian sử dụng lần lượt 20.277, 4.134, 30.715, 38, 63 và 3.725 ms. Đã giải phóng mô hình QA. OCR thử gọi dự phòng bên ngoài và bị lớp cô lập QA chặn. Đã bổ sung kiểm tra chế độ cục bộ tại nhánh OCR. Kiểm tra dịch dùng bóng có chữ mẫu, không đánh giá chất lượng nhận diện.
+
+- Lượt GPU sau sửa `gpu-WUul7w` trong `backups/g05-gpu3.log` thành công, OCR không gọi ra ngoài, 6/6 cặp vào/ra, không trùng thời gian. Renderer chạy 21.222 ms, Ollama chờ 21.297 ms rồi chạy 4.007 ms, nạp manga chờ 25.406 ms rồi chạy 32.389 ms, hai lượt suy luận 65 và 39 ms, Ollama cuối 4.727 ms. Bộ nhớ toàn máy lúc nhận khóa lần lượt 450, 5.822, 504, 1.728, 2.030 và 2.118 MiB. Đây là mẫu tại thời điểm vào, chưa đo đỉnh. Ollama QA còn 0 model sau dọn.
+- Sau rà soát, mọi lần ghi của worker kiểm tra hạn giữ việc ngay tại câu lệnh SQL. Relay ngừng nhận yêu cầu và đợi các luồng đang làm việc kể cả khi dùng Ollama có sẵn. Health báo chặn GPU nếu còn dấu đang xử lý mà khóa đã trống. Kiểm thử Python mở rộng 2/2, có ngắt client và tắt relay trước khi backend trả lời. Supervisor thử lại PID 21376 → 15548 rồi dừng đúng dịch vụ. Không chấm chất lượng ảnh trong ca đồng thời.
+- Lượt thử restart đầu vướng thời điểm đăng nhập. Lượt kế xác nhận hành vi nhưng đếm 3 tác vụ thử trước khi dọn. Sau sửa thứ tự dọn, `g05-restart3` đạt, heartbeat 15.031 ms. Bản sau rà soát `web-f5oTd7`, build DvG9Aur529vQZq0epriHB. Lệnh `node scripts/qa/v39-restart.mjs 20261223_112235_40fcc0fbcd --base-url http://127.0.0.1:3098` exit 0. Khi Chromium đóng, renderer mô phỏng chậm, job quá hạn, chủ động dừng và payload hỏng đều PAUSED. Job hợp lệ chỉ nâng trang thứ hai, giữ ID cả hai trang, heartbeat 15.030 ms.
+- tsc, 231/231 Vitest (31 tệp), py_compile 21 tệp AI gồm gpu_gate mới, 2 renderer và wrapper, build đều exit 0. Lint giữ 3 lỗi và 94 cảnh báo chờ Gói 07. 10/10 màn hình Chromium, 491 ảnh và 7 trang, hai demo nguồn và QA không đổi. Sau dọn không còn cổng QA, 367 MiB và 35% với Brave PID 29484, chưa về 0. Mã lưu `backups/g05-drain-code.zip`, kiểm tra 27 tệp.
+
+## Quay lui
+
+Dừng bằng launcher của đúng phiên. Khi chưa xác nhận hết việc GPU, tạm dừng nhận việc. Giữ checkpoint, không đưa PAUSED về QUEUED tự động. Nếu quay lại bản trước, giữ một worker duy nhất và tránh chạy luồng dịch ảnh cùng lúc vẽ.

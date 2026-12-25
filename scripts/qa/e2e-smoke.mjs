@@ -1,6 +1,6 @@
 /**
  * [V19-Tests] Reusable E2E Smoke Suite (chạy qua `npm run test:e2e`)
- * Tự khởi động server cô lập Next.js (:3098) + Python AI (:8002) (không chạm :3000/:8001 production),
+ * Tự khởi động server cô lập Next.js (:3098) + Python AI (:8099) (không chạm :3000/:8001/:8002 production),
  * kiểm thử toàn diện: SSR/ISR, Bảo mật SSRF/Auth, Bulkhead /health, ChapterTranslation Multi-Lang DB Cache,
  * UserSettings 401 guard, NMT 429 Circuit-Breaker, Chatbot, và trình duyệt Chrome thật (Desktop + Mobile 390px).
  */
@@ -10,7 +10,7 @@ import path from "node:path";
 
 const APP_DIR = process.cwd();
 const WEB_PORT = 3098;
-const AI_PORT = 8002;
+const AI_PORT = 8099;
 const WEB_BASE = `http://127.0.0.1:${WEB_PORT}`;
 const AI_BASE = `http://127.0.0.1:${AI_PORT}`;
 
@@ -77,7 +77,7 @@ async function main() {
     await Promise.all([waitForUrl(`${AI_BASE}/health`, 30000), waitForUrl(`${WEB_BASE}/manifest.json`, 30000)]);
 
     // 1. AI Bulkhead Health & Auth Guard
-    await check("AI :8002 /health Bulkhead Telemetry (v2.2.0)", async () => {
+    await check(`AI :${AI_PORT} /health Bulkhead Telemetry (v2.4.0)`, async () => {
       const r = await fetch(`${AI_BASE}/health`);
       const j = await r.json();
       if (r.status !== 200 || !j.bulkheads?.gpu_manga || !j.bulkheads?.tts_cpu || !j.bulkheads?.crawler_io) {
@@ -86,7 +86,7 @@ async function main() {
       return j.bulkheads;
     });
 
-    await check("AI :8002 Kokoro-VI TTS with X-Internal-API-Key", async () => {
+    await check(`AI :${AI_PORT} Kokoro-VI TTS with X-Internal-API-Key`, async () => {
       const unauth = await fetch(`${AI_BASE}/api/v1/tts/edge`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -116,8 +116,8 @@ async function main() {
     }
 
     // 3. Security Guards
-    await check("SSRF Guard /api/proxy (127.0.0.1 -> 403)", async () => {
-      const r = await fetch(`${WEB_BASE}/api/proxy?url=${encodeURIComponent("http://127.0.0.1:8002/health")}`);
+    await check(`SSRF Guard /api/proxy (127.0.0.1:${AI_PORT} -> 403)`, async () => {
+      const r = await fetch(`${WEB_BASE}/api/proxy?url=${encodeURIComponent(`http://127.0.0.1:${AI_PORT}/health`)}`);
       if (r.status !== 403) throw new Error(`Expected 403, got ${r.status}`);
       return { status: r.status };
     });

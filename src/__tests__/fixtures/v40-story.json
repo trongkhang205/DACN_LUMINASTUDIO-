@@ -1,0 +1,226 @@
+{
+  "suiteId": "v40-g04-dev-story",
+  "projectId": "11111111-1111-4111-8111-111111111111",
+  "characters": [
+    {
+      "id": "22222222-2222-4222-8222-222222222201",
+      "name": "An",
+      "alias": "An Thợ Đồng Hồ",
+      "role": "Protagonist",
+      "relationVi": "Chị gái của Minh",
+      "pronounRuleVi": "An Thợ Đồng Hồ xưng 'chị' gọi Minh là 'em'; xưng 'cháu' gọi Ông An Ga là 'bác'",
+      "outfitVi": "Áo mưa vàng sẫm, găng da nâu",
+      "initialPropsVi": ["vé đồng cũ", "đèn bão đồng", "tuốc nơ vít bạc"]
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222202",
+      "name": "An",
+      "alias": "Ông An Trưởng Ga",
+      "role": "Supporting",
+      "relationVi": "Trưởng ga cũ gác tháp Bắc",
+      "pronounRuleVi": "Ông An Trưởng Ga xưng 'bác' gọi An Thợ Đồng Hồ và Minh là 'cháu'",
+      "outfitVi": "Áo khoác dạ xám đường sắt, mũ lưỡi trai đen",
+      "initialPropsVi": ["chìa khóa tháp Bắc", "sổ trực ban bìa da"]
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222203",
+      "name": "Minh",
+      "alias": "Minh Em Trai",
+      "role": "Deuteragonist",
+      "relationVi": "Em trai của An Thợ Đồng Hồ",
+      "pronounRuleVi": "Minh xưng 'em' gọi An Thợ Đồng Hồ là 'chị'; xưng 'cháu' gọi Ông An Ga là 'bác'",
+      "outfitVi": "Áo khoác xanh lam, ba lô vải bạt",
+      "initialPropsVi": ["máy ghi âm bạc", "3 quả pháo sáng xanh"]
+    }
+  ],
+  "foreignProjectCharacter": {
+    "projectId": "99999999-9999-4999-8999-999999999999",
+    "id": "88888888-8888-4888-8888-888888888888",
+    "name": "Kael",
+    "alias": "Kiếm Sĩ Ngoại Lai",
+    "propVi": "thanh kiếm sét đen"
+  },
+  "futureChapterFact": {
+    "chapterNumber": 3,
+    "forbiddenLeakVi": "Cầu Sắt Đen sụp xuống lòng sông lúc 05 giờ 30 sáng",
+    "forbiddenToken": "05 giờ 30"
+  },
+  "numberedBeats": [
+    {
+      "beatId": "beat-01",
+      "order": 1,
+      "text": "1. Lúc 23 giờ 45 phút đêm mưa lũ, An (An Thợ Đồng Hồ) đứng trước cửa ga Lâm Giang đã đóng cửa mười năm, cầm đèn bão đồng soi biển hiệu rỉ sét.",
+      "mustTime": "23 giờ 45",
+      "speakers": []
+    },
+    {
+      "beatId": "beat-02",
+      "order": 2,
+      "text": "2. Từ chiếc loa phát thanh cũ trên cột gỗ, giọng Minh rè rè vang lên: \"Chị ơi, tàu số 4 không dừng ở ga Nam, em đang ở toa cuối!\"",
+      "speakers": ["22222222-2222-4222-8222-222222222203"],
+      "negation": "không dừng ở ga Nam"
+    },
+    {
+      "beatId": "beat-03",
+      "order": 3,
+      "text": "3. Ông An (Ông An Trưởng Ga) bước ra từ hiên gác chắn, cảnh báo: \"Cháu đừng chạm vào tủ điện ngoài sân, dây dẫn đó chưa ngắt nguồn.\"",
+      "speakers": ["22222222-2222-4222-8222-222222222202"],
+      "negation": "đừng chạm vào tủ điện ngoài sân"
+    },
+    {
+      "beatId": "beat-04",
+      "order": 4,
+      "text": "4. An (An Thợ Đồng Hồ) đáp lễ phép: \"Bác mở giúp cháu phòng tín hiệu tháp Bắc, cháu có tấm vé đồng cũ của mẹ để lại.\"",
+      "speakers": ["22222222-2222-4222-8222-222222222201"]
+    },
+    {
+      "beatId": "beat-05",
+      "order": 5,
+      "text": "5. Ông An Trưởng Ga tra chìa khóa tháp Bắc vào ổ sắt, mở cánh cửa gỗ nặng dẫn lên 36 bậc cầu thang xoắn.",
+      "quantity": "36 bậc"
+    },
+    {
+      "beatId": "beat-06",
+      "order": 6,
+      "text": "6. Trên bàn điều khiển tầng hai, kim đồng hồ nhà ga đứng khựng đúng mốc 0 giờ 17 phút, không nhích thêm một giây nào.",
+      "mustTime": "0 giờ 17",
+      "negation": "không nhích thêm một giây"
+    },
+    {
+      "beatId": "beat-07",
+      "order": 7,
+      "text": "7. Minh nói qua tần số vô tuyến: \"Trong ba lô em còn đúng 3 quả pháo sáng xanh, không có pháo đỏ.\"",
+      "speakers": ["22222222-2222-4222-8222-222222222203"],
+      "quantity": "3 quả pháo sáng xanh",
+      "negation": "không có pháo đỏ"
+    },
+    {
+      "beatId": "beat-08",
+      "order": 8,
+      "text": "8. Gió lốc đập vỡ ô cửa kính phía Tây phòng tín hiệu, mảnh kính văng ngang bàn máy.",
+      "speakers": []
+    },
+    {
+      "beatId": "beat-09",
+      "order": 9,
+      "text": "9. Mảnh kính cứa rách mu bàn tay trái của An Thợ Đồng Hồ; cô rút khăn vải đỏ băng chặt vết thương ở tay trái.",
+      "injuryAdded": {
+        "characterId": "22222222-2222-4222-8222-222222222201",
+        "injuryVi": "rách mu bàn tay trái, quấn khăn vải đỏ"
+      }
+    },
+    {
+      "beatId": "beat-10",
+      "order": 10,
+      "text": "10. Ông An Trưởng Ga mở sổ trực ban bìa da, chỉ vào sơ đồ 2 nhánh đường ray cách nhau đúng 18 mét trước cầu Sắt Đen.",
+      "quantity": "18 mét"
+    },
+    {
+      "beatId": "beat-11",
+      "order": 11,
+      "text": "11. Ông An Trưởng Ga dặn kỹ: \"Cần gạt đỏ dẫn ra nhánh cầu gãy, cháu tuyệt đối không kéo cần gạt đỏ!\"",
+      "speakers": ["22222222-2222-4222-8222-222222222202"],
+      "negation": "không kéo cần gạt đỏ"
+    },
+    {
+      "beatId": "beat-12",
+      "order": 12,
+      "text": "12. An Thợ Đồng Hồ kiểm tra hộp tiếp điện: chỉ còn 1 viên pin đồng hoạt động, 2 khe pin bên cạnh đều trống rỗng.",
+      "quantity": "1 viên pin đồng"
+    },
+    {
+      "beatId": "beat-13",
+      "order": 13,
+      "text": "13. Cả hai chạy ra hành lang sắt nối sang cột ăng-ten ngoài vách vực sông Hồng giữa mưa trắng xóa.",
+      "speakers": []
+    },
+    {
+      "beatId": "beat-14",
+      "order": 14,
+      "text": "14. Một cơn gió giật mạnh làm chiếc đèn bão đồng tuột khỏi tay phải An Thợ Đồng Hồ, rơi thẳng xuống vực sông Hồng và mất hẳn.",
+      "propLost": {
+        "characterId": "22222222-2222-4222-8222-222222222201",
+        "propVi": "đèn bão đồng"
+      }
+    },
+    {
+      "beatId": "beat-15",
+      "order": 15,
+      "text": "15. Không còn đèn bão đồng, An Thợ Đồng Hồ phải mò mẫm trong bóng tối bằng ánh chớp và tay trái vẫn quấn khăn đỏ.",
+      "negation": "Không còn đèn bão đồng"
+    },
+    {
+      "beatId": "beat-16",
+      "order": 16,
+      "text": "16. Minh bắn quả pháo sáng xanh thứ nhất lên bầu trời cách tháp Bắc 400 mét; còn lại 2 quả pháo sáng xanh.",
+      "quantity": "2 quả pháo sáng xanh"
+    },
+    {
+      "beatId": "beat-17",
+      "order": 17,
+      "text": "17. Qua ánh pháo xanh, Ông An Trưởng Ga nhận ra đầu máy số 4 đang trôi không đèn pha về phía ngã ba ray.",
+      "negation": "không đèn pha"
+    },
+    {
+      "beatId": "beat-18",
+      "order": 18,
+      "text": "18. Minh hét vào máy ghi âm bạc: \"Phanh tay ở toa cuối bị kẹt chốt sắt, em chưa mở được van xả khí!\"",
+      "speakers": ["22222222-2222-4222-8222-222222222203"],
+      "negation": "chưa mở được van xả khí"
+    },
+    {
+      "beatId": "beat-19",
+      "order": 19,
+      "text": "19. An Thợ Đồng Hồ KHÔNG kéo cần gạt đỏ mà gài chốt khóa bạc để giữ tàu ở đường ray nhánh phụ an toàn.",
+      "negation": "KHÔNG kéo cần gạt đỏ"
+    },
+    {
+      "beatId": "beat-20",
+      "order": 20,
+      "text": "20. Mạch truyền thanh bị đứt một đoạn đồng dài 4 xăng-ti-mét ngay trên hộp cầu chì.",
+      "quantity": "4 xăng-ti-mét"
+    },
+    {
+      "beatId": "beat-21",
+      "order": 21,
+      "text": "21. An Thợ Đồng Hồ đặt tấm vé đồng cũ ép vào khe cầu chì để nối thông dòng điện tín hiệu trong 17 giây.",
+      "quantity": "17 giây"
+    },
+    {
+      "beatId": "beat-22",
+      "order": 22,
+      "text": "22. Tấm vé đồng nóng chảy dính chặt vào cầu chì và biến dạng hoàn toàn, không thể rút ra được nữa.",
+      "propLost": {
+        "characterId": "22222222-2222-4222-8222-222222222201",
+        "propVi": "vé đồng cũ"
+      }
+    },
+    {
+      "beatId": "beat-23",
+      "order": 23,
+      "text": "23. Tín hiệu đèn xanh ở cột phân luồng bật sáng, hướng dẫn Minh xoay tuốc nơ vít xả van khí khẩn cấp ở toa cuối.",
+      "speakers": []
+    },
+    {
+      "beatId": "beat-24",
+      "order": 24,
+      "text": "24. Đoàn tàu số 4 phanh ken két trên ray ướt, dừng lại cách mép cầu Sắt Đen đúng 12 mét khi đồng hồ nhảy sang 0 giờ 18 phút.",
+      "mustTime": "0 giờ 18",
+      "quantity": "12 mét"
+    },
+    {
+      "beatId": "beat-25",
+      "order": 25,
+      "text": "25. Minh nhảy xuống sân ga ôm chầm lấy chị; An Thợ Đồng Hồ khẽ nâng bàn tay trái còn quấn khăn đỏ nói: \"Chị em mình về nhà thôi.\"",
+      "speakers": ["22222222-2222-4222-8222-222222222201"]
+    }
+  ],
+  "openPromptCase": {
+    "promptVi": "Một người thợ sửa đồng hồ nhận được tín hiệu cầu cứu từ chuyến tàu đêm đã ngừng chạy mười năm trước giữa cơn lũ lớn.",
+    "sourceText": null,
+    "unresolvedHooksVi": [
+      "Ai đã phát tín hiệu cầu cứu từ đoàn tàu số 4 sau mười năm ngừng chạy?",
+      "Vì sao kim đồng hồ nhà ga dừng cứng ở mốc 0 giờ 17 phút?"
+    ]
+  }
+}

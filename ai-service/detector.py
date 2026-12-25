@@ -8,12 +8,22 @@ import cv2
 import numpy as np
 from PIL import Image
 from dotenv import load_dotenv
-from key_router import get_rotated_gemini_keys, make_gemini_client, get_openai_key
+from key_router import (
+    get_rotated_gemini_pairs,
+    make_gemini_client,
+    get_openai_key,
+    is_in_cooldown,
+    mark_cooldown,
+    is_key_model_in_cooldown,
+    mark_key_model_cooldown,
+    is_local_only_mode,
+)
 
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 load_dotenv()
 
 _rapid_lock = threading.Lock()
+_rapid_infer_lock = threading.Lock()
 _rapid_engine = None
 
 
@@ -441,7 +451,8 @@ def detect_bubbles_rapidocr(img: np.ndarray, source_lang: str = "auto") -> List[
         return []
 
     try:
-        res, _ = engine(img)
+        with _rapid_infer_lock:
+            res, _ = engine(img)
         if not res:
             return []
 
@@ -507,8 +518,8 @@ def detect_bubbles_rapidocr(img: np.ndarray, source_lang: str = "auto") -> List[
 
         return _cluster_ocr_lines(img, raw_lines)
     except Exception as e:
-        print(f"[Detector/RapidOCR] Error: {e}")
-        return []
+        # [] is reserved for successful inference without a dialogue region.
+        raise RuntimeError("RapidOCR inference failed") from e
 
 
 def detect_bubbles_opencv(image_input, min_area: int = 800, max_area_ratio: float = 0.45) -> List[Dict[str, Any]]:
@@ -593,49 +604,64 @@ If there is no dialogue text, return []."""
 
     response_text = None
 
-    # 1. Gemini Vision trên v1beta (khắc phục lỗi 400 JSON mode on v1)
-    api_keys = get_rotated_gemini_keys()
-    if api_keys:
+    # 1. Gemini Vision trên v1beta dùng đúng danh sách model còn sống + cooldown từ key_router (0 spam 404!)
+    if is_local_only_mode():
+        return []
+
+    gemini_pairs = [
+        (k, m)
+        for (k, m) in get_rotated_gemini_pairs()
+        if not is_in_cooldown(f"gemini-model:{m}") and not is_key_model_in_cooldown(k, m)
+    ]
+    if gemini_pairs:
         try:
             from google.genai import types
 
-            models = ["gemini-2.5-flash", "gemini-2.0-flash"]
-            for m in models:
-                for api_key in api_keys:
-                    try:
-                        client = make_gemini_client(api_key)
-                        cfg_kw: Dict[str, Any] = {
-                            "response_mime_type": "application/json",
-                            "temperature": 0.1,
-                        }
-                        if "2.5" in m:
-                            cfg_kw["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
-                        resp = client.models.generate_content(
-                            model=m,
-                            contents=[
-                                types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
-                                prompt,
-                            ],
-                            config=types.GenerateContentConfig(**cfg_kw),
-                        )
-                        if resp and resp.text:
-                            response_text = resp.text.strip()
-                            break
-                    except Exception as err:
-                        print(f"[Detector/Gemini] Model {m} failed: {str(err)[:140]}")
-                if response_text:
+            attempts = 0
+            for api_key, m in gemini_pairs:
+                if attempts >= 2:
                     break
+                attempts += 1
+                try:
+                    client = make_gemini_client(api_key, timeout_ms=9000)
+                    cfg_kw: Dict[str, Any] = {
+                        "response_mime_type": "application/json",
+                        "temperature": 0.1,
+                    }
+                    if "2.5" in m:
+                        cfg_kw["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+                    resp = client.models.generate_content(
+                        model=m,
+                        contents=[
+                            types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
+                            prompt,
+                        ],
+                        config=types.GenerateContentConfig(**cfg_kw),
+                    )
+                    if resp and resp.text:
+                        response_text = resp.text.strip()
+                        break
+                except Exception as err:
+                    err_s = str(err)
+                    if "404" in err_s or "NOT_FOUND" in err_s:
+                        mark_key_model_cooldown(api_key, m, 3600.0)
+                        mark_cooldown(f"gemini-model:{m}", 3600.0)
+                    elif "503" in err_s or "UNAVAILABLE" in err_s:
+                        mark_cooldown(f"gemini-model:{m}", 45.0)
+                    elif "429" in err_s or "RESOURCE_EXHAUSTED" in err_s:
+                        mark_key_model_cooldown(api_key, m, 90.0)
+                    print(f"[Detector/Gemini] Model {m} failed: {err_s[:140]}")
         except Exception as e:
             print(f"[Detector/Gemini] Error: {e}")
 
-    # 2. Fallback sang OpenAI gpt-4o-mini Vision khi Gemini 503/429
+    # 2. Fallback sang OpenAI gpt-4o-mini Vision khi Gemini 503/429 (tôn trọng cooldown 24h nếu hết credit!)
     openai_key = get_openai_key()
-    if not response_text and openai_key:
+    if not response_text and openai_key and not is_in_cooldown("openai"):
         try:
             from openai import OpenAI
 
             b64 = base64.b64encode(img_bytes).decode("utf-8")
-            oai = OpenAI(api_key=openai_key)
+            oai = OpenAI(api_key=openai_key, timeout=12.0)
             resp = oai.chat.completions.create(
                 model="gpt-4o-mini",
                 messages=[
@@ -652,7 +678,12 @@ If there is no dialogue text, return []."""
             )
             response_text = (resp.choices[0].message.content or "").strip()
         except Exception as oe:
-            print(f"[Detector/OpenAI] Vision fallback failed: {str(oe)[:140]}")
+            oe_s = str(oe)
+            if "credits" in oe_s.lower() or "insufficient_quota" in oe_s.lower() or "billing" in oe_s.lower():
+                mark_cooldown("openai", 86400.0)
+            elif "429" in oe_s:
+                mark_cooldown("openai", 300.0)
+            print(f"[Detector/OpenAI] Vision fallback failed: {oe_s[:140]}")
 
     if not response_text:
         return []
@@ -697,7 +728,8 @@ def ocr_crop_rapidocr(img: np.ndarray, x: int, y: int, bw: int, bh: int) -> str:
     if x2 - x1 < 8 or y2 - y1 < 8:
         return ""
     try:
-        res, _ = engine(img[y1:y2, x1:x2])
+        with _rapid_infer_lock:
+            res, _ = engine(img[y1:y2, x1:x2])
         if not res:
             return ""
         parts = [(item[1] or "").strip() for item in res if item and len(item) >= 3 and float(item[2]) >= 0.25]
@@ -732,7 +764,8 @@ def ocr_bubbles_rapidocr_page(img: np.ndarray, bubbles: List[Dict[str, Any]]) ->
     sc = min(1.0, 1024.0 / max(1, h, w))
     work = cv2.resize(img, (max(1, int(w * sc)), max(1, int(h * sc))), interpolation=cv2.INTER_AREA) if sc < 1.0 else img
     try:
-        res, _ = engine(work)
+        with _rapid_infer_lock:
+            res, _ = engine(work)
     except Exception:
         return
     if not res:
@@ -806,11 +839,14 @@ def detect_bubbles(image_input, source_lang: str = "ja", quality_mode: str = "fa
             found = detect_bubbles_v11_onnx(slice_img, source_lang=source_lang)
         if not found and (not use_v11 or len(slices) == 1):
             found = detect_bubbles_rapidocr(slice_img, source_lang=source_lang)
-        # Chỉ fallback Vision/OpenCV trên lát đơn khi cục bộ không tìm ra
-        if not found and (not use_v11 and not rapid_available or len(slices) == 1):
+        # Chỉ fallback Vision/OpenCV khi CẢ HAI bộ nhận diện cục bộ (V11-ONNX & RapidOCR) không khả dụng!
+        # Nếu V11-ONNX + RapidOCR đều đã chạy và xác nhận 0 chữ -> trang minh họa không thoại (0% tạo khung ảo & 0ms tốn Cloud Vision!)
+        if not found and not use_v11 and not rapid_available:
             found = detect_bubbles_vision(slice_img, source_lang=source_lang, quality_mode=quality_mode)
-        if not found and (not use_v11 and not rapid_available or len(slices) == 1):
+        if not found and not use_v11 and not rapid_available:
             found = detect_bubbles_opencv(slice_img)
+            if not found:
+                raise RuntimeError("No OCR engine could verify this slice")
 
         for b in found:
             scaled_polys = []

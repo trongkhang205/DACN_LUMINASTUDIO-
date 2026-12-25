@@ -1,0 +1,21 @@
+1. Sáng tác truyện chữ và truyện tranh
+
+Người dùng có thể tự viết chương truyện, nhập ý tưởng để AI gợi ý nội dung hoặc chọn một đoạn truyện chữ để chuyển thể. Trong Xưởng sáng tạo, người dùng chọn phong cách hình ảnh, số trang và bố cục khung tranh. Với chương dài, người dùng có thể xem lại các cảnh dự kiến trước khi tạo hình.
+
+2. Dịch văn bản và trang truyện
+
+Người dùng có thể nhập văn bản để dịch nhanh hoặc chọn dịch theo ngữ cảnh. Đối với truyện tranh, hệ thống hỗ trợ nhận dạng chữ từ ảnh và dịch theo từng bóng thoại. Người dùng có thể đối chiếu câu gốc với bản dịch và sửa tên riêng, cách xưng hô hoặc câu chưa đúng nghĩa.
+
+3. Biên tập trang truyện
+
+Trình biên tập hiển thị danh sách trang, ảnh của trang đang chọn và nội dung từng bóng thoại. Người dùng có thể rút gọn câu quá dài, di chuyển vùng chữ, điều chỉnh cách trình bày, xem ảnh hoàn chỉnh và tải trang dưới dạng PNG.
+
+4. Nghe truyện và phân giọng
+
+Người dùng có thể nghe nội dung truyện chữ hoặc nghe các câu thoại trên trang truyện tranh. Với truyện có thông tin phân vai, người dùng có thể chọn giọng cho người dẫn chuyện và từng nhân vật, thay đổi tốc độ đọc và nghe lại từng câu.
+
+5. Quản lý và đọc tác phẩm
+
+Người dùng có thể lưu tác phẩm theo dự án, mở lại để chỉnh sửa và chia sẻ tác phẩm qua khu vực cộng đồng. Trình đọc hỗ trợ xem truyện tranh theo từng trang hoặc cuộn dọc.
+
+Ví dụ, với bộ truyện mẫu Phá Vây Hủy Diệt, người dùng có thể mở ba trang truyện trong trình biên tập, chọn một câu thoại ở trang đầu và xem danh sách giọng đọc theo vai. Các ảnh sản phẩm kèm theo minh họa trực tiếp những thao tác này.

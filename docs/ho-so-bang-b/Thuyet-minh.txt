@@ -1,0 +1,88 @@
+LuminaNovel - Nền tảng sáng tác, dịch thuật và lồng tiếng truyện tranh, tiểu thuyết bằng AI
+
+1. Nội dung và ý tưởng
+
+Khi dịch một trang truyện tranh, người dịch phải đọc chữ trong từng bóng thoại, xác định ai đang nói, chọn cách xưng hô rồi đặt lời dịch trở lại ảnh. Một câu dịch đúng nghĩa vẫn có thể quá dài so với khung thoại. Nếu muốn làm thêm bản nghe, người làm truyện còn phải sắp xếp thứ tự lời thoại và chọn giọng cho từng nhân vật.
+
+Nhóm xây dựng LuminaNovel để người dùng có thể làm các việc này trên cùng một trang web. Ý tưởng chính là giữ lời thoại dưới dạng văn bản có thể chỉnh sửa, gắn với vị trí của nó trên trang truyện. Khi cần đổi một câu, người dùng có thể tìm đúng bóng thoại, sửa câu chữ, xem lại cách trình bày và nghe thử.
+
+Sản phẩm có hai hướng sử dụng. Với truyện có sẵn, người dùng đưa ảnh trang truyện vào để nhận dạng chữ, dịch và biên tập. Với truyện tự sáng tác, người dùng có thể bắt đầu từ một ý tưởng hoặc chương truyện chữ, dùng AI hỗ trợ xây dựng kịch bản và tạo bản nháp truyện tranh.
+
+Nhóm hướng đến người tự sáng tác, nhóm dịch nhỏ và độc giả muốn vừa đọc vừa nghe. Trong quá trình thử nghiệm, nhóm nhận thấy AI có thể dịch sai một từ quan trọng hoặc nhầm cách xưng hô. Vì vậy, người dùng vẫn là người duyệt nội dung trước khi lưu hoặc chia sẻ tác phẩm.
+
+2. Cơ sở lý thuyết và công nghệ sử dụng
+
+LuminaNovel kết hợp xử lý ảnh, xử lý ngôn ngữ tự nhiên, sinh ảnh và tổng hợp tiếng nói.
+
+Với truyện tranh, hệ thống xác định vùng chứa chữ trên trang rồi dùng kỹ thuật nhận dạng ký tự quang học (OCR) để chuyển phần chữ trong ảnh thành văn bản. Vị trí của từng vùng được giữ lại để đặt lời dịch vào đúng chỗ. Khi cần thay chữ gốc, hệ thống dùng mô hình LaMa để ước lượng phần nền bị chữ che khuất. Ở những vùng có nhiều nét vẽ, kết quả có thể bị lem hoặc mất chi tiết nên người dùng cần xem lại.
+
+Với văn bản, mô hình ngôn ngữ nhận câu nguồn và yêu cầu của người dùng để tạo bản dịch hoặc gợi ý nội dung. Nhóm sử dụng Ollama để chạy mô hình lumina-story:4b trên máy cục bộ. Một số chức năng có thể sử dụng dịch vụ AI trực tuyến tùy cấu hình. Phần tạo tranh sử dụng mô hình thuộc họ SDXL để dựng hình theo mô tả của từng khung.
+
+Phần lồng tiếng dùng kỹ thuật chuyển văn bản thành tiếng nói (TTS). Hệ thống đọc lần lượt các câu thoại theo giọng được chọn cho từng vai. Một trong các lựa chọn là Kokoro-VI, có thể tổng hợp giọng tiếng Việt trên máy cục bộ.
+
+Nhóm xây dựng giao diện và các chức năng web bằng Next.js, React và TypeScript. Các dịch vụ xử lý AI sử dụng Python. Dữ liệu về tác phẩm, chương, trang truyện và nhân vật được quản lý bằng SQL Server thông qua Prisma.
+
+Máy thử nghiệm của nhóm có 16 GB RAM và GPU RTX 4060 Laptop với 8 GB bộ nhớ đồ họa. Nhóm cho các tác vụ nặng dùng chung GPU chạy lần lượt để hạn chế tình trạng hết bộ nhớ. Vì vậy, người dùng có thể phải chờ khi hệ thống đang tạo tranh.
+
+3. Chức năng chính của sản phẩm
+
+1. Sáng tác truyện chữ và truyện tranh
+
+Người dùng có thể tự viết chương truyện, nhập ý tưởng để AI gợi ý nội dung hoặc chọn một đoạn truyện chữ để chuyển thể. Trong Xưởng sáng tạo, người dùng chọn phong cách hình ảnh, số trang và bố cục khung tranh. Với chương dài, người dùng có thể xem lại các cảnh dự kiến trước khi tạo hình.
+
+2. Dịch văn bản và trang truyện
+
+Người dùng có thể nhập văn bản để dịch nhanh hoặc chọn dịch theo ngữ cảnh. Đối với truyện tranh, hệ thống hỗ trợ nhận dạng chữ từ ảnh và dịch theo từng bóng thoại. Người dùng có thể đối chiếu câu gốc với bản dịch và sửa tên riêng, cách xưng hô hoặc câu chưa đúng nghĩa.
+
+3. Biên tập trang truyện
+
+Trình biên tập hiển thị danh sách trang, ảnh của trang đang chọn và nội dung từng bóng thoại. Người dùng có thể rút gọn câu quá dài, di chuyển vùng chữ, điều chỉnh cách trình bày, xem ảnh hoàn chỉnh và tải trang dưới dạng PNG.
+
+4. Nghe truyện và phân giọng
+
+Người dùng có thể nghe nội dung truyện chữ hoặc nghe các câu thoại trên trang truyện tranh. Với truyện có thông tin phân vai, người dùng có thể chọn giọng cho người dẫn chuyện và từng nhân vật, thay đổi tốc độ đọc và nghe lại từng câu.
+
+5. Quản lý và đọc tác phẩm
+
+Người dùng có thể lưu tác phẩm theo dự án, mở lại để chỉnh sửa và chia sẻ tác phẩm qua khu vực cộng đồng. Trình đọc hỗ trợ xem truyện tranh theo từng trang hoặc cuộn dọc.
+
+Ví dụ, với bộ truyện mẫu Phá Vây Hủy Diệt, người dùng có thể mở ba trang truyện trong trình biên tập, chọn một câu thoại ở trang đầu và xem danh sách giọng đọc theo vai. Các ảnh sản phẩm kèm theo minh họa trực tiếp những thao tác này.
+
+4. Tính sáng tạo và khả năng ứng dụng, thương mại hóa
+
+Phần nhóm tập trung phát triển là cách dùng chung dữ liệu của trang truyện cho việc dịch, biên tập và lồng tiếng. Mỗi bóng thoại có vị trí trên ảnh và nội dung văn bản. Khi người dùng sửa một câu cho phù hợp với ngữ cảnh, phần lời đã chỉnh sửa có thể được dùng để trình bày trên trang và đọc thành tiếng. Cách làm này giúp giảm việc chép lại cùng một đoạn thoại giữa các công cụ.
+
+Một ví dụ là khi nhân vật gọi người đối diện là “chị” nhưng AI dịch thành “em”. Người biên tập có thể xem lại khung tranh để xác định người nói, sửa đại từ trong bóng thoại rồi nghe lại đoạn hội thoại. Việc đặt câu chữ, hình ảnh và giọng đọc cạnh nhau giúp người dùng kiểm tra cả nghĩa của câu lẫn cách câu đó được thể hiện.
+
+Trong thực tế, tác giả độc lập có thể dùng LuminaNovel để thử bố cục một chương trước khi đầu tư vẽ hoàn chỉnh. Nhóm dịch có thể dùng công cụ để tạo bản dịch nháp và rà soát lời thoại. Người học ngoại ngữ có thể đối chiếu văn bản và nghe cách đọc từng câu.
+
+Về thương mại hóa, nhóm dự kiến thử nghiệm phiên bản cơ bản cho người dùng cá nhân và tính phí theo mức sử dụng đối với các tác vụ tốn tài nguyên như tạo ảnh hoặc xử lý nhiều trang. Đây là phương án dự kiến. Nhóm chưa có số liệu về doanh thu, chi phí phục vụ mỗi người dùng hoặc mức sẵn sàng trả phí.
+
+Trước khi cung cấp dịch vụ rộng rãi, nhóm cần đo chi phí xử lý thực tế, kiểm tra điều kiện sử dụng của từng mô hình, làm rõ quyền sử dụng truyện và hình ảnh, đồng thời xây dựng quy trình tiếp nhận yêu cầu gỡ nội dung.
+
+5. Hướng phát triển trong tương lai
+
+Ưu tiên đầu tiên là cải thiện độ chính xác của bản dịch và tính nhất quán giữa các chương. Trong một ca thử, câu tiếng Anh nói về giờ đến của một chuyến phà được mô hình dịch thành giờ đến của xe buýt. Hai mốc giờ vẫn đúng nhưng phương tiện đã thay đổi. Nhóm dự kiến bổ sung các bài kiểm tra về chủ thể, hành động, số lượng, thời gian và câu phủ định, đồng thời đánh dấu những câu có dấu hiệu sai để người dùng kiểm tra.
+
+Tiếp theo, nhóm muốn hoàn thiện hồ sơ nhân vật và bộ nhớ theo chương. Hệ thống cần theo dõi tên gọi, quan hệ, địa điểm và những sự kiện đã xảy ra. Chẳng hạn, nếu nhân vật bị thương ở tay trái trong chương trước, phần gợi ý cho chương sau cần tính đến chi tiết đó. Khi tác giả sửa chương cũ, những thông tin liên quan cũng cần được cập nhật.
+
+Với truyện tranh, nhóm sẽ thử nghiệm thêm trên các trang có chữ nhỏ, chữ nghiêng, nền phức tạp và nhiều bóng thoại sát nhau. Các tiêu chí cần đo gồm số vùng chữ bị bỏ sót, số câu phải sửa và số trang bị tràn chữ sau khi dịch.
+
+Với bản nghe, nhóm muốn cải thiện cách ngắt nghỉ, phát âm tên riêng và khả năng giữ đúng giọng của từng nhân vật. Nhóm cũng dự kiến mời tác giả và người dịch dùng thử trên một chương hoàn chỉnh, ghi nhận thời gian thao tác, số lần phải sửa và phản hồi về chất lượng trước khi quyết định mở rộng dịch vụ.
+
+6. Hình ảnh sản phẩm
+
+01-cong-dong.png
+Góc sáng tạo cộng đồng hiển thị các bộ truyện và nhân vật của từng tác phẩm.
+
+02-bien-tap.png
+Trình biên tập Phá Vây Hủy Diệt với danh sách ba trang, khung tranh và lời thoại có thể chỉnh sửa.
+
+03-dich-thuat.png
+Dịch một đoạn tiếng Anh sang tiếng Việt bằng chế độ AI Ngữ cảnh với mô hình lumina-story:4b.
+
+04-long-tieng.png
+Bảng lồng tiếng của Phá Vây Hủy Diệt hiển thị 9 câu và 4 vai để lựa chọn giọng đọc.
+
+05-doc-truyen.png
+Trang đầu của Phá Vây Hủy Diệt trong trình đọc, có tùy chọn chuyển cách hiển thị và tải chương.

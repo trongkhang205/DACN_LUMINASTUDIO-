@@ -3,6 +3,7 @@ import json
 import os
 import re
 import threading
+import time
 import wave
 import zipfile
 from typing import Any, Dict, List, Optional, Tuple
@@ -32,7 +33,7 @@ _INFER_LOCK = threading.Lock()
 _SESSION = None
 _CONFIG: Optional[dict] = None
 _VOICEPACK_CACHE: Dict[str, np.ndarray] = {}
-_INIT_FAILED = False
+_INIT_FAILED_UNTIL = 0.0
 
 # ─── Bộ đọc số Tiếng Việt gọn nhẹ (chặn lỗi vig2p với số, phần trăm, chương) ───
 _VI_DIGITS = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"]
@@ -101,6 +102,14 @@ def normalize_vi_speech_text(text: str) -> str:
         return ""
     s = re.sub(r"https?://\S+", " ", s)
     s = re.sub(r"<[^>]+>", " ", s)
+    # [V37-M18] Đọc đúng số hàng nghìn có dấu phẩy/chấm phân cách (vd 1,000 hoặc 10.000) và số thập phân (vd 3.5 -> ba phẩy năm)
+    s = re.sub(r"\b(\d{1,3}(?:,\d{3})+)\b", lambda m: _number_to_vi(int(m.group(1).replace(",", ""))), s)
+    s = re.sub(r"\b(\d{1,3}(?:\.\d{3})+)\b", lambda m: _number_to_vi(int(m.group(1).replace(".", ""))), s)
+    s = re.sub(
+        r"\b(\d{1,6})[.,](\d{1,2})\b",
+        lambda m: f"{_number_to_vi(int(m.group(1)))} phẩy {' '.join(_VI_DIGITS[int(ch)] for ch in m.group(2))}",
+        s,
+    )
     # Đổi phần trăm (vd 50% -> năm mươi phần trăm)
     s = re.sub(r"(\d{1,6})\s*%", lambda m: f" {_number_to_vi(int(m.group(1)))} phần trăm ", s)
     # Đổi số nguyên <= 9 chữ số (vd Chương 12 -> Chương mười hai, 500 năm -> năm trăm năm)
@@ -146,16 +155,16 @@ def _get_voicepack(voice_id: str) -> np.ndarray:
 
 
 def _ensure_loaded() -> bool:
-    global _SESSION, _CONFIG, _INIT_FAILED
+    global _SESSION, _CONFIG, _INIT_FAILED_UNTIL
     if _SESSION is not None and _CONFIG is not None:
         return True
-    if _INIT_FAILED:
+    if time.monotonic() < _INIT_FAILED_UNTIL:
         return False
 
     with _INIT_LOCK:
         if _SESSION is not None and _CONFIG is not None:
             return True
-        if _INIT_FAILED:
+        if time.monotonic() < _INIT_FAILED_UNTIL:
             return False
         if not os.path.exists(ONNX_PATH) or not os.path.exists(CONFIG_PATH):
             print(f"[TTS/Kokoro-VI] Model files missing at {MODEL_DIR}")
@@ -188,8 +197,8 @@ def _ensure_loaded() -> bool:
             print("[TTS/Kokoro-VI] 24kHz ONNX Vietnamese engine warmed & ready (6 voices, 0 PyTorch).")
             return True
         except Exception as e:
-            _INIT_FAILED = True
-            print(f"[TTS/Kokoro-VI] Init failed: {e}")
+            _INIT_FAILED_UNTIL = time.monotonic() + 60.0
+            print(f"[TTS/Kokoro-VI] Init failed (retry in 60s): {e}")
             return False
 
 
@@ -199,7 +208,7 @@ def warmup_kokoro_vi_background():
 
 
 def is_kokoro_vi_available() -> bool:
-    return os.path.exists(ONNX_PATH) and os.path.exists(CONFIG_PATH) and not _INIT_FAILED
+    return os.path.exists(ONNX_PATH) and os.path.exists(CONFIG_PATH) and time.monotonic() >= _INIT_FAILED_UNTIL
 
 
 def _split_safe_subchunks(text: str, max_chars: int = 210) -> List[str]:
@@ -305,19 +314,19 @@ def _split_expressive_segments(raw_text: str, max_chars: int = 185) -> List[Tupl
             is_last_in_blk = s_idx == len(sents) - 1
             if sent.endswith("...") or "..." in sent[-4:]:
                 kind = "ellipsis"
-                base_pause = 410
+                base_pause = 480
             elif sent.endswith("!") or "!" in sent[-2:]:
                 kind = "exclaim"
-                base_pause = 290
+                base_pause = 175
             elif sent.endswith("?") or "?" in sent[-2:]:
                 kind = "question"
-                base_pause = 300
+                base_pause = 290
             elif is_quote:
                 kind = "dialogue"
-                base_pause = 260 if is_last_in_blk else 210
+                base_pause = 230 if is_last_in_blk else 190
             else:
                 kind = "narrative"
-                base_pause = 230
+                base_pause = 320
 
             norm = normalize_vi_speech_text(sent)
             if not norm:
@@ -359,7 +368,7 @@ def _apply_fade_edges(wf: np.ndarray, fade_ms: int = 7) -> np.ndarray:
 def _apply_subtle_pitch(wf: np.ndarray, semitones: float) -> np.ndarray:
     if abs(semitones) < 0.08 or wf.size < 512:
         return wf
-    clamped = max(-0.65, min(0.65, semitones))
+    clamped = max(-1.15, min(1.15, semitones))
     factor = 2.0 ** (clamped / 12.0)
     new_len = max(512, int(round(wf.size / factor)))
     x_old = np.linspace(0.0, 1.0, wf.size, dtype=np.float32)
@@ -395,11 +404,11 @@ def resolve_kokoro_vi_voice(voice_hint: str) -> str:
 
 _SEGMENT_PROSODY: Dict[str, Tuple[float, float, float]] = {
     # kind: (speed_multiplier, extra_semitones, gain_multiplier)
-    "exclaim": (1.04, 0.28, 1.05),
-    "question": (0.97, 0.26, 1.01),
-    "ellipsis": (0.90, -0.30, 0.93),
-    "dialogue": (1.02, 0.18, 1.04),
-    "narrative": (1.00, 0.00, 1.00),
+    "exclaim": (1.09, 0.55, 1.08),
+    "question": (0.99, 0.42, 1.02),
+    "ellipsis": (0.88, -0.52, 0.90),
+    "dialogue": (1.04, 0.25, 1.05),
+    "narrative": (0.97, -0.18, 0.98),
 }
 
 

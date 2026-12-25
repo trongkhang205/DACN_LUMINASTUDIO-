@@ -1,0 +1,9 @@
+Phần nhóm tập trung phát triển là cách dùng chung dữ liệu của trang truyện cho việc dịch, biên tập và lồng tiếng. Mỗi bóng thoại có vị trí trên ảnh và nội dung văn bản. Khi người dùng sửa một câu cho phù hợp với ngữ cảnh, phần lời đã chỉnh sửa có thể được dùng để trình bày trên trang và đọc thành tiếng. Cách làm này giúp giảm việc chép lại cùng một đoạn thoại giữa các công cụ.
+
+Một ví dụ là khi nhân vật gọi người đối diện là “chị” nhưng AI dịch thành “em”. Người biên tập có thể xem lại khung tranh để xác định người nói, sửa đại từ trong bóng thoại rồi nghe lại đoạn hội thoại. Việc đặt câu chữ, hình ảnh và giọng đọc cạnh nhau giúp người dùng kiểm tra cả nghĩa của câu lẫn cách câu đó được thể hiện.
+
+Trong thực tế, tác giả độc lập có thể dùng LuminaNovel để thử bố cục một chương trước khi đầu tư vẽ hoàn chỉnh. Nhóm dịch có thể dùng công cụ để tạo bản dịch nháp và rà soát lời thoại. Người học ngoại ngữ có thể đối chiếu văn bản và nghe cách đọc từng câu.
+
+Về thương mại hóa, nhóm dự kiến thử nghiệm phiên bản cơ bản cho người dùng cá nhân và tính phí theo mức sử dụng đối với các tác vụ tốn tài nguyên như tạo ảnh hoặc xử lý nhiều trang. Đây là phương án dự kiến. Nhóm chưa có số liệu về doanh thu, chi phí phục vụ mỗi người dùng hoặc mức sẵn sàng trả phí.
+
+Trước khi cung cấp dịch vụ rộng rãi, nhóm cần đo chi phí xử lý thực tế, kiểm tra điều kiện sử dụng của từng mô hình, làm rõ quyền sử dụng truyện và hình ảnh, đồng thời xây dựng quy trình tiếp nhận yêu cầu gỡ nội dung.

@@ -1,0 +1,11 @@
+LuminaNovel kết hợp xử lý ảnh, xử lý ngôn ngữ tự nhiên, sinh ảnh và tổng hợp tiếng nói.
+
+Với truyện tranh, hệ thống xác định vùng chứa chữ trên trang rồi dùng kỹ thuật nhận dạng ký tự quang học (OCR) để chuyển phần chữ trong ảnh thành văn bản. Vị trí của từng vùng được giữ lại để đặt lời dịch vào đúng chỗ. Khi cần thay chữ gốc, hệ thống dùng mô hình LaMa để ước lượng phần nền bị chữ che khuất. Ở những vùng có nhiều nét vẽ, kết quả có thể bị lem hoặc mất chi tiết nên người dùng cần xem lại.
+
+Với văn bản, mô hình ngôn ngữ nhận câu nguồn và yêu cầu của người dùng để tạo bản dịch hoặc gợi ý nội dung. Nhóm sử dụng Ollama để chạy mô hình lumina-story:4b trên máy cục bộ. Một số chức năng có thể sử dụng dịch vụ AI trực tuyến tùy cấu hình. Phần tạo tranh sử dụng mô hình thuộc họ SDXL để dựng hình theo mô tả của từng khung.
+
+Phần lồng tiếng dùng kỹ thuật chuyển văn bản thành tiếng nói (TTS). Hệ thống đọc lần lượt các câu thoại theo giọng được chọn cho từng vai. Một trong các lựa chọn là Kokoro-VI, có thể tổng hợp giọng tiếng Việt trên máy cục bộ.
+
+Nhóm xây dựng giao diện và các chức năng web bằng Next.js, React và TypeScript. Các dịch vụ xử lý AI sử dụng Python. Dữ liệu về tác phẩm, chương, trang truyện và nhân vật được quản lý bằng SQL Server thông qua Prisma.
+
+Máy thử nghiệm của nhóm có 16 GB RAM và GPU RTX 4060 Laptop với 8 GB bộ nhớ đồ họa. Nhóm cho các tác vụ nặng dùng chung GPU chạy lần lượt để hạn chế tình trạng hết bộ nhớ. Vì vậy, người dùng có thể phải chờ khi hệ thống đang tạo tranh.

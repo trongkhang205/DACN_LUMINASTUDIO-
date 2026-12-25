@@ -12,6 +12,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const AUDIO_CACHE_DIR = path.join(ROOT, 'public', 'audio', 'cache');
 const MANGA_CACHE_DIR = path.join(ROOT, 'public', 'uploads', 'manga', 'cache');
 const TRANSLATE_UPLOAD_DIR = path.join(ROOT, 'public', 'uploads', 'translate');
+const VITEST_TMP_DIR = path.join(ROOT, 'vitest_tmp');
 
 const ACTIVE_MANGA_PREFIX = 'v16_';
 const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
@@ -71,6 +72,17 @@ if (fs.existsSync(TRANSLATE_UPLOAD_DIR)) {
       }
     } catch {}
   }
+}
+
+// 1b. Dọn thư mục tạm `vitest_tmp` (sinh ra bởi unit test)
+if (fs.existsSync(VITEST_TMP_DIR)) {
+  try {
+    const info = dirSizeAndMtime(VITEST_TMP_DIR);
+    if (removeEntry(VITEST_TMP_DIR, true)) {
+      removed++;
+      freedBytes += info.size;
+    }
+  } catch {}
 }
 
 // 2. Xóa các thư mục cache Manga phiên bản cũ (legacy / v11_ / v14_), luôn bảo vệ `_chapters`
@@ -152,13 +164,18 @@ if (fs.existsSync(chaptersIdxDir)) {
       if (!langs || typeof langs !== 'object') continue;
       let changed = false;
       for (const lang of Object.keys(langs)) {
-        const pageMap = langs[lang];
+        const langEntry = langs[lang];
+        const pageMap =
+          langEntry && typeof langEntry.pages === 'object' ? langEntry.pages : langEntry;
         if (!pageMap || typeof pageMap !== 'object') continue;
         for (const pageIdx of Object.keys(pageMap)) {
           const url = String(pageMap[pageIdx] || '');
           const cleanUrl = url.split('?')[0];
-          if (cleanUrl.startsWith('/uploads/')) {
-            const diskPath = path.join(ROOT, 'public', cleanUrl.replace(/^\/+/, ''));
+          const normalizedRel = cleanUrl.startsWith('/api/uploads/')
+            ? cleanUrl.slice('/api'.length)
+            : cleanUrl;
+          if (normalizedRel.startsWith('/uploads/')) {
+            const diskPath = path.join(ROOT, 'public', normalizedRel.replace(/^\/+/, ''));
             if (!fs.existsSync(diskPath)) {
               delete pageMap[pageIdx];
               prunedChapterRefs++;

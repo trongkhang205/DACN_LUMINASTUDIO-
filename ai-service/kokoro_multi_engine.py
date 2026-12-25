@@ -1,6 +1,10 @@
 import io
 import os
+import re
+import unicodedata
+from functools import lru_cache
 import threading
+import time
 import wave
 from typing import Dict, Optional, Tuple
 
@@ -13,7 +17,7 @@ VOICES_PATH = os.path.join(MODEL_DIR, "voices-v1.0.bin")
 _LOCK = threading.Lock()
 _INFER_LOCK = threading.Lock()
 _KOKORO = None
-_INIT_FAILED = False
+_INIT_FAILED_UNTIL = 0.0
 
 # Map ngôn ngữ & giới tính sang cặp giọng Kokoro-82M v1.0 chuẩn
 MULTI_VOICE_MAP: Dict[str, Dict[str, str]] = {
@@ -24,22 +28,46 @@ MULTI_VOICE_MAP: Dict[str, Dict[str, str]] = {
 }
 
 
+@lru_cache(maxsize=1)
+def _japanese_tagger():
+    from fugashi import Tagger
+    return Tagger()
+
+
+def japanese_reading(text: str) -> str:
+    """Convert Kanji and particles to spoken kana before eSpeak phonemization."""
+    tokens = _japanese_tagger()(unicodedata.normalize("NFKC", text))
+    reading = "".join((token.white_space or "") + (token.feature.pron or token.surface)
+                      for token in tokens)
+    if re.search(r"[\u3400-\u9fff]", reading):
+        raise ValueError("Missing Japanese reading for Kanji")
+    return reading
+
+
+def japanese_phonemes(text: str) -> str:
+    import phonemizer
+    reading = japanese_reading(text).translate(str.maketrans("。、「」", '.,""'))
+    ipa = phonemizer.phonemize(reading, language="ja", with_stress=True, preserve_punctuation=True)
+    # eSpeak's central ä is absent from Kokoro's vocabulary and would be dropped.
+    return ipa.replace("ä", "a").replace("\u031e", "").strip()
+
+
 def supports_kokoro_multi(lang: str) -> bool:
     short = (lang or "").split("-")[0].lower()
-    return short in MULTI_VOICE_MAP and os.path.exists(ONNX_PATH) and os.path.exists(VOICES_PATH) and not _INIT_FAILED
+    return short in MULTI_VOICE_MAP and os.path.exists(ONNX_PATH) and os.path.exists(VOICES_PATH) and time.monotonic() >= _INIT_FAILED_UNTIL
 
 
 def _ensure_loaded() -> bool:
-    """Nạp lười (Lazy Load) Kokoro-82M INT8 chỉ khi Edge-TTS của en/ja/fr/es thực sự lỗi để tiết kiệm RAM."""
-    global _KOKORO, _INIT_FAILED
+    """Load the multilingual model on CPU on first use."""
+    global _KOKORO, _INIT_FAILED_UNTIL
     if _KOKORO is not None:
         return True
-    if _INIT_FAILED:
+    if time.monotonic() < _INIT_FAILED_UNTIL:
         return False
     with _LOCK:
         if _KOKORO is not None:
             return True
-        if _INIT_FAILED:
+        if time.monotonic() < _INIT_FAILED_UNTIL:
             return False
         if not os.path.exists(ONNX_PATH) or not os.path.exists(VOICES_PATH):
             return False
@@ -47,6 +75,7 @@ def _ensure_loaded() -> bool:
             import shutil
             import tempfile
             import espeakng_loader
+            import onnxruntime as ort
             from kokoro_onnx import Kokoro, EspeakConfig
 
             # Đảm bảo toàn bộ đường dẫn (ONNX + voices + espeak-ng DLL + data) là thuần ASCII trên Windows có dấu Tiếng Việt!
@@ -69,16 +98,16 @@ def _ensure_loaded() -> bool:
             if not os.path.exists(dst_lib):
                 shutil.copy2(src_lib, dst_lib)
 
-            _KOKORO = Kokoro(
-                dst_onnx,
+            _KOKORO = Kokoro.from_session(
+                ort.InferenceSession(dst_onnx, providers=["CPUExecutionProvider"]),
                 dst_voices,
                 espeak_config=EspeakConfig(lib_path=dst_lib, data_path=dst_data),
             )
             print("[TTS/Kokoro-Multi] Lazy-loaded Kokoro-82M INT8 fallback ready (en/ja/fr/es).")
             return True
         except Exception as e:
-            _INIT_FAILED = True
-            print(f"[TTS/Kokoro-Multi] Init failed: {e}")
+            _INIT_FAILED_UNTIL = time.monotonic() + 60.0
+            print(f"[TTS/Kokoro-Multi] Init failed (retry in 60s): {e}")
             return False
 
 
@@ -101,7 +130,10 @@ def synthesize_kokoro_multi(
 
     try:
         with _INFER_LOCK:
-            samples, sr = _KOKORO.create(text, voice=v_name, speed=clamped_speed, lang=k_lang)
+            if short == "ja":
+                text = japanese_phonemes(text)
+            samples, sr = _KOKORO.create(text, voice=v_name, speed=clamped_speed, lang=k_lang,
+                                         is_phonemes=short == "ja")
         arr = np.asarray(samples, dtype=np.float32).reshape(-1)
         if arr.size == 0:
             return b"", 0, v_name

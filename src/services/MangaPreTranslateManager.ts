@@ -1,10 +1,10 @@
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
-import { readChapterCacheIndexAsync } from "@/lib/manga-chapter-cache";
 import {
   executeMangaScanBatch,
   type PreloadedImageBuffer,
 } from "@/lib/manga-scan-batch-core";
+import { isGpuFocusActive } from "@/lib/studio/gpu-focus";
 
 // ═══ [V21-PreTranslateTurbo] Dịch sẵn truyện tranh 10 ngôn ngữ tốc độ cao (Chapter-First + Song song 2 pha + 0 tải lại CDN) ═══
 
@@ -121,6 +121,9 @@ export class MangaPreTranslateManager {
     targetLang?: string;
     maxChapters?: number;
   }): Promise<MangaPreTranslateJob> {
+    if (/^(1|true)$/i.test(process.env.AI_LOCAL_ONLY ?? "")) {
+      throw new Error("Đã tắt dịch sẵn qua mạng trong chế độ cục bộ.");
+    }
     const { label: targetLang, langs: targetLangs } = resolvePreTranslateLangList(params.targetLang);
     const maxChapters = params.maxChapters && params.maxChapters > 0 ? Math.min(200, Math.floor(params.maxChapters)) : 0;
 
@@ -150,6 +153,8 @@ export class MangaPreTranslateManager {
       },
     });
 
+    const running = this.getRunningJobForStory(params.storyId, targetLang);
+    if (running) return running;
     const pagesPerLang = chapters.reduce((acc, c) => acc + c.images.length, 0);
     const totalPages = pagesPerLang * targetLangs.length;
     const job: MangaPreTranslateJob = {
@@ -174,6 +179,13 @@ export class MangaPreTranslateManager {
     };
 
     const controller = new AbortController();
+    // [V37-M04] Giới hạn tối đa 25 job trong bộ nhớ, dọn job đã kết thúc cũ nhất
+    if (jobsMap.size >= 25) {
+      const oldestDone = Array.from(jobsMap.values())
+        .filter((s) => s.job.status !== "RUNNING")
+        .sort((a, b) => a.job.startedAt - b.job.startedAt)[0];
+      if (oldestDone) jobsMap.delete(oldestDone.job.id);
+    }
     jobsMap.set(job.id, { job, controller });
     pushLog(
       job,
@@ -190,11 +202,10 @@ export class MangaPreTranslateManager {
     chap: { id: string; title: string; chapterNumber: number; images: Array<{ url: string; order: number }> };
     lang: string;
     batchSize: number;
-    batchConcurrency: number;
     chapterBuffers: Map<string, PreloadedImageBuffer>;
     signal: AbortSignal;
   }) {
-    const { job, chap, lang, batchSize, batchConcurrency, chapterBuffers, signal } = opts;
+    const { job, chap, lang, batchSize, chapterBuffers, signal } = opts;
     if (signal.aborted) return;
 
     const chapLabel = `${chap.title || `Chương ${chap.chapterNumber}`} (${lang.toUpperCase()})`;
@@ -203,81 +214,88 @@ export class MangaPreTranslateManager {
       return;
     }
 
-    // Smart Resume: bỏ qua mọi trang đã có cache đĩa cho ngôn ngữ này
-    const existingIndex = await readChapterCacheIndexAsync(chap.id);
-    const cachedMap = existingIndex[lang] || {};
+    // Only the batch core can verify image bytes and translation settings.
+    let incomplete = false;
     const pendingPages: Array<{ pageIdx: number; imageUrl: string }> = [];
     for (let i = 0; i < chap.images.length; i++) {
-      if (cachedMap[i]) {
-        job.cachedPages++;
-        job.donePages++;
-      } else if (chap.images[i]?.url) {
+      if (chap.images[i]?.url) {
         pendingPages.push({ pageIdx: i, imageUrl: chap.images[i].url });
+      } else {
+        incomplete = true;
+        job.failedPages++;
       }
-    }
-
-    if (pendingPages.length === 0) {
-      job.doneChapters++;
-      pushLog(job, `♻️ ${chapLabel}: Đã có sẵn 100% cache (${chap.images.length} trang) — 0ms.`, "SUCCESS");
-      return;
     }
 
     const batches = sliceIntoBatches(pendingPages, batchSize);
-    let cursor = 0;
-
-    const runWorker = async () => {
-      let rollingContext = "";
-      while (!signal.aborted) {
-        const pos = cursor++;
-        if (pos >= batches.length) break;
-        const slice = batches[pos];
-        try {
-          const batchOut = await executeMangaScanBatch({
-            pages: slice,
-            sourceLang: "auto",
-            targetLang: lang,
-            storyId: job.storyId,
-            chapterId: chap.id,
-            qualityMode: "fast",
-            forceRefresh: false,
-            prevContext: rollingContext,
-            signal,
-            preloadedBuffers: chapterBuffers,
-          });
-
-          job.cdnSaves += batchOut.cdnCacheReused || 0;
-          for (const r of batchOut.results) {
-            if (r.finalUrl) {
-              job.donePages++;
-              if (Array.isArray(r.bubbles) && r.bubbles.length > 0) {
-                const lines = r.bubbles
-                  .map((b: any) => b.translatedText)
-                  .filter(Boolean)
-                  .slice(-3)
-                  .join(" | ");
-                if (lines) rollingContext = lines;
-              }
-            } else {
-              job.failedPages++;
-            }
-          }
-        } catch (batchErr: any) {
-          if (signal.aborted) break;
-          job.failedPages += slice.length;
-          pushLog(
-            job,
-            `⚠️ Lỗi lô trang ${slice[0].pageIdx + 1}-${slice[slice.length - 1].pageIdx + 1} (${lang}): ${String(batchErr?.message || "").slice(0, 60)}`,
-            "WARN"
-          );
+    let rollingContext = "";
+    let loggedFocusPause = false;
+    for (const slice of batches) {
+      // [V32-2] Tạm ngưng mềm tiến trình dịch Manga nền khi Chế độ Tập trung GPU đang hoạt động
+      while (!signal.aborted && isGpuFocusActive()) {
+        if (!loggedFocusPause) {
+          pushLog(job, "⏸ Tạm ngưng mềm để nhường toàn bộ GPU cho Chế độ Tập trung sáng tác...", "WARN");
+          loggedFocusPause = true;
         }
+        await new Promise((r) => setTimeout(r, 2000));
       }
-    };
+      if (signal.aborted) break;
+      if (loggedFocusPause) {
+        pushLog(job, "▶ Chế độ Tập trung GPU đã xong — tự động tiếp tục dịch sẵn truyện tranh.", "INFO");
+        loggedFocusPause = false;
+      }
 
-    const workersCount = Math.min(batchConcurrency, batches.length);
-    await Promise.all(Array.from({ length: workersCount }, () => runWorker()));
+      try {
+        const batchOut = await executeMangaScanBatch({
+          pages: slice,
+          sourceLang: "auto",
+          targetLang: lang,
+          storyId: job.storyId,
+          chapterId: chap.id,
+          qualityMode: "fast",
+          forceRefresh: false,
+          prevContext: rollingContext,
+          signal,
+          preloadedBuffers: chapterBuffers,
+        });
 
-    if (!signal.aborted) {
+        if (signal.aborted) break;
+        job.cdnSaves += batchOut.cdnCacheReused || 0;
+        for (const page of slice) {
+          const matches = batchOut.results.filter(r => r.pageIdx === page.pageIdx);
+          const r = matches[0];
+          if (matches.length === 1 && r.finalUrl &&
+              (r.status === "COMPLETE" || r.status === "NO_DIALOGUE")) {
+            if (r.cacheHit === "FULL") job.cachedPages++;
+            job.donePages++;
+            if (Array.isArray(r.bubbles) && r.bubbles.length > 0) {
+              const lines = r.bubbles
+                .map((b: any) => b.translatedText)
+                .filter(Boolean)
+                .slice(-3)
+                .join(" | ");
+              if (lines) rollingContext = lines;
+            }
+          } else {
+            incomplete = true;
+            job.failedPages++;
+          }
+        }
+      } catch (batchErr: any) {
+        if (signal.aborted) break;
+        incomplete = true;
+        job.failedPages += slice.length;
+        pushLog(
+          job,
+          `⚠️ Lỗi lô trang ${slice[0].pageIdx + 1}-${slice[slice.length - 1].pageIdx + 1} (${lang}): ${String(batchErr?.message || "").slice(0, 60)}`,
+          "WARN"
+        );
+      }
+    }
+
+    if (!signal.aborted && !incomplete) {
       job.doneChapters++;
+    } else if (!signal.aborted) {
+      pushLog(job, `Chưa dịch đủ ${chapLabel}. Vui lòng thử lại.`, "WARN");
     }
   }
 
@@ -288,9 +306,7 @@ export class MangaPreTranslateManager {
   ) {
     try {
       const PRIMARY_BATCH_SIZE = 4;
-      const PRIMARY_CONCURRENCY = 2; // 2 lô GPU song song vừa khít RTX 4060 8GB VRAM
       const SECONDARY_BATCH_SIZE = 6; // 6 trang/lô cho 9 ngôn ngữ tái dùng nền inpainted.jpg
-      const SECONDARY_LANG_CONCURRENCY = 3; // 3 ngôn ngữ chạy song song cùng lúc (0% GPU!)
 
       const [primaryLang, ...secondaryLangs] = job.targetLangs;
 
@@ -298,6 +314,7 @@ export class MangaPreTranslateManager {
       for (let cIdx = 0; cIdx < chapters.length; cIdx++) {
         if (signal.aborted) break;
         const chap = chapters[cIdx];
+        const failuresBeforeChapter = job.failedPages;
         const chapName = chap.title || `Chương ${chap.chapterNumber}`;
         const chapterBuffers = new Map<string, PreloadedImageBuffer>();
 
@@ -307,7 +324,7 @@ export class MangaPreTranslateManager {
           job.currentChapterTitle = `${chapName} (${primaryLang.toUpperCase()})`;
           pushLog(
             job,
-            `⚡ [${cIdx + 1}/${chapters.length}] ${chapName} — Pha 1 (${primaryLang.toUpperCase()}, 2 luồng GPU song song)...`,
+            `⚡ [${cIdx + 1}/${chapters.length}] ${chapName} — Pha 1 (${primaryLang.toUpperCase()})...`,
             "INFO"
           );
 
@@ -316,46 +333,36 @@ export class MangaPreTranslateManager {
             chap,
             lang: primaryLang,
             batchSize: PRIMARY_BATCH_SIZE,
-            batchConcurrency: PRIMARY_CONCURRENCY,
             chapterBuffers,
             signal,
           });
 
           if (signal.aborted) break;
 
-          // Pha 2: 9 ngôn ngữ còn lại chạy SONG SONG 3 ngôn ngữ/lượt (0 tải lại CDN, 0 GPU!)
+          // Pha 2 tái dùng ảnh trong phạm vi chương.
           if (secondaryLangs.length > 0) {
             pushLog(
               job,
-              `🌐 [${cIdx + 1}/${chapters.length}] ${chapName} — Pha 2: chạy song song 3 ngôn ngữ/lượt (${secondaryLangs.join(", ")}) tái dùng nền sạch 0ms CDN...`,
+              `🌐 [${cIdx + 1}/${chapters.length}] ${chapName} — Pha 2 (${secondaryLangs.join(", ")})...`,
               "INFO"
             );
 
-            let langCursor = 0;
-            const runLangWorker = async () => {
-              while (!signal.aborted) {
-                const lPos = langCursor++;
-                if (lPos >= secondaryLangs.length) break;
-                const secLang = secondaryLangs[lPos];
-                job.currentLang = secLang;
-                job.currentChapterTitle = `${chapName} (${secLang.toUpperCase()})`;
-                await this.translateSingleChapterLang({
-                  job,
-                  chap,
-                  lang: secLang,
-                  batchSize: SECONDARY_BATCH_SIZE,
-                  batchConcurrency: 1,
-                  chapterBuffers,
-                  signal,
-                });
-              }
-            };
-
-            const langWorkers = Math.min(SECONDARY_LANG_CONCURRENCY, secondaryLangs.length);
-            await Promise.all(Array.from({ length: langWorkers }, () => runLangWorker()));
+            for (const secLang of secondaryLangs) {
+              if (signal.aborted) break;
+              job.currentLang = secLang;
+              job.currentChapterTitle = `${chapName} (${secLang.toUpperCase()})`;
+              await this.translateSingleChapterLang({
+                job,
+                chap,
+                lang: secLang,
+                batchSize: SECONDARY_BATCH_SIZE,
+                chapterBuffers,
+                signal,
+              });
+            }
           }
 
-          if (!signal.aborted) {
+          if (!signal.aborted && job.failedPages === failuresBeforeChapter) {
             pushLog(
               job,
               `✅ Xong ${chapName} đủ ${job.targetLangs.length} ngôn ngữ (${job.donePages}/${job.totalPages} lượt · tiết kiệm ${job.cdnSaves} lượt tải CDN)`,
@@ -369,6 +376,9 @@ export class MangaPreTranslateManager {
       }
 
       if (!signal.aborted) {
+        if (job.failedPages || job.donePages !== job.totalPages || !job.totalPages) {
+          throw new Error(`Chưa dịch đủ trang (${job.donePages}/${job.totalPages}). Hãy kiểm tra ảnh gốc và thử lại.`);
+        }
         job.status = "COMPLETED";
         job.finishedAt = Date.now();
         const sec = ((job.finishedAt - job.startedAt) / 1000).toFixed(1);

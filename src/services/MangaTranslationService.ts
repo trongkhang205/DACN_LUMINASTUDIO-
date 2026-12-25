@@ -4,6 +4,7 @@ import fs from "fs";
 import path from "path";
 import { prisma } from "@/lib/prisma";
 import { askGeminiMultimodal } from "@/lib/gemini";
+import { isSafeExternalUrl } from "@/lib/url-security";
 import { TextBubble, MangaTranslationJobData, MangaPageResultData } from "@/models/mangaStudio";
 
 function saveRenderedBase64(dataUrl: string | undefined, prefix: string): string | null {
@@ -19,11 +20,58 @@ function saveRenderedBase64(dataUrl: string | undefined, prefix: string): string
 
 // [V23-HybridGroqOllama] Đã chuyển sang askGeminiMultimodal (Gemini -> Groq Vision -> Ollama Local Vision)
 
-// Lưu trữ in-memory phòng khi Prisma client chưa tạo migration hoặc DB đang cập nhật
+// Lưu trữ in-memory (giới hạn tối đa 30 job gần nhất tránh phình RAM)
 const memoryJobs = new Map<string, MangaTranslationJobData>();
+const MAX_MEMORY_JOBS = 30;
+
+function storeMemoryJob(key: string, job: MangaTranslationJobData) {
+  if (memoryJobs.size >= MAX_MEMORY_JOBS && !memoryJobs.has(key)) {
+    const oldestKey = memoryJobs.keys().next().value;
+    if (oldestKey) memoryJobs.delete(oldestKey);
+  }
+  memoryJobs.set(key, job);
+}
+
+function getBufferImageDims(buf: Buffer): { width: number; height: number } {
+  if (buf.length > 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  }
+  if (buf.length > 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) { i++; continue; }
+      const marker = buf[i + 1];
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+      }
+      const segLen = buf.readUInt16BE(i + 2);
+      if (segLen < 2) break;
+      i += 2 + segLen;
+    }
+  }
+  if (buf.length >= 30 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") {
+    const chunk = buf.toString("ascii", 12, 16);
+    if (chunk === "VP8X") {
+      return {
+        width: 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16)),
+        height: 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16)),
+      };
+    }
+    if (chunk === "VP8 ") {
+      return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+    }
+    if (chunk === "VP8L" && buf.length >= 25) {
+      const bits = buf.readUInt32LE(21);
+      return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+    }
+  }
+  return { width: 1000, height: 1400 };
+}
 
 export class MangaTranslationService {
-  private static AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://localhost:8001";
+  private static AI_SERVICE_URL = (process.env.AI_SERVICE_URL || "http://127.0.0.1:8001")
+    .replace("://localhost:", "://127.0.0.1:")
+    .replace(/\/+$/, "");
 
   /**
    * Kiểm tra AI Microservice có đang hoạt động hay không
@@ -109,7 +157,7 @@ export class MangaTranslationService {
       pageResults,
     };
 
-    memoryJobs.set(jobId, jobData);
+    storeMemoryJob(jobId, jobData);
 
     // Lưu vào SQL Server nếu bảng đã có
     try {
@@ -148,6 +196,10 @@ export class MangaTranslationService {
    * Tải ảnh binary từ URL ngoài với header giả lập trình duyệt và Referer thích hợp
    */
   private static async downloadImageBuffer(imageUrl: string): Promise<Buffer> {
+    const check = await isSafeExternalUrl(imageUrl);
+    if (!check.safe) {
+      throw new Error(check.reason || "URL hình ảnh bị chặn bởi kiểm tra SSRF");
+    }
     const referers = [
       "https://www.google.com/",
       "https://truyenqqviet.com/",
@@ -166,6 +218,8 @@ export class MangaTranslationService {
         const resp = await axios.get(imageUrl, {
           responseType: "arraybuffer",
           timeout: 15000,
+          maxRedirects: 0,
+          maxContentLength: 15 * 1024 * 1024,
           headers: {
             "User-Agent":
               "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
@@ -225,18 +279,38 @@ export class MangaTranslationService {
             formData.append("prev_context", prevContext);
           }
 
-          const aiRes = await axios.post(`${this.AI_SERVICE_URL}/api/v1/pipeline/process-page`, formData, {
-            headers: {
-              "Content-Type": "multipart/form-data",
-              ...(process.env.AI_SERVICE_SECRET ? { "X-Internal-API-Key": process.env.AI_SERVICE_SECRET } : {}),
-            },
-            timeout: 90000,
+          // [V37-H16] Dùng native fetch với FormData (tự sinh multipart boundary chuẩn, KHÔNG đặt tay Content-Type!)
+          const aiResp = await fetch(`${this.AI_SERVICE_URL}/api/v1/pipeline/process-page`, {
+            method: "POST",
+            headers: process.env.AI_SERVICE_SECRET
+              ? { "X-Internal-API-Key": process.env.AI_SERVICE_SECRET }
+              : undefined,
+            body: formData,
+            signal: AbortSignal.timeout(90000),
           });
+          if (!aiResp.ok) {
+            throw new Error(`AI service HTTP ${aiResp.status}`);
+          }
+          const aiPayload = await aiResp.json();
 
-          if (aiRes.data && aiRes.data.status === "SUCCESS") {
-            page.bubbles = aiRes.data.bubbles || [];
-            page.inpaintedUrl = saveRenderedBase64(aiRes.data.inpainted_image_base64, "inpainted");
-            page.finalUrl = saveRenderedBase64(aiRes.data.final_image_base64, "final") || page.originalUrl;
+          if (aiPayload && aiPayload.status === "SUCCESS") {
+            const { width: imgW, height: imgH } = getBufferImageDims(imgBuffer);
+            const rawBubbles = Array.isArray(aiPayload.bubbles) ? aiPayload.bubbles : [];
+            // [V37-H16] Chuyển tọa độ pixel sang % chuẩn hóa để khớp Studio Canvas
+            page.bubbles = rawBubbles.map((b: any, idx: number) => {
+              const isPixel = (b.width || 0) > 100 || (b.height || 0) > 100 || (b.x || 0) > 100 || (b.y || 0) > 100;
+              return {
+                ...b,
+                id: b.id || `bubble_${idx + 1}`,
+                x: isPixel ? Math.round(((b.x || 0) / Math.max(1, imgW)) * 1000) / 10 : Number(b.x || 0),
+                y: isPixel ? Math.round(((b.y || 0) / Math.max(1, imgH)) * 1000) / 10 : Number(b.y || 0),
+                width: isPixel ? Math.max(5, Math.round(((b.width || 100) / Math.max(1, imgW)) * 1000) / 10) : Number(b.width || 15),
+                height: isPixel ? Math.max(4, Math.round(((b.height || 60) / Math.max(1, imgH)) * 1000) / 10) : Number(b.height || 10),
+                readingOrder: b.readingOrder || idx + 1,
+              };
+            });
+            page.inpaintedUrl = saveRenderedBase64(aiPayload.inpainted_image_base64, "inpainted");
+            page.finalUrl = saveRenderedBase64(aiPayload.final_image_base64, "final") || page.originalUrl;
             page.status = "COMPLETED";
 
             const recentLines = (page.bubbles || [])
@@ -253,13 +327,15 @@ export class MangaTranslationService {
                   jobId,
                   chapterId: job.chapterId,
                   provider: "python-ai-v2",
-                  model: (page.bubbles[0] as any)?.provider || "gemini-3.5-flash-lite",
+                  model: (page.bubbles[0] as any)?.provider || "lumina-local",
                   bubbleCount: page.bubbles.length,
-                  latencyMs: aiRes.data.timings?.total_ms || Date.now() - pageStart,
+                  latencyMs: aiPayload.timings?.total_ms || Date.now() - pageStart,
                   status: "SUCCESS",
                 },
               })
               .catch(() => {});
+          } else {
+            throw new Error(aiPayload?.detail || "AI service returned non-success status");
           }
         } else {
           const detectedBubbles = await this.translatePageWithGemini(page.originalUrl, job.sourceLang, job.targetLang);
@@ -370,19 +446,8 @@ Trả về DUY NHẤT một mảng JSON (không có markdown):
 
       return Array.isArray(parsed) ? parsed : [];
     } catch (e) {
-      console.warn("[MangaTranslationService] Gemini Vision failed, creating mock bubble:", e);
-      return [
-        {
-          id: "b_sample_1",
-          x: 20,
-          y: 20,
-          width: 30,
-          height: 15,
-          readingOrder: 1,
-          originalText: "Sample text",
-          translatedText: "Lời thoại mẫu (Hãy nhập chữ ở đây)",
-        },
-      ];
+      console.warn("[MangaTranslationService] Vision fallback failed:", e);
+      throw new Error("Không thể nhận diện và dịch bóng thoại từ ảnh lúc này.");
     }
   }
 
@@ -465,8 +530,8 @@ Trả về DUY NHẤT một mảng JSON (không có markdown):
       pageResults,
     };
 
-    memoryJobs.set(jobId, draftJob);
-    memoryJobs.set(chapterId, draftJob);
+    storeMemoryJob(jobId, draftJob);
+    storeMemoryJob(chapterId, draftJob);
     return draftJob;
   }
 
@@ -506,8 +571,8 @@ Trả về DUY NHẤT một mảng JSON (không có markdown):
       pageResults,
     };
 
-    memoryJobs.set(chapterId, draftJob);
-    memoryJobs.set(jobId, draftJob);
+    storeMemoryJob(chapterId, draftJob);
+    storeMemoryJob(jobId, draftJob);
     return draftJob;
   }
 
@@ -589,12 +654,18 @@ Trả về DUY NHẤT một mảng JSON (không có markdown):
    * Tìm job mới nhất theo Chapter ID
    */
   static async getLatestJobByChapter(chapterId: string): Promise<MangaTranslationJobData | null> {
-    // Tìm trong memory trước
+    // [V37-H16] Chọn job MỚI NHẤT theo updatedAt/createdAt thay vì phần tử đầu tiên (cũ nhất) trong memoryJobs!
+    let latestMem: MangaTranslationJobData | null = null;
     for (const job of memoryJobs.values()) {
       if (job.chapterId === chapterId) {
-        return job;
+        const curTs = new Date(job.updatedAt || job.createdAt || 0).getTime();
+        const bestTs = latestMem ? new Date(latestMem.updatedAt || latestMem.createdAt || 0).getTime() : -1;
+        if (!latestMem || curTs >= bestTs) {
+          latestMem = job;
+        }
       }
     }
+    if (latestMem) return latestMem;
 
     try {
       const dbJob = await (prisma as any).mangaTranslationJob.findFirst({

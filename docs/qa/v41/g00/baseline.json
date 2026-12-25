@@ -1,0 +1,17 @@
+{
+  "demos": [
+    {
+      "digest": "98a8479be731723cba8b88fc8f990fd763ffd64824af3a317d130696521d6d8c",
+      "chapters": 1,
+      "pages": 3,
+      "characters": 4
+    },
+    {
+      "digest": "791fcbbd8a76a913516fa7554636326f88ec658d9732ab0a79228570faef2b63",
+      "chapters": 1,
+      "pages": 4,
+      "characters": 1
+    }
+  ],
+  "imageCount": 573
+}

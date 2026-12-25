@@ -1,19 +1,32 @@
 import cv2
 import numpy as np
+import threading
+import time
 from typing import List, Dict, Any, Optional, Tuple
 
 _lama_instance = None
+_lama_lock = threading.Lock()
+_lama_failed_until = 0.0
 
 
 def _get_lama():
-    global _lama_instance
-    if _lama_instance is None:
+    global _lama_instance, _lama_failed_until
+    if _lama_instance is not None:
+        return _lama_instance
+    if time.monotonic() < _lama_failed_until:
+        return None
+    with _lama_lock:
+        if _lama_instance is not None:
+            return _lama_instance
+        if time.monotonic() < _lama_failed_until:
+            return None
         try:
             from simple_lama_inpainting import SimpleLama
             _lama_instance = SimpleLama()
         except Exception:
-            _lama_instance = False
-    return _lama_instance if _lama_instance else None
+            _lama_failed_until = time.monotonic() + 60.0
+            return None
+    return _lama_instance
 
 
 def _classify_roi_background(roi: np.ndarray):
@@ -746,6 +759,14 @@ def inpaint_bubbles(image_input, bubbles: List[Dict[str, Any]], quality_mode: st
                 fallback_mask=text_mask,
             )
 
+            # [V27-ColorDarkGlowFix] Chữ nổi trên nền màu tối thường có vành phát sáng trắng (outer glow):
+            # nở nhẹ mask thêm 2px để LaMa xóa sạch cả vành trắng mờ xung quanh chữ gốc!
+            bg_rgb = b.get("bgColor") or [255, 255, 255]
+            bg_lum = 0.299 * bg_rgb[0] + 0.587 * bg_rgb[1] + 0.114 * bg_rgb[2]
+            if not is_bw_page and bg_lum < 125.0 and np.any(art_mask):
+                glow_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+                art_mask = cv2.dilate(art_mask, glow_k, iterations=1)
+
             # Gom cụm vùng chữ nổi gần nhau (tối đa 360x360 -> chạy 1:1 native trên bucket 512, 0% mờ vì resize!)
             if use_lama_onnx:
                 pending_lama_items.append({
@@ -762,7 +783,14 @@ def inpaint_bubbles(image_input, bubbles: List[Dict[str, Any]], quality_mode: st
                     from PIL import Image
                     roi_pil = Image.fromarray(cv2.cvtColor(roi, cv2.COLOR_BGR2RGB))
                     mask_pil = Image.fromarray(art_mask)
-                    res_pil = lama(roi_pil, mask_pil)
+                    with _lama_lock:
+                        res_pil = lama(roi_pil, mask_pil)
+                    try:
+                        import torch
+                        if torch.cuda.is_available():
+                            torch.cuda.empty_cache()
+                    except Exception:
+                        pass
                     patched = cv2.cvtColor(np.array(res_pil), cv2.COLOR_RGB2BGR)
                     inpainted[y:y2, x:x2] = _to_pure_grayscale_bgr(patched) if is_bw_page else patched
                     continue

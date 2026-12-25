@@ -13,7 +13,9 @@ requests>=2.31.0
 rapidocr-onnxruntime>=1.4.0
 piper-tts>=1.2.0
 vig2p>=0.1.0
-kokoro-onnx>=0.6.0
+kokoro-onnx>=0.6.1
+fugashi==1.5.2
+unidic-lite==1.0.8
 onnxruntime-directml>=1.20.0
 httpx[http2]>=0.27.0
 beautifulsoup4>=4.12.0

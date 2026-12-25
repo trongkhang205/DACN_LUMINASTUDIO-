@@ -1,0 +1,535 @@
+--- a/comic_renderer/server.py
++++ b/comic_renderer/server.py
+@@ -1,4 +1,7 @@
+ import asyncio
++import subprocess
++import hashlib
++from collections import OrderedDict
+ import base64
+ from contextlib import asynccontextmanager
+ import ctypes
+@@ -83,7 +86,43 @@
+ _placement_mode: str = "none"  # "gpu_unet" | "cpu_offload"
+ _base_scheduler_config: Optional[dict] = None
+ _last_used_at: float = 0.0
+-_dummy_ip_embeds_cpu = None
++MAX_EMBED_CACHE = 24
++TEXT_TTL = 120
++_TEXT_EMBED_CACHE = OrderedDict()
++THERMAL_LIMIT = int(os.getenv("COMIC_THERMAL_LIMIT_C", "82"))
++THERMAL_RESUME = int(os.getenv("COMIC_THERMAL_RESUME_C", "76"))
++_temp_sample = (-float("inf"), None)
++_cooling = False
++
++
++def _read_gpu_temp_c():
++    global _temp_sample
++    if time.monotonic() - _temp_sample[0] >= 5:
++        try:
++            value = int(subprocess.check_output(
++                ["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"],
++                timeout=1, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
++            ).splitlines()[0])
++        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
++            value = None
++        _temp_sample = (time.monotonic(), value)
++    return _temp_sample[1]
++
++
++async def _thermal_guard():
++    global _cooling
++    for i in range(7):
++        temp = await asyncio.to_thread(_read_gpu_temp_c)
++        if temp is None and not _cooling:
++            return
++        if temp is not None and (temp <= THERMAL_RESUME or (not _cooling and temp < THERMAL_LIMIT)):
++            _cooling = False
++            return
++        _cooling = True
++        if i == 6:
++            raise HTTPException(429, "GPU cooling down", headers={"Retry-After": "5"})
++        print(f"[ComicRenderer] Thermal guard cooldown... {temp} C")
++        await asyncio.sleep(5)
+ 
+ 
+ class GenerateRequest(BaseModel):
+@@ -106,6 +145,7 @@
+     reference_images_base64: Optional[List[str]] = Field(default=None)
+     ip_adapter_scale: float = Field(default=0.38, ge=0.0, le=1.0)
+     scene_category: str = Field(default="character")
++    smart_face_skip: bool = False
+     enable_face_detailer: bool = Field(default=True)
+     unload_after: bool = Field(default=False)
+ 
+@@ -131,6 +171,7 @@
+     reference_images_base64: Optional[List[str]] = Field(default=None)
+     ip_adapter_scale: float = Field(default=0.32, ge=0.0, le=1.0)
+     scene_category: str = Field(default="character")
++    smart_face_skip: bool = False
+     enable_face_detailer: bool = Field(default=True)
+     unload_after: bool = Field(default=False)
+ 
+@@ -232,7 +273,7 @@
+             except Exception:
+                 pass
+             if not models_to_unload:
+-                models_to_unload = [OLLAMA_MODEL]
++                return
+ 
+             unloaded_any = False
+             for m_name in dict.fromkeys(models_to_unload):
+@@ -252,8 +293,8 @@
+ 
+ 
+ def _unload_pipeline(reason: str = "idle unload"):
+-    global _pipe, _ip_adapter_loaded, _hyper_lora_loaded, _hyper_lora_active, _placement_mode, _dummy_ip_embeds_cpu
+-    _dummy_ip_embeds_cpu = None
++    global _pipe, _ip_adapter_loaded, _hyper_lora_loaded, _hyper_lora_active, _placement_mode
++    _TEXT_EMBED_CACHE.clear()
+     if _pipe is not None:
+         pipe_ref = _pipe
+         _pipe = None
+@@ -467,108 +508,95 @@
+     return chunks
+ 
+ 
+-def _encode_prompts_low_vram(pipe: StableDiffusionXLPipeline, prompt: str, negative_prompt: str):
+-    """
+-    [V36-G1] Sequential Dual-CLIP Chunked Long-Prompt Encoder (toi da 3 doan = 225 token, dinh VRAM thap hon 350MB!):
+-    - Ma hoa TUAN TU tung encoder mot (CLIP-L -> ha CPU -> OpenCLIP-G -> ha CPU) de KHONG BAO GIO nam cung luc
+-      ca 2 Text Encoder tren GPU 8GB voi UNet 5.1GB!
+-    - Tu dong chia doan 75 token khi prompt 76..225 token de GIU TRON 100% chi tiet trang phuc, vu khi, anh sang!
+-    """
++def _text_key(prompt, negative):
++    return hashlib.sha256((prompt + "\n|||\n" + negative).encode()).digest()
++
++
++def _cached(key):
++    now = time.monotonic()
++    for k, (deadline, _) in list(_TEXT_EMBED_CACHE.items()):
++        if deadline <= now:
++            del _TEXT_EMBED_CACHE[k]
++    if key in _TEXT_EMBED_CACHE:
++        _TEXT_EMBED_CACHE.move_to_end(key)
++        return _TEXT_EMBED_CACHE[key][1]
++
++
++@torch.no_grad()
++def _encode_batch(pipe, pairs):
++    pending = {}
++    for prompt, neg in pairs:
++        key = _text_key(prompt, neg)
++        if _cached(key) is None:
++            n = max(len(tok(t, add_special_tokens=False).input_ids)
++                    for tok in (pipe.tokenizer, pipe.tokenizer_2) for t in (prompt, neg))
++            pending[key] = (prompt, neg, min(3, max(1, math.ceil(n / 75))))
++    if not pending:
++        return 0
++    parts = {k: [] for k in pending}
++    for tok, enc in ((pipe.tokenizer, pipe.text_encoder), (pipe.tokenizer_2, pipe.text_encoder_2)):
++        torch.cuda.empty_cache()
++        try:
++            enc.to("cuda")
++            for key, (prompt, neg, count) in pending.items():
++                for text in (prompt, neg):
++                    hidden = []
++                    for i, ids in enumerate(_chunk_clip_token_ids(tok, text, count)):
++                        result = enc(torch.tensor([ids], device="cuda"), output_hidden_states=True)
++                        hidden.append(result.hidden_states[-2])
++                        if i == 0 and enc is pipe.text_encoder_2:
++                            parts[key].append(result[0].cpu())
++                        del result
++                    parts[key].append(torch.cat(hidden, dim=1).cpu())
++                    del hidden
++        finally:
++            enc.to("cpu")
++            torch.cuda.empty_cache()
++    for key, (p1, n1, pooled, p2, neg_pooled, n2) in parts.items():
++        text = (torch.cat([p1, p2], -1), torch.cat([n1, n2], -1), pooled, neg_pooled)
++        _TEXT_EMBED_CACHE[key] = (time.monotonic() + TEXT_TTL, text)
++        while len(_TEXT_EMBED_CACHE) > MAX_EMBED_CACHE:
++            _TEXT_EMBED_CACHE.popitem(last=False)
++    return len(pending)
++
++
++class BatchRequest(BaseModel):
++    items: List[GenerateRequest] = Field(min_length=1, max_length=12)
++    need_ip_adapter: bool = False
++
++
++def _preencode(req):
++    _ensure_pipeline(req.need_ip_adapter, False)
++    if _placement_mode != "gpu_unet":
++        return 0
++    return _encode_batch(_pipe, [(x.prompt, x.negative_prompt) for x in req.items])
++
++
++@app.post("/api/v1/preencode-batch")
++async def preencode_batch(req: BatchRequest):
++    global _last_used_at
++    async with _gpu_lock:
++        await _thermal_guard()
++        await _release_ollama_vram()
++        try:
++            return {"encoded": await asyncio.to_thread(_preencode, req)}
++        except Exception as exc:
++            print(f"[ComicRenderer] Preencode skipped: {exc}")
++            return {"encoded": 0, "fallback": True}
++        finally:
++            _last_used_at = time.time()
++
++
++def _encode_prompts_low_vram(pipe, prompt, negative_prompt):
++    key = _text_key(prompt, negative_prompt)
+     device = torch.device("cuda")
+-    tok1 = getattr(pipe, "tokenizer", None)
+-    tok2 = getattr(pipe, "tokenizer_2", None)
+-    if (
+-        tok1 is not None
+-        and tok2 is not None
+-        and pipe.text_encoder is not None
+-        and pipe.text_encoder_2 is not None
+-    ):
+-        try:
+-            l1_p = len(tok1(prompt or "", add_special_tokens=False).input_ids)
+-            l1_n = len(tok1(negative_prompt or "", add_special_tokens=False).input_ids)
+-            l2_p = len(tok2(prompt or "", add_special_tokens=False).input_ids)
+-            l2_n = len(tok2(negative_prompt or "", add_special_tokens=False).input_ids)
+-            max_len = max(l1_p, l1_n, l2_p, l2_n)
+-            num_chunks = max(1, min(3, math.ceil(max_len / 75)))
+-
+-            pos_c1 = _chunk_clip_token_ids(tok1, prompt, num_chunks)
+-            neg_c1 = _chunk_clip_token_ids(tok1, negative_prompt, num_chunks)
+-            pos_c2 = _chunk_clip_token_ids(tok2, prompt, num_chunks)
+-            neg_c2 = _chunk_clip_token_ids(tok2, negative_prompt, num_chunks)
+-
+-            torch.cuda.empty_cache()
+-
+-            # Buoc 1: Chi nap CLIP-L (~240 MB) len GPU -> ma hoa -> ha ngay ve CPU
+-            pipe.text_encoder.to(device)
+-            try:
+-                with torch.no_grad():
+-                    pos_h1_list = [
+-                        pipe.text_encoder(
+-                            torch.tensor([pos_c1[i]], dtype=torch.long, device=device),
+-                            output_hidden_states=True,
+-                        ).hidden_states[-2]
+-                        for i in range(num_chunks)
+-                    ]
+-                    neg_h1_list = [
+-                        pipe.text_encoder(
+-                            torch.tensor([neg_c1[i]], dtype=torch.long, device=device),
+-                            output_hidden_states=True,
+-                        ).hidden_states[-2]
+-                        for i in range(num_chunks)
+-                    ]
+-            finally:
+-                pipe.text_encoder.to("cpu")
+-                torch.cuda.empty_cache()
+-
+-            # Buoc 2: Chi nap OpenCLIP-G (~1.38 GB) len GPU -> ma hoa -> ha ngay ve CPU
+-            pipe.text_encoder_2.to(device)
+-            try:
+-                with torch.no_grad():
+-                    pos_h2_list = []
+-                    neg_h2_list = []
+-                    pooled_prompt_embeds = None
+-                    negative_pooled_prompt_embeds = None
+-                    for i in range(num_chunks):
+-                        o_pos = pipe.text_encoder_2(
+-                            torch.tensor([pos_c2[i]], dtype=torch.long, device=device),
+-                            output_hidden_states=True,
+-                        )
+-                        pos_h2_list.append(o_pos.hidden_states[-2])
+-                        if i == 0:
+-                            pooled_prompt_embeds = o_pos[0]
+-
+-                        o_neg = pipe.text_encoder_2(
+-                            torch.tensor([neg_c2[i]], dtype=torch.long, device=device),
+-                            output_hidden_states=True,
+-                        )
+-                        neg_h2_list.append(o_neg.hidden_states[-2])
+-                        if i == 0:
+-                            negative_pooled_prompt_embeds = o_neg[0]
+-            finally:
+-                pipe.text_encoder_2.to("cpu")
+-                torch.cuda.empty_cache()
+-
+-            prompt_embeds = torch.cat(
+-                [torch.cat([pos_h1_list[i], pos_h2_list[i]], dim=-1) for i in range(num_chunks)],
+-                dim=1,
+-            )
+-            negative_prompt_embeds = torch.cat(
+-                [torch.cat([neg_h1_list[i], neg_h2_list[i]], dim=-1) for i in range(num_chunks)],
+-                dim=1,
+-            )
+-            return (
+-                prompt_embeds,
+-                negative_prompt_embeds,
+-                pooled_prompt_embeds,
+-                negative_pooled_prompt_embeds,
+-            )
+-        except Exception as chunk_err:
+-            print(f"[ComicRenderer] Sequential Dual-CLIP fallback to standard encode_prompt: {chunk_err}")
+-            if pipe.text_encoder is not None:
+-                pipe.text_encoder.to("cpu")
+-            if pipe.text_encoder_2 is not None:
+-                pipe.text_encoder_2.to("cpu")
+-            torch.cuda.empty_cache()
++    try:
++        _encode_batch(pipe, [(prompt, negative_prompt)])
++        return tuple(t.to(device) for t in _cached(key))
++    except torch.cuda.OutOfMemoryError:
++        raise
++    except Exception as exc:
++        print(f"[ComicRenderer] Standard encode fallback: {exc}")
+ 
+     # Fallback chuan cua diffusers
+     if pipe.text_encoder is not None:
+@@ -609,12 +637,8 @@
+ def _encode_ip_adapter_low_vram(
+     pipe: StableDiffusionXLPipeline,
+     ip_image,
+-    is_dummy: bool = False,
+ ):
+-    global _dummy_ip_embeds_cpu
+     device = torch.device("cuda")
+-    if is_dummy and _dummy_ip_embeds_cpu is not None:
+-        return [t.to(device) for t in _dummy_ip_embeds_cpu]
+ 
+     if getattr(pipe, "image_encoder", None) is not None:
+         pipe.image_encoder.to(device)
+@@ -627,8 +651,6 @@
+                 num_images_per_prompt=1,
+                 do_classifier_free_guidance=True,
+             )
+-            if is_dummy and isinstance(embeds, list):
+-                _dummy_ip_embeds_cpu = [t.detach().to("cpu") for t in embeds]
+     finally:
+         if getattr(pipe, "image_encoder", None) is not None:
+             pipe.image_encoder.to("cpu")
+@@ -640,8 +662,7 @@
+     pipe: StableDiffusionXLPipeline,
+     image: Image.Image,
+     faces: List[dict],
+-    prompt: str,
+-    negative_prompt: str,
++    text_cpu,
+     seed: int,
+     want_fast: bool,
+     ref_images: Optional[List[Image.Image]] = None,
+@@ -649,7 +670,7 @@
+     """
+     [V35-G4] Safe 8GB Crop-and-Refine Face Detailer (RTX 4060 8GB):
+     - Khuon mat nho o canh trung/xa (0.004 <= area_ratio <= 0.065) khi o che do ultra & _placement_mode == 'gpu_unet'
+-      & free_vram_mb >= 1600: chay Img2Img crop 512x512 (8 buoc, strength=0.32) chia se 100% trong so UNet/VAE
++      & free_vram_mb >= 1600: chay Img2Img crop 768x768 (8 buoc, strength=0.32) chia se 100% trong so UNet/VAE
+       (0 MB trong so moi) kem dung anh tham chieu nhan vat trai/phai (ip_scale=0.28) + Hard VRAM Watchdog <= 7200 MB!
+     - Cac khuon mat lon da net san hoac khi VRAM thap / fast mode: dung Tier-1 Smart Unsharp/Lanczos 2x (0 MB VRAM, <15ms).
+     """
+@@ -662,7 +683,7 @@
+             w_pct = float(f.get("wPct", 0))
+             h_pct = float(f.get("hPct", 0))
+             area_ratio = (w_pct * h_pct) / 10000.0
+-            if 0.004 <= area_ratio <= 0.16:
++            if area_ratio >= 0.004:
+                 candidates.append((area_ratio, f))
+         except Exception:
+             continue
+@@ -738,16 +759,9 @@
+         img2img.enable_vae_slicing()
+     except Exception:
+         pass
+-    face_prompt = (
+-        f"detailed anime face, sharp expressive eyes, clean lineart, symmetrical face, {prompt[:200]}"
+-    )
+-    face_neg = (
+-        f"asymmetric eyes, cross-eyed, deformed face, ugly face, blurry eyes, melted face, {negative_prompt[:200]}"
+-    )
+-
+     dummy_ip_img = Image.new("RGB", (224, 224), (255, 255, 255))
+     base_kwargs = {}
+-    pe, npe, ppe, nppe = _encode_prompts_low_vram(pipe, face_prompt, face_neg)
++    pe, npe, ppe, nppe = (t.to("cuda") for t in text_cpu)
+     base_kwargs["prompt_embeds"] = pe
+     base_kwargs["negative_prompt_embeds"] = npe
+     base_kwargs["pooled_prompt_embeds"] = ppe
+@@ -795,9 +809,9 @@
+                     call_kwargs["ip_adapter_image_embeds"] = _encode_ip_adapter_low_vram(pipe, matched_ref)
+                 else:
+                     img2img.set_ip_adapter_scale(0.0)
+-                    call_kwargs["ip_adapter_image_embeds"] = _encode_ip_adapter_low_vram(pipe, dummy_ip_img, is_dummy=True)
+-
+-            crop = canvas.crop((x1, y1, x2, y2)).resize((512, 512), Image.Resampling.LANCZOS)
++                    call_kwargs["ip_adapter_image_embeds"] = _encode_ip_adapter_low_vram(pipe, dummy_ip_img)
++
++            crop = canvas.crop((x1, y1, x2, y2)).resize((768, 768), Image.Resampling.LANCZOS)
+             gen = torch.Generator(device=gen_device).manual_seed((seed + 97 + idx * 13) % 2_000_000_000)
+ 
+             with torch.inference_mode():
+@@ -848,6 +862,8 @@
+     # - ultra: 22 buoc (~12-14s) + Safe 8GB Img2Img Face Refine
+     q_mode = req.quality if req.quality in ("draft", "fast", "ultra") else "fast"
+     is_fast_mode = q_mode != "ultra"
++    if (req.width // 64 * 64) * (req.height // 64 * 64) < 520_000:
++        raise ValueError("SDXL requires at least 0.52 MP after alignment")
+     _ensure_pipeline(need_ip_adapter=want_ip, want_fast=False, force_cpu_offload=force_cpu_offload)
+     assert _pipe is not None
+ 
+@@ -859,10 +875,7 @@
+     base_h = max(512, min(1152, (req.height // 64) * 64))
+ 
+     if q_mode == "draft":
+-        # [V36-Tuned] 12 buoc DPM++ 2M SDE Karras (640x832) de mat & bo cuc hoi tu chuan 100% (8 buoc chua du hoi tu mat!)
+-        scale = min(1.0, 832.0 / max(base_w, base_h))
+-        width = max(512, (int(round(base_w * scale)) // 64) * 64)
+-        height = max(512, (int(round(base_h * scale)) // 64) * 64)
++        width, height = base_w, base_h
+         steps = req.steps if (req.steps is not None and 10 <= req.steps <= 14) else 12
+         cfg_scale = req.cfg_scale if req.cfg_scale is not None else 5.2
+     elif q_mode == "fast":
+@@ -932,7 +945,7 @@
+         kwargs["pooled_prompt_embeds"] = pooled_prompt_embeds
+         kwargs["negative_pooled_prompt_embeds"] = negative_pooled_prompt_embeds
+         if _ip_adapter_loaded and ip_image_arg is not None:
+-            kwargs["ip_adapter_image_embeds"] = _encode_ip_adapter_low_vram(_pipe, ip_image_arg, is_dummy=(not want_ip))
++            kwargs["ip_adapter_image_embeds"] = _encode_ip_adapter_low_vram(_pipe, ip_image_arg)
+     else:
+         kwargs["prompt"] = req.prompt
+         kwargs["negative_prompt"] = req.negative_prompt
+@@ -959,6 +972,9 @@
+             raise
+     image: Image.Image = result.images[0]
+     # [V37-H42] Giai phong sach tensor prompt_embeds/ip_embeds truoc khi chay Face Detailer de giam dinh VRAM 8GB
++    text_cpu = tuple(kwargs[k].detach().cpu() for k in (
++        "prompt_embeds", "negative_prompt_embeds", "pooled_prompt_embeds", "negative_pooled_prompt_embeds"
++    )) if "prompt_embeds" in kwargs else None
+     del result, kwargs
+     if _placement_mode == "gpu_unet" and torch.cuda.is_available():
+         del prompt_embeds, negative_prompt_embeds, pooled_prompt_embeds, negative_pooled_prompt_embeds
+@@ -968,14 +984,18 @@
+     faces = detect_anime_faces(image)
+     faces_refined = 0
+     non_human_cat = req.scene_category in ("object", "phenomenon", "scenery", "creature")
+-    if req.enable_face_detailer and not non_human_cat and faces:
++    allow_skip = getattr(req, "quality", "ultra") != "ultra" or req.smart_face_skip
++    targets = [f for f in faces if not (allow_skip and f["wPct"] * image.width >= 24000
++               and f["wPct"] * f["hPct"] >= 1600)]
++    reason = ("disabled" if not req.enable_face_detailer else "non_human" if non_human_cat
++              else "no_face" if not faces else "large_face" if not targets else None)
++    if reason is None:
+         try:
+             image, faces_refined = _run_face_detailer_sync(
+                 _pipe,
+                 image,
+-                faces,
+-                req.prompt,
+-                req.negative_prompt,
++                targets,
++                text_cpu,
+                 seed,
+                 is_fast_mode,
+                 decoded_refs if used_ip else None,
+@@ -1019,11 +1039,13 @@
+         "model": model_tag,
+         "quality": q_mode,
+         "placement_mode": _placement_mode,
++        "gpu_temp_c": _read_gpu_temp_c(),
+         "steps": steps,
+         "used_ip_adapter": used_ip,
+         "used_regional_mask": used_regional,
+         "faces": faces,
+         "faces_refined": faces_refined,
++        "face_refine_skipped_reason": reason or (None if faces_refined else "no_candidate_or_failed"),
+         "seed": seed,
+         "width": width,
+         "height": height,
+@@ -1056,6 +1078,8 @@
+         ref_list = [req.reference_image_base64]
+ 
+     want_ip = len(ref_list) > 0 and IP_WEIGHT_PATH.exists() and IP_ENCODER_DIR.exists()
++    if (req.width // 64 * 64) * (req.height // 64 * 64) < 520_000:
++        raise ValueError("SDXL requires at least 0.52 MP after alignment")
+     _ensure_pipeline(need_ip_adapter=want_ip, want_fast=False, force_cpu_offload=force_cpu_offload)
+     assert _pipe is not None
+ 
+@@ -1117,7 +1141,7 @@
+         kwargs["negative_pooled_prompt_embeds"] = nppe
+         del pe, npe, ppe, nppe
+         if _ip_adapter_loaded and ip_image_arg is not None:
+-            kwargs["ip_adapter_image_embeds"] = _encode_ip_adapter_low_vram(_pipe, ip_image_arg, is_dummy=(not want_ip))
++            kwargs["ip_adapter_image_embeds"] = _encode_ip_adapter_low_vram(_pipe, ip_image_arg)
+     else:
+         kwargs["prompt"] = req.prompt
+         kwargs["negative_prompt"] = req.negative_prompt
+@@ -1152,6 +1176,9 @@
+         del img2img
+ 
+     image: Image.Image = result.images[0]
++    text_cpu = tuple(kwargs[k].detach().cpu() for k in (
++        "prompt_embeds", "negative_prompt_embeds", "pooled_prompt_embeds", "negative_pooled_prompt_embeds"
++    )) if "prompt_embeds" in kwargs else None
+     del result, kwargs
+     if torch.cuda.is_available():
+         torch.cuda.empty_cache()
+@@ -1159,14 +1186,18 @@
+     faces = detect_anime_faces(image)
+     faces_refined = 0
+     non_human_cat = req.scene_category in ("object", "phenomenon", "scenery", "creature")
+-    if req.enable_face_detailer and not non_human_cat and faces:
++    allow_skip = getattr(req, "quality", "ultra") != "ultra" or req.smart_face_skip
++    targets = [f for f in faces if not (allow_skip and f["wPct"] * image.width >= 24000
++               and f["wPct"] * f["hPct"] >= 1600)]
++    reason = ("disabled" if not req.enable_face_detailer else "non_human" if non_human_cat
++              else "no_face" if not faces else "large_face" if not targets else None)
++    if reason is None:
+         try:
+             image, faces_refined = _run_face_detailer_sync(
+                 _pipe,
+                 image,
+-                faces,
+-                req.prompt,
+-                req.negative_prompt,
++                targets,
++                text_cpu,
+                 seed,
+                 False,
+                 decoded_refs if used_ip else None,
+@@ -1199,11 +1230,13 @@
+         "model": f"animagine-xl-4.0-refine{req.steps}",
+         "quality": "ultra",
+         "placement_mode": _placement_mode,
++        "gpu_temp_c": _read_gpu_temp_c(),
+         "steps": int(req.steps),
+         "used_ip_adapter": used_ip,
+         "used_regional_mask": used_regional,
+         "faces": faces,
+         "faces_refined": faces_refined,
++        "face_refine_skipped_reason": reason or (None if faces_refined else "no_candidate_or_failed"),
+         "seed": seed,
+         "width": width,
+         "height": height,
+@@ -1241,6 +1274,7 @@
+         "face_detector_available": FACE_ONNX_PATH.exists(),
+         "pipeline_loaded": _pipe is not None,
+         "placement_mode": _placement_mode,
++        "gpu_temp_c": _read_gpu_temp_c(),
+         "idle_unload_sec": IDLE_UNLOAD_SECONDS,
+         **info,
+         **ram,
+@@ -1254,6 +1288,7 @@
+         raise HTTPException(status_code=503, detail="Chua tai xong model Animagine XL 4.0 tren o D.")
+ 
+     async with _gpu_lock:
++        await _thermal_guard()
+         await _release_ollama_vram()
+         try:
+             res = await asyncio.to_thread(_run_inference_sync, req, False)
+@@ -1285,6 +1320,7 @@
+         raise HTTPException(status_code=503, detail="Chua tai xong model Animagine XL 4.0 tren o D.")
+ 
+     async with _gpu_lock:
++        await _thermal_guard()
+         await _release_ollama_vram()
+         try:
+             res = await asyncio.to_thread(_run_refine_sync, req, False)

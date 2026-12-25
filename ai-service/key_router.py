@@ -22,16 +22,25 @@ def get_gemini_keys() -> List[str]:
     if _keys_cache:
         return _keys_cache
 
-    raw_multi = os.getenv("GEMINI_API_KEYS", "")
-    keys = [k.strip() for k in raw_multi.split(",") if k.strip()]
-    for single_env in ("GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"):
-        val = (os.getenv(single_env) or "").strip()
-        if val and val not in keys:
-            keys.append(val)
+    with _lock:
+        if _keys_cache:
+            return _keys_cache
 
-    _keys_cache = keys
-    _cycle = itertools.cycle(keys) if keys else None
-    return _keys_cache
+        raw_multi = os.getenv("GEMINI_API_KEYS", "")
+        keys = [k.strip() for k in raw_multi.split(",") if k.strip()]
+        for single_env in ("GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"):
+            val = (os.getenv(single_env) or "").strip()
+            if val and val not in keys:
+                keys.append(val)
+
+        # Ưu tiên key chuẩn AI Studio (AIza...) lên trước để tránh đốt retry vào key Vertex Express
+        aiza_keys = [k for k in keys if k.startswith("AIza")]
+        other_keys = [k for k in keys if not k.startswith("AIza")]
+        keys = aiza_keys + other_keys if aiza_keys else keys
+
+        _keys_cache = keys
+        _cycle = itertools.cycle(keys) if keys else None
+        return _keys_cache
 
 
 def get_rotated_gemini_keys() -> List[str]:
@@ -74,14 +83,10 @@ _model_rr_lock = threading.Lock()
 _model_rr_idx = 0
 _pair_rr_idx = 0
 
-# [V19-MangaSpeed] Đo thực tế trên 4 API keys:
-# - gemini-flash-lite-latest: 4/4 OK, 1.26s-1.77s (nhanh nhất & ổn định nhất)
-# - gemini-3.5-flash-lite: 4/4 OK, 1.28s-2.21s (8 bể siêu tốc 100% sống!)
-# - gemini-2.5-flash: đẩy sang backup (chỉ 2/4 key hỗ trợ, 2 key mới trả 404 mất 850ms)
-# - Đã loại bỏ hoàn toàn gemini-3.1-flash-lite (4/4 FAIL: 504 9.0s & 503 UNAVAILABLE)
+# [V26-LocalFirstSpeed] Chỉ giữ các model Gemini thật sự còn sống làm dự phòng sau lumina-story:4b
+# (Loại bỏ gemini-2.5-flash-lite & gemini-2.5-flash bị Google trả 404 NOT_FOUND gây đốt 30-55s/batch!)
 GEMINI_FAST_POOL = [
     "gemini-flash-lite-latest",
-    "gemini-3.5-flash-lite",
 ]
 # [V23-Speed] Bỏ gemini-2.5-flash khỏi backup pool vì 3/5 key mới trả 404 và 2/5 key cũ hay dính 429 -> nhảy thẳng sang Groq/Ollama tức thì!
 GEMINI_BACKUP_POOL: List[str] = []
@@ -234,11 +239,11 @@ def get_rotated_groq_keys() -> List[str]:
 
 
 def get_groq_text_model() -> str:
-    return (os.getenv("GROQ_MODEL") or "qwen/qwen3.8-27b").strip()
+    return (os.getenv("GROQ_MODEL") or "llama-3.3-70b-versatile").strip()
 
 
 def get_groq_vision_model() -> str:
-    return (os.getenv("GROQ_VISION_MODEL") or "qwen/qwen3.8-27b").strip()
+    return (os.getenv("GROQ_VISION_MODEL") or "meta-llama/llama-4-scout-17b-16e-instruct").strip()
 
 
 def get_ollama_base_url() -> str:
@@ -286,7 +291,9 @@ def pick_ollama_model(need_vision: bool = False) -> Optional[str]:
         return None
 
     env_pref = (
-        os.getenv("OLLAMA_VISION_MODEL") if need_vision else os.getenv("OLLAMA_MODEL")
+        os.getenv("OLLAMA_VISION_MODEL")
+        if need_vision
+        else (os.getenv("OLLAMA_STUDIO_MODEL") or os.getenv("OLLAMA_MODEL"))
     ) or ""
     env_pref = env_pref.strip()
     if env_pref:
@@ -301,11 +308,34 @@ def pick_ollama_model(need_vision: bool = False) -> Optional[str]:
                     return m
         return None
 
-    for hint in ("qwen2.5:3b", "qwen2.5:7b", "qwen2.5", "gemma3:4b", "gemma3", "llama3.2", "mistral", "phi"):
+    for hint in (
+        "lumina-story:4b-v3",
+        "lumina-story:4b",
+        "lumina-story",
+        "qwen3:4b-instruct",
+        "qwen2.5:3b",
+        "qwen2.5:7b",
+        "qwen2.5",
+        "gemma3:4b",
+        "gemma3",
+        "llama3.2",
+        "mistral",
+        "phi",
+    ):
         for m in installed:
             if hint in m.lower():
                 return m
     return installed[0]
+
+
+def is_local_first_mode() -> bool:
+    """[V24-LuminaFirst] Mặc định ưu tiên model tự train lumina-story:4b làm Tầng #1, Cloud API xếp dự phòng phía sau."""
+    return (os.getenv("AI_PRIORITY_MODE") or "local_first").strip().lower() != "cloud_first"
+
+
+def is_local_only_mode() -> bool:
+    """Khi AI_LOCAL_ONLY=1: khóa 100% không gọi Cloud API (Gemini/Groq/OpenAI/DeepSeek)."""
+    return (os.getenv("AI_LOCAL_ONLY") or "0").strip().lower() in {"1", "true"}
 
 
 def get_deepseek_key() -> Optional[str]:

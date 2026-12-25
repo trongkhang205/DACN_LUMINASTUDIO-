@@ -1,0 +1,19 @@
+TEST -1 11887 0 False 2ee71c8e2092 {'ram_total_mb': 16108, 'ram_avail_mb': 4282, 'ram_used_pct': 73, 'process_rss_mb': 0}
+{'encoded': 4}
+TEST 0 5658 1 False 9ef51b7d1963 {'ram_total_mb': 16108, 'ram_avail_mb': 4274, 'ram_used_pct': 73, 'process_rss_mb': 0}
+TEST 1 5613 1 False e5826507a72b {'ram_total_mb': 16108, 'ram_avail_mb': 4321, 'ram_used_pct': 73, 'process_rss_mb': 0}
+TEST 2 5617 1 False 0e1bd3d5fb8c {'ram_total_mb': 16108, 'ram_avail_mb': 4301, 'ram_used_pct': 73, 'process_rss_mb': 0}
+TEST 3 5622 1 False c914d4ea95a0 {'ram_total_mb': 16108, 'ram_avail_mb': 4274, 'ram_used_pct': 73, 'process_rss_mb': 0}
+TOTAL 25.66339510004036 peakMiB 6762.0
+{'encoded': 0}
+TEST 4 5826 1 False 9ef51b7d1963 {'ram_total_mb': 16108, 'ram_avail_mb': 4246, 'ram_used_pct': 73, 'process_rss_mb': 0}
+TEST 5 5633 1 False e5826507a72b {'ram_total_mb': 16108, 'ram_avail_mb': 4240, 'ram_used_pct': 73, 'process_rss_mb': 0}
+TEST 6 5644 1 False 0e1bd3d5fb8c {'ram_total_mb': 16108, 'ram_avail_mb': 4232, 'ram_used_pct': 73, 'process_rss_mb': 0}
+TEST 7 5672 1 False c914d4ea95a0 {'ram_total_mb': 16108, 'ram_avail_mb': 4455, 'ram_used_pct': 72, 'process_rss_mb': 0}
+TOTAL 24.810091500054114 peakMiB 6762.0
+{'encoded': 0}
+TEST 8 5882 1 False 9ef51b7d1963 {'ram_total_mb': 16108, 'ram_avail_mb': 4430, 'ram_used_pct': 72, 'process_rss_mb': 0}
+TEST 9 5657 1 False e5826507a72b {'ram_total_mb': 16108, 'ram_avail_mb': 4439, 'ram_used_pct': 72, 'process_rss_mb': 0}
+TEST 10 5661 1 False 0e1bd3d5fb8c {'ram_total_mb': 16108, 'ram_avail_mb': 4434, 'ram_used_pct': 72, 'process_rss_mb': 0}
+TEST 11 5647 1 False c914d4ea95a0 {'ram_total_mb': 16108, 'ram_avail_mb': 4421, 'ram_used_pct': 72, 'process_rss_mb': 0}
+TOTAL 24.84364390000701 peakMiB 6762.0

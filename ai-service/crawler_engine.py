@@ -4,6 +4,7 @@ import ipaddress
 import random
 import re
 import socket
+import threading
 import time
 from collections import Counter, OrderedDict
 from typing import Any, Dict, List, Optional, Tuple
@@ -81,6 +82,7 @@ DEFAULT_UA = (
 
 # ═══ [V18-GĐ4] DNS Safety LRU Cache (5 phút, tối đa 1.024 host — tránh chặn event-loop bởi socket.getaddrinfo lặp lại) ═══
 _DNS_SAFE_CACHE: "OrderedDict[str, Tuple[bool, str, float]]" = OrderedDict()
+_DNS_CACHE_LOCK = threading.Lock()
 _DNS_CACHE_TTL = 300.0
 _DNS_CACHE_MAX = 1024
 
@@ -94,13 +96,14 @@ def is_safe_http_url(raw_url: str) -> Tuple[bool, str]:
         if not host or host in ("localhost", "127.0.0.1", "0.0.0.0", "::1") or host.endswith(".local"):
             return False, "Chặn địa chỉ nội bộ"
         now = time.monotonic()
-        cached = _DNS_SAFE_CACHE.get(host)
-        if cached and cached[2] > now:
-            _DNS_SAFE_CACHE.move_to_end(host)
-            return cached[0], cached[1]
+        with _DNS_CACHE_LOCK:
+            cached = _DNS_SAFE_CACHE.get(host)
+            if cached and cached[2] > now:
+                _DNS_SAFE_CACHE.move_to_end(host)
+                return cached[0], cached[1]
         try:
             ip_obj = ipaddress.ip_address(host)
-            if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved:
+            if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
                 return False, "Chặn IP riêng tư"
         except ValueError:
             try:
@@ -108,15 +111,17 @@ def is_safe_http_url(raw_url: str) -> Tuple[bool, str]:
                 for info in infos:
                     ip_str = info[4][0]
                     ip_obj = ipaddress.ip_address(ip_str)
-                    if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved:
+                    if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
                         res = (False, "Tên miền trỏ vào IP nội bộ")
-                        _DNS_SAFE_CACHE[host] = (res[0], res[1], now + _DNS_CACHE_TTL)
+                        with _DNS_CACHE_LOCK:
+                            _DNS_SAFE_CACHE[host] = (res[0], res[1], now + _DNS_CACHE_TTL)
                         return res
             except Exception:
-                pass
-        if len(_DNS_SAFE_CACHE) >= _DNS_CACHE_MAX:
-            _DNS_SAFE_CACHE.popitem(last=False)
-        _DNS_SAFE_CACHE[host] = (True, "", now + _DNS_CACHE_TTL)
+                return False, "Không thể phân giải tên miền"
+        with _DNS_CACHE_LOCK:
+            if len(_DNS_SAFE_CACHE) >= _DNS_CACHE_MAX:
+                _DNS_SAFE_CACHE.popitem(last=False)
+            _DNS_SAFE_CACHE[host] = (True, "", now + _DNS_CACHE_TTL)
         return True, ""
     except Exception:
         return False, "URL không hợp lệ"
@@ -297,7 +302,11 @@ async def _fetch_with_playwright(url: str, cookie: str = "", user_agent: str = "
 
                 async def _route_handler(route):
                     r_type = route.request.resource_type
-                    r_url = route.request.url.lower()
+                    raw_url = route.request.url
+                    r_url = raw_url.lower()
+                    if not is_safe_http_url(raw_url)[0]:
+                        await route.abort()
+                        return
                     if r_type in ("font", "media", "stylesheet") or any(d in r_url for d in BAD_AD_DOMAINS):
                         await route.abort()
                     else:
@@ -352,6 +361,53 @@ def _decode_html_bytes(raw: bytes, content_type: str = "") -> str:
             return raw.decode("utf-8", errors="replace")
 
 
+async def _safe_follow_curl_get(
+    session: Any,
+    url: str,
+    headers: Dict[str, str],
+    timeout: float = 15.0,
+    max_hops: int = 5,
+):
+    cur_url = url
+    for _ in range(max_hops + 1):
+        ok, reason = is_safe_http_url(cur_url)
+        if not ok:
+            raise ValueError(f"Blocked unsafe redirect target: {reason}")
+        resp = await session.get(cur_url, headers=headers, timeout=timeout, allow_redirects=False)
+        status = int(resp.status_code)
+        if status in (301, 302, 303, 307, 308):
+            loc = resp.headers.get("location") if hasattr(resp, "headers") else None
+            if not loc:
+                return resp
+            cur_url = urljoin(cur_url, str(loc).strip())
+            continue
+        return resp
+    raise ValueError("Too many redirects")
+
+
+async def _safe_follow_httpx_get(
+    client: httpx.AsyncClient,
+    url: str,
+    headers: Dict[str, str],
+    timeout: float = 14.0,
+    max_hops: int = 5,
+) -> httpx.Response:
+    cur_url = url
+    for _ in range(max_hops + 1):
+        ok, reason = is_safe_http_url(cur_url)
+        if not ok:
+            raise ValueError(f"Blocked unsafe redirect target: {reason}")
+        resp = await client.get(cur_url, headers=headers, timeout=timeout, follow_redirects=False)
+        if resp.status_code in (301, 302, 303, 307, 308):
+            loc = resp.headers.get("location")
+            if not loc:
+                return resp
+            cur_url = urljoin(cur_url, str(loc).strip())
+            continue
+        return resp
+    raise ValueError("Too many redirects")
+
+
 async def _fetch_single_curl_cffi(
     session: Any,
     url: str,
@@ -361,7 +417,7 @@ async def _fetch_single_curl_cffi(
     timeout: float = 15.0,
 ) -> Tuple[str, int]:
     headers = _build_headers(referer=referer, cookie=cookie, user_agent=user_agent)
-    resp = await session.get(url, headers=headers, timeout=timeout, allow_redirects=True)
+    resp = await _safe_follow_curl_get(session, url, headers=headers, timeout=timeout)
     raw = resp.content or b""
     ct = resp.headers.get("content-type", "") if hasattr(resp, "headers") else ""
     return _decode_html_bytes(raw, ct), int(resp.status_code)
@@ -401,7 +457,7 @@ async def fetch_html_fast(
                     user_agent=user_agent,
                 )
             elif HAS_CURL_CFFI and CurlAsyncSession is not None:
-                async with CurlAsyncSession(impersonate="chrome", verify=False) as tmp_curl:
+                async with CurlAsyncSession(impersonate="chrome", verify=True) as tmp_curl:
                     html, status = await _fetch_single_curl_cffi(
                         tmp_curl,
                         url,
@@ -410,7 +466,8 @@ async def fetch_html_fast(
                         user_agent=user_agent,
                     )
             else:
-                resp = await client.get(
+                resp = await _safe_follow_httpx_get(
+                    client,
                     url,
                     headers=_build_headers(referer=referer, cookie=cookie, user_agent=user_agent),
                     timeout=14.0,
@@ -431,7 +488,8 @@ async def fetch_html_fast(
             # [V18-GĐ4] Không gọi fallback thừa trên 404/410 & dùng _decode_html_bytes cho httpx fallback
             if status not in (200, 404, 410) and attempt == 0:
                 try:
-                    resp2 = await client.get(
+                    resp2 = await _safe_follow_httpx_get(
+                        client,
                         url,
                         headers=_build_headers(referer=referer, cookie=cookie, user_agent=user_agent),
                         timeout=14.0,
@@ -511,8 +569,8 @@ async def fetch_paginated_toc_html(
     max_pages = max(1, min(25, int(max_pages)))
 
     limits = httpx.Limits(max_connections=12, max_keepalive_connections=8)
-    async with httpx.AsyncClient(http2=True, follow_redirects=True, verify=False, limits=limits) as client:
-        curl_ctx = CurlAsyncSession(impersonate="chrome", verify=False) if (HAS_CURL_CFFI and CurlAsyncSession) else None
+    async with httpx.AsyncClient(http2=True, follow_redirects=False, verify=True, limits=limits) as client:
+        curl_ctx = CurlAsyncSession(impersonate="chrome", verify=True) if (HAS_CURL_CFFI and CurlAsyncSession) else None
         if curl_ctx is not None:
             await curl_ctx.__aenter__()
         try:
@@ -600,8 +658,8 @@ async def fetch_chapters_batch(
     results: List[Dict[str, Any]] = [None] * len(chapters)  # type: ignore
     throttle_state = {"delay": 0.0, "rate_limited": 0}
 
-    async with httpx.AsyncClient(http2=True, follow_redirects=True, verify=False, limits=limits) as client:
-        curl_ctx = CurlAsyncSession(impersonate="chrome", verify=False) if (HAS_CURL_CFFI and CurlAsyncSession) else None
+    async with httpx.AsyncClient(http2=True, follow_redirects=False, verify=True, limits=limits) as client:
+        curl_ctx = CurlAsyncSession(impersonate="chrome", verify=True) if (HAS_CURL_CFFI and CurlAsyncSession) else None
         if curl_ctx is not None:
             await curl_ctx.__aenter__()
         try:
@@ -720,7 +778,8 @@ async def _probe_image_meta(
     if not ok:
         return None
     try:
-        resp = await client.get(
+        resp = await _safe_follow_httpx_get(
+            client,
             url,
             headers={
                 "User-Agent": DEFAULT_UA,

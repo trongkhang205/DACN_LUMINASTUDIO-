@@ -1,0 +1,104 @@
+{
+  "lines": [
+    {
+      "speaker": "An",
+      "en": "Mina, do not open gate 7!",
+      "zh-CN": "米娜，别打开7号门！",
+      "ja": "ミナ、7番の門を開けないで！",
+      "ko": "미나, 7번 문을 열지 마!",
+      "vi": "Mina, đừng mở cổng số 7!",
+      "checks": { "name": ["Mina"], "number": ["7"], "negation": ["đừng"] }
+    },
+    {
+      "speaker": "Mina",
+      "en": "I only have 2 tickets.",
+      "zh-CN": "我只有2张票。",
+      "ja": "私は切符を2枚しか持っていない。",
+      "ko": "나는 표가 2장밖에 없어.",
+      "vi": "Tôi chỉ có 2 vé.",
+      "checks": { "number": ["2"], "pronoun": ["Tôi"], "restriction": ["chỉ"] }
+    },
+    {
+      "speaker": "An",
+      "en": "Wait!",
+      "zh-CN": "等等！",
+      "ja": "待って！",
+      "ko": "기다려!",
+      "vi": "Đợi đã!"
+    },
+    {
+      "speaker": "Mina",
+      "en": "Who?",
+      "zh-CN": "谁？",
+      "ja": "誰？",
+      "ko": "누구?",
+      "vi": "Ai?"
+    },
+    {
+      "speaker": "station",
+      "en": "Keep a distance of 15 m.",
+      "zh-CN": "请保持15米的距离。",
+      "ja": "15メートルの距離を保ってください。",
+      "ko": "15미터 거리를 유지하세요.",
+      "vi": "Vui lòng giữ khoảng cách 15 m.",
+      "checks": { "number": ["15"], "unit": ["m"] }
+    },
+    {
+      "speaker": "station",
+      "en": "The limit is 8 kg per bag.",
+      "zh-CN": "每件行李限重8公斤。",
+      "ja": "荷物は1個につき8キロまでです。",
+      "ko": "가방 하나당 무게 제한은 8킬로그램입니다.",
+      "vi": "Mỗi túi được nặng tối đa 8 kg.",
+      "checks": { "number": ["8"], "unit": ["kg"], "restriction": ["tối đa"] }
+    },
+    {
+      "speaker": "sfx",
+      "en": "Clang!",
+      "zh-CN": "哐当！",
+      "ja": "ガチャン！",
+      "ko": "쨍그랑!",
+      "vi": "Choang!"
+    },
+    {
+      "speaker": "Mina",
+      "en": "He did not leave.",
+      "zh-CN": "他没有离开。",
+      "ja": "彼は立ち去らなかった。",
+      "ko": "그는 떠나지 않았다.",
+      "vi": "Anh ấy không rời đi.",
+      "checks": { "pronoun": ["Anh ấy"], "negation": ["không"] }
+    },
+    {
+      "speaker": "An",
+      "en": "Mina gave her key to me.",
+      "zh-CN": "米娜把自己的钥匙给了我。",
+      "ja": "ミナは自分の鍵を私にくれた。",
+      "ko": "미나는 자기 열쇠를 나에게 주었다.",
+      "vi": "Mina đã đưa chìa khóa của mình cho tôi.",
+      "checks": { "name": ["Mina"], "pronoun": ["mình", "tôi"] }
+    },
+    {
+      "speaker": "station",
+      "en": "The train leaves at 00:17, not 00:07.",
+      "zh-CN": "列车在00:17发车，不是00:07。",
+      "ja": "列車の出発は00:17で、00:07ではない。",
+      "ko": "열차는 00:07이 아니라 00:17에 출발합니다.",
+      "vi": "Tàu khởi hành lúc 00:17, không phải 00:07.",
+      "checks": { "number": ["00:17", "00:07"], "negation": ["không phải"] }
+    }
+  ],
+  "directions": {
+    "vi": "Nhà ga ở đâu?",
+    "en": "Where is the train station?",
+    "zh-CN": "火车站在哪里？",
+    "ja": "鉄道の駅はどこですか？",
+    "ko": "기차역은 어디에 있나요?",
+    "fr": "Où est la gare ?",
+    "es": "¿Dónde está la estación de tren?",
+    "de": "Wo ist der Bahnhof?",
+    "th": "สถานีรถไฟอยู่ที่ไหน",
+    "ru": "Где находится железнодорожная станция?",
+    "id": "Di mana stasiun kereta?"
+  }
+}

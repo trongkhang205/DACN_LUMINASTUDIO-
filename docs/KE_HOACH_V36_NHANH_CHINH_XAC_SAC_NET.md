@@ -1,0 +1,9 @@
+# KẾ HOẠCH V36 — NHANH, CHÍNH XÁC & SẮC NÉT TOÀN DIỆN (RTX 4060 8GB)
+> Bản sao lưu trong kho mã nguồn (`docs/KE_HOACH_V36_NHANH_CHINH_XAC_SAC_NET.md`).
+> Trạng thái: **HOÀN TẤT 100% & ĐÃ ĐO KIỂM TRỰC QUAN TRÊN RTX 4060 8GB** (2026-12-21).
+
+## 4 Gói Triển Khai
+- [x] **Gói 1 — Nâng cấp Engine Vẽ RTX 4060 (`D:\MyLocalAIGateway\comic_renderer\server.py`):** TF32 + `cudnn.benchmark` + `channels_last`, `DPMSolverMultistepScheduler` (DPM++ 2M SDE Karras), **Sequential Dual-CLIP Chunked Long-Prompt Encoder (tới 225 token, giảm ~350MB đỉnh VRAM)**, endpoint **`POST /api/v1/refine`** (`dtype=torch.float16` giữ nguyên bố cục + không upcast UNet lên float32), và 3 nấc điểm ngọt hội tụ (`draft` 12 bước · `fast` 16 bước · `ultra` 22 bước + Safe 8GB Face Refine).
+- [x] **Gói 2 — Chính Xác Chi Tiết & Hậu Kiểm Nội Dung/Thoại (`styles.ts`, `comic-ai.ts`, `gemini.ts`):** Mở rộng `compileAnimePrompt` (`maxClipTokens: 145`, 2 tầng ưu tiên không cắt chi tiết vũ khí/trang phục), bộ hậu kiểm `auditAndPolishMangakaBubbles` sửa trùng người nói tung–hứng + lọc dẫn chuyện thừa ở khung `impact` + cắt gọn thoại >28 từ, hỗ trợ `OLLAMA_MANGAKA_MODEL`.
+- [x] **Gói 3 — UI 3 Nấc Chất Lượng, Nút "Nâng Siêu Nét" 1 Bấm & Xem Trang Cuốn Chiếu (`image-gen.ts`, `render-panel/route.ts`, `NovelToComicPanel.tsx`):** Thêm `draft|fast|ultra`, `refineSourceImageUrl`, bỏ qua lặp xả Ollama khi GPU đã ấm, nút `✨ Nâng Siêu Nét (giữ bố cục)` từng khung / cả trang, và dải xem cuốn chiếu từng trang ngay khi xong.
+- [x] **Gói 4 — Kiểm Chứng Đo Đạc Thực Tế Trước/Sau (`V36-T01 → V36-T12`):** `v36-fast-accurate-engine.test.ts` (`20/20` file · `114/114` Vitest PASS), `tsc` (0 lỗi), `eslint` (0 lỗi), `py_compile` (0 lỗi), `next build` (`65/65` routes), Benchmark RTX 4060 thực tế (`Nháp 8.57s`, `Nâng Siêu Nét 12.56s`, `Nhanh Nét 14.12s`, `Siêu Nét 17.33s`, Peak VRAM `6.500 MB / 8.188 MB`), UI `0px` overflow / `0` console error, bảo toàn 100% 2 bộ Demo SQL Server và xả GPU về nghỉ.

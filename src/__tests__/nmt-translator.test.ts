@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   SmartFreeTranslator,
   GoogleFreeTranslator,
@@ -8,7 +8,9 @@ import {
 } from "@/lib/manga-translator/nmt-translator";
 
 describe("SmartFreeTranslator (V18-Fix3 429 Circuit Breaker)", () => {
+  beforeEach(()=>{vi.stubEnv("AI_LOCAL_ONLY","0")});
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     // Reset static cooldown timers between tests
     (GoogleFreeTranslator as any).rateLimitedUntil = 0;

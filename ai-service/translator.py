@@ -32,6 +32,8 @@ from key_router import (
     get_ollama_base_url,
     probe_ollama_models,
     pick_ollama_model,
+    is_local_first_mode,
+    is_local_only_mode,
     get_deepseek_key,
 )
 
@@ -173,6 +175,55 @@ def _parse_json_array(raw: str) -> List[Dict[str, Any]]:
     return data if isinstance(data, list) else []
 
 
+def _safe_parse_json_array(raw: str, label: str = "LLM") -> Optional[List[Dict[str, Any]]]:
+    """[V25-Fix] Parse JSON an toàn, không làm sập pipeline HTTP 500 nếu LLM trả văn xuôi."""
+    try:
+        parsed = _parse_json_array(raw)
+        return parsed if isinstance(parsed, list) else []
+    except Exception as exc:
+        print(f"[Translator] {label} JSON parse failed ({str(exc)[:100]}) -> falling back cleanly")
+        return None
+
+
+_CJK_OR_KANA_HANGUL_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]")
+
+
+def _can_trust_rapidocr_local_first(bubbles: List[Dict[str, Any]], source_lang: str) -> bool:
+    """
+    [V26-LocalFirstSpeed] Đưa lumina-story:4b lên chủ lực thật sự cho Manga:
+    - Tính tỷ lệ đọc được CHỈ trên các bóng thoại thật (bỏ qua mảnh SFX nhỏ < 1100px²).
+    - Nguồn ja/zh/ko/en: chỉ cần >= 60% bóng thoại có text là đẩy thẳng vào lumina-story:4b Local (1-3s, 0đ!).
+    - Nguồn auto: chấp nhận nếu >= 60% có text và có chữ CJK/Kana/Hangul hoặc Latin rõ ràng (khi không có Cloud Vision khỏe thì vẫn ưu tiên lumina-story:4b!).
+    """
+    src_p = (source_lang or "auto").split("-")[0].lower()
+    if src_p == "vi":
+        # Nếu Cloud Vision (Gemini/Groq) đã tắt/cooldown hết -> vẫn dùng RapidOCR + lumina-story:4b phục hồi dấu tiếng Việt!
+        cloud_vision_alive = bool(_get_healthy_gemini_pairs()) or _has_healthy_groq(som_jpeg=b"1")
+        if cloud_vision_alive:
+            return False
+
+    dialogue_bubbles = [
+        b for b in bubbles
+        if bool(b.get("bubbleBox"))
+        or b.get("inBubble") is True
+        or (int(b.get("width", 0)) * int(b.get("height", 0)) >= 1100)
+    ] or bubbles
+
+    texts = [(b.get("originalText") or "").strip() for b in dialogue_bubbles]
+    non_empty = [t for t in texts if t]
+    if not non_empty:
+        return False
+    if len(non_empty) / max(1, len(dialogue_bubbles)) < 0.60:
+        return False
+    if src_p in ("ja", "zh", "ko", "en", "vi"):
+        return True
+    joined = " ".join(non_empty)
+    if _CJK_OR_KANA_HANGUL_RE.search(joined):
+        return True
+    # Nếu Cloud Vision đang nghẽn/chết -> tin tưởng lumina-story:4b cục bộ luôn thay vì chờ 30s!
+    return not (bool(_get_healthy_gemini_pairs()) or _has_healthy_groq(som_jpeg=b"1"))
+
+
 _WATERMARK_RE = re.compile(
     r"(?i)(dichtruyenai|dichtruyen|truyenqq|nettruyen|blogtruyen|cmanga|manhuavn|mangadex|fb\.com|facebook\.com|https?://|www\.|\.com\b|\.vn\b|\.net\b)"
 )
@@ -198,9 +249,14 @@ def _apply_translations(
             continue
         raw_id = str(item.get("id") or item.get("num") or idx).strip()
         by_id[raw_id] = item
-        # Chấp nhận cả dạng "#1", "1", "bubble_1", "g1" để không bao giờ trượt khớp ID
-        digits = "".join(ch for ch in raw_id if ch.isdigit())
-        if digits:
+        # Tránh gộp sai chữ số của `t1_1` thành `#11`: chỉ lấy ID gốc và phần số sau dấu `_` cuối cùng
+        if "_" in raw_id:
+            tail = raw_id.rsplit("_", 1)[-1]
+            digits = tail if tail.isdigit() else ""
+        else:
+            m_num = re.search(r"(\d+)$", raw_id)
+            digits = m_num.group(1) if m_num else ""
+        if digits and not raw_id.startswith("t"):
             by_id.setdefault(f"bubble_{digits}", item)
             by_id.setdefault(f"g{digits}", item)
             by_id.setdefault(f"#{digits}", item)
@@ -234,11 +290,45 @@ def _apply_translations(
             )
             return False
 
+    is_local_ollama = "ollama" in (provider_label or "").lower()
+    tgt_primary = (target_lang or "vi").split("-")[0].lower()
+    local_vi = is_local_ollama and tgt_primary == "vi"
+    if is_local_ollama and tgt_primary not in ("zh", "ja", "vi"):
+        non_empty_items = [
+            it for it in translated_list
+            if isinstance(it, dict) and str(it.get("translated") or "").strip()
+        ]
+        leaked_items = [
+            it for it in non_empty_items
+            if re.search(r"[\u4e00-\u9fff\u3040-\u30ff]", str(it.get("translated") or ""))
+        ]
+        if leaked_items:
+            if len(leaked_items) / max(1, len(non_empty_items)) > 0.50:
+                print(
+                    f"[Translator] REJECTED Hanzi-leaked local output ({len(leaked_items)}/{len(non_empty_items)}) "
+                    f"from {provider_label} for target '{target_lang}' -> falling back cleanly!"
+                )
+                return False
+            # Sửa nhanh riêng 1-2 bóng bị lọt chữ Hán/Kana (~0.2s) để GIỮ trọn bản dịch mượt của lumina-story:4b!
+            repaired_texts = _translate_google_free_batch(
+                [str(it.get("original") or it.get("translated") or "").strip() for it in leaked_items],
+                target_lang,
+            )
+            for it, rep in zip(leaked_items, repaired_texts):
+                if rep and not re.search(r"[\u4e00-\u9fff\u3040-\u30ff]", rep):
+                    it["translated"] = rep
+                else:
+                    it["translated"] = re.sub(r"[\u4e00-\u9fff\u3040-\u30ff]+", "", str(it.get("translated") or "")).strip()
+            print(
+                f"[Translator] Auto-cleaned {len(leaked_items)}/{len(non_empty_items)} CJK-leaked bubble(s) "
+                f"from {provider_label} in 0.2s (kept local translation!)"
+            )
+
     matched = 0
     for idx, b in enumerate(bubbles, 1):
         bid = str(b["id"])
         hit = by_id.get(bid) or by_id.get(f"#{idx}") or by_id.get(str(idx))
-        if not hit and idx - 1 < len(translated_list) and len(translated_list) == len(bubbles):
+        if not local_vi and not hit and idx - 1 < len(translated_list) and len(translated_list) == len(bubbles):
             cand = translated_list[idx - 1]
             if isinstance(cand, dict) and "translated" in cand:
                 hit = cand
@@ -246,6 +336,19 @@ def _apply_translations(
             clean_trans = " ".join(str(hit.get("translated") or "").split()).strip()
             clean_orig = " ".join(str(hit.get("original") or "").split()).strip()
             existing_orig = (b.get("originalText") or "").strip()
+            if local_vi and re.fullmatch(r"t\d+", bid) and f"({bid})" not in existing_orig:
+                clean_trans = clean_trans.removesuffix(f"({bid})").rstrip()
+            if local_vi and existing_orig and (
+                _CJK_OR_KANA_HANGUL_RE.search(clean_trans)
+                or re.search(r'"(?:speaker|translated|original|id)"\s*:', clean_trans)
+                or (_is_ellipsis_placeholder(clean_trans) and not _is_ellipsis_placeholder(existing_orig))
+                or (not clean_trans and b.get("speaker") != "sfx" and b.get("inBubble") is not False)
+            ):
+                # Preserve the complete source instead of stripping untranslated words.
+                b["translatedText"] = existing_orig
+                b["provider"] = "original-untranslated"
+                b.pop("_isSfxEmpty", None)
+                continue
             # Không bao giờ ghi đè chữ thật đã OCR bằng dấu "..." vô nghĩa
             if _is_ellipsis_placeholder(clean_trans) and existing_orig and not _is_ellipsis_placeholder(existing_orig):
                 clean_trans = _translate_google_free(existing_orig, target_lang)
@@ -261,7 +364,8 @@ def _apply_translations(
                 matched += 1
             elif clean_trans:
                 b["translatedText"] = clean_trans
-                if clean_orig:
+                # Bảo vệ originalText thật từ OCR khi dịch qua model text cục bộ (tránh bị ghi đè bởi bản dịch tiếng Việt)
+                if clean_orig and not (is_local_ollama and existing_orig):
                     b["originalText"] = clean_orig
                 b["provider"] = provider_label
                 b.pop("_isSfxEmpty", None)
@@ -277,7 +381,10 @@ def _apply_translations(
                 b["translatedText"] = ""
         elif not b.get("translatedText"):
             orig = (b.get("originalText") or "").strip()
-            if orig and sum(1 for ch in orig if ch.isalpha()) >= 1:
+            if local_vi and orig:
+                b["translatedText"] = orig
+                b["provider"] = "original-untranslated"
+            elif orig and sum(1 for ch in orig if ch.isalpha()) >= 1:
                 b["translatedText"] = _translate_google_free(orig, target_lang)
                 b["provider"] = f"{provider_label}+nmt-fill"
             else:
@@ -348,6 +455,8 @@ def _build_som_annotated_jpeg(image_input, bubbles: List[Dict[str, Any]], max_si
 
 def _translate_google_free(text: str, target_lang: str) -> str:
     """[V19-MangaSpeed] Ưu tiên clients5 dict-chrome-ex (không bị 429) rồi mới fallback sang GTX."""
+    if is_local_only_mode():
+        return ""
     tl = target_lang.split("-")[0] if target_lang not in ("zh-CN", "zh-TW") else target_lang
     try:
         url = (
@@ -402,6 +511,17 @@ def _translate_google_free_batch(texts: List[str], target_lang: str) -> List[str
         if len(parts) == len(texts):
             return parts
     return [_translate_google_free(t, target_lang) for t in texts]
+
+
+def _fill_missing_translations(rows: List[Dict[str, Any]], target_lang: str, provider: str) -> None:
+    missing = [b for b in rows if not (b.get("translatedText") or "").strip()
+               and (b.get("originalText") or "").strip()]
+    sources = [b["originalText"].strip() for b in missing]
+    results = [] if not sources or is_local_only_mode() else _translate_google_free_batch(sources, target_lang)
+    for index, bubble in enumerate(missing):
+        text = (results[index] or "").strip() if index < len(results) else ""
+        bubble["translatedText"] = text or sources[index]
+        bubble["provider"] = provider if text and text != sources[index] else "original-untranslated"
 
 
 def _translate_tall_page_tiled(
@@ -522,6 +642,7 @@ _OLLAMA_SEMAPHORE = threading.Semaphore(1)
 _LANE_RR_LOCK = threading.Lock()
 _LANE_RR_IDX = 0
 _VISION_LANE_PATTERN = ("gemini", "gemini", "groq")
+_LEADING_SPECIAL_TAG_RE = re.compile(r"^(?:\s*</?(?:tool_call|think)>)+", flags=re.IGNORECASE)
 
 
 def _has_healthy_groq(som_jpeg: Optional[bytes] = None) -> bool:
@@ -529,9 +650,9 @@ def _has_healthy_groq(som_jpeg: Optional[bytes] = None) -> bool:
     if not keys:
         return False
     models = (
-        list(dict.fromkeys([get_groq_vision_model(), "qwen/qwen3.8-27b"]))
+        list(dict.fromkeys([get_groq_vision_model(), "meta-llama/llama-4-scout-17b-16e-instruct"]))
         if som_jpeg is not None
-        else list(dict.fromkeys([get_groq_text_model(), "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "openai/gpt-oss-120b"]))
+        else list(dict.fromkeys([get_groq_text_model(), "llama-3.3-70b-versatile", "qwen/qwen3-32b", "openai/gpt-oss-20b", "openai/gpt-oss-120b"]))
     )
     for m in models:
         for k in keys:
@@ -585,7 +706,7 @@ def _call_groq_chat(
     if som_jpeg:
         models = list(dict.fromkeys([
             get_groq_vision_model(),
-            "qwen/qwen3.8-27b",
+            "meta-llama/llama-4-scout-17b-16e-instruct",
         ]))
         b64 = base64.b64encode(som_jpeg).decode("utf-8")
         msg_content: Any = [
@@ -594,8 +715,10 @@ def _call_groq_chat(
         ]
     else:
         models = list(dict.fromkeys([
-            "openai/gpt-oss-20b",
             get_groq_text_model(),
+            "llama-3.3-70b-versatile",
+            "qwen/qwen3-32b",
+            "openai/gpt-oss-20b",
             "openai/gpt-oss-120b",
         ]))
         msg_content = prompt
@@ -630,6 +753,7 @@ def _call_groq_chat(
                     data = json.loads(raw)
                     content = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
                     content = re.sub(r"<think>[\s\S]*?</think>", "", content, flags=re.IGNORECASE).strip()
+                    content = re.sub(r"<think>[\s\S]*$", "", content, flags=re.IGNORECASE).strip()
                     if content:
                         return content, f"groq:{model_id}"
                 except Exception as ge:
@@ -642,7 +766,7 @@ def _call_groq_chat(
                     elif _is_daily_quota_error(ge_s):
                         mark_cooldown(cd_tag, 3600.0)
                     elif "429" in ge_s:
-                        mark_cooldown(cd_tag, 18.0)
+                        mark_cooldown(cd_tag, 60.0)
                     else:
                         mark_cooldown(cd_tag, 45.0)
                     print(f"[Translator] Groq {model_id}@{key_fingerprint(api_key)} failed: {ge_s[:120]}")
@@ -655,18 +779,27 @@ def _call_ollama_chat(
     prompt: str,
     som_jpeg: Optional[bytes] = None,
     timeout: float = 25.0,
+    fast_overflow: bool = False,
 ) -> Tuple[Optional[str], Optional[str]]:
     """
-    [V23-HybridGroqOllama] Gọi Ollama Local Self-Hosted (http://127.0.0.1:11434/api/chat):
+    [V24-LuminaFirst] Gọi model tự train lumina-story:4b qua Ollama Local (http://127.0.0.1:11434/api/chat):
     - 100% Miễn phí & KHÔNG giới hạn quota!
-    - Khóa đơn luồng (_OLLAMA_SEMAPHORE, chờ tối đa 1.5s) để 10 trang không xếp hàng dồn ứ gây timeout 60s trên 1 GPU RTX 4060!
+    - Chống nghẽn tranh luồng: tối đa 2 luồng Manga song song (_OLLAMA_SEMAPHORE).
+      Khi fast_overflow=True, nếu cả 2 slot đang bận -> rẽ ngay trong 0.25s sang Cloud dự phòng để không nghẽn GPU!
     """
+    cd_tag = "ollama:vision" if som_jpeg is not None else "ollama:text"
+    if is_in_cooldown(cd_tag):
+        return None, None
+
     need_vision = som_jpeg is not None
     model_id = pick_ollama_model(need_vision=need_vision)
     if not model_id:
         return None, None
 
-    if not _OLLAMA_SEMAPHORE.acquire(timeout=1.5):
+    wait_sec = 18.0 if is_local_only_mode() else (0.6 if fast_overflow else 3.0)
+    if not _OLLAMA_SEMAPHORE.acquire(timeout=wait_sec):
+        if fast_overflow and not is_local_only_mode():
+            print(f"[Translator] Local {model_id} đang bận 1 luồng -> rẽ luồng tràn sang Cloud dự phòng ({wait_sec}s)")
         return None, None
 
     user_msg: Dict[str, Any] = {"role": "user", "content": prompt}
@@ -674,12 +807,15 @@ def _call_ollama_chat(
         user_msg["images"] = [base64.b64encode(som_jpeg).decode("utf-8")]
 
     try:
+        t_ol = time.monotonic()
+        ctx_size = 2048 if len(prompt) < 1600 else 4096
         body = json.dumps({
             "model": model_id,
             "messages": [user_msg],
             "stream": False,
-            "keep_alive": "10m" if not som_jpeg else "90s",
-            "options": {"temperature": 0.15, "num_predict": 1024},
+            "think": False,
+            "keep_alive": "3m" if not som_jpeg else "60s",
+            "options": {"num_ctx": ctx_size, "temperature": 0.15, "num_predict": 1400},
         }).encode("utf-8")
         req = urllib.request.Request(
             f"{get_ollama_base_url()}/api/chat",
@@ -690,12 +826,17 @@ def _call_ollama_chat(
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", errors="ignore")
         data = json.loads(raw)
-        content = (data.get("message") or {}).get("content") or ""
+        msg_obj = data.get("message") or {}
+        content = msg_obj.get("content") or msg_obj.get("thinking") or ""
         content = re.sub(r"<think>[\s\S]*?</think>", "", content, flags=re.IGNORECASE).strip()
+        content = re.sub(r"<think>[\s\S]*$", "", content, flags=re.IGNORECASE).strip()
+        content = _LEADING_SPECIAL_TAG_RE.sub("", content).strip()
         if content:
+            print(f"[Translator] OK Local {model_id} ({len(content)} chars in {time.monotonic() - t_ol:.2f}s, 0d)")
             return content, f"ollama:{model_id}"
     except Exception as oe:
-        print(f"[Translator] Ollama {model_id} failed: {str(oe)[:120]}")
+        mark_cooldown(cd_tag, 20.0)
+        print(f"[Translator] Ollama {model_id} failed (cooldown 20s): {str(oe)[:120]}")
     finally:
         _OLLAMA_SEMAPHORE.release()
     return None, None
@@ -755,6 +896,48 @@ def translate_bubbles_context(
     context_block = f"PREVIOUS PAGE DIALOGUE CONTEXT:\n{prev_context.strip()}\n\n" if prev_context else ""
     genre_block = f"STORY GENRE / TONE: {genre}\n" if genre else ""
 
+    def local_prompt(default: str, rows: List[Dict[str, Any]]) -> str:
+        if (target_lang or "").lower().split("-")[0] != "vi" or not all(
+            (b.get("originalText") or "").strip() for b in rows
+        ):
+            return default
+        dialogue = [
+            {"id": b["id"], **({"speaker": b["speaker"]} if b.get("speaker") else {}), "text": b["originalText"]}
+            for b in rows
+        ]
+        return f"""You are a professional Manga/Comic localization translator.
+{genre_block}{glossary_block}{context_block}Dialogue in reading order:
+{json.dumps(dialogue, ensure_ascii=False)}
+
+Translate EVERY text from {src_label} into natural Vietnamese, including sound effects. Use speaker only for context.
+Preserve the precise subject, action, ownership, negation, names, times, quantities, units and what each limit applies to.
+Use consistent pronouns. Do not invent details. No Chinese, Japanese or Korean characters in Vietnamese.
+Return ONLY a JSON array matching every input id once. No notes or source text.
+[{{"id":"{rows[0]['id']}","translated":"Vietnamese translation"}}]"""
+
+    def local_result():
+        if target_lang != "vi":
+            return bubbles
+        retry = []
+        for row in bubbles:
+            source = row.get("originalText") or ""
+            text = row.get("translatedText") or ""
+            # A short single utterance occasionally gains an invented second sentence.
+            next_word = re.search(r"[.!?]\s+(\w)", text)
+            extra = (len(source) <= 90 and not re.search(r"[.!?。！？].*\w", source)
+                     and next_word and next_word[1].isupper())
+            if source.strip() and (row.get("provider") == "original-untranslated" or extra):
+                retry.append({**row, "translatedText": source, "provider": "original-untranslated"})
+        if retry:
+            raw, tag = _call_ollama_chat(local_prompt("", retry), timeout=12.0, fast_overflow=True)
+            reply = _safe_parse_json_array(raw, tag or "ollama:text") if raw else None
+            if reply and _apply_translations(retry, reply, tag or "ollama:text", target_lang="vi"):
+                repaired = {b["id"]: b for b in retry if b.get("provider") != "original-untranslated"}
+                for row in bubbles:
+                    if row["id"] in repaired:
+                        row.update(repaired[row["id"]])
+        return bubbles
+
     if som_jpeg:
         prompt = f"""You are a professional Manga/Comic localization translator.
 The image has numbered red boxes (#1, #2, ...) marking every dialogue region (both speech bubbles and floating dialogue).
@@ -779,8 +962,65 @@ STRICT RULES:
 3. Return ONLY a pure JSON array matching input IDs:
 [{{"id": "bubble_1", "original": "clean original text", "translated": "natural translation in {tgt_label}"}}]"""
 
-    # ── TẦNG 1 & 2: [V23-ActiveRoundRobin] Thay phiên liên tục Gemini <-> Groq Vision (bỏ qua 0ms lane đang 503/429!) ──
-    active_lanes = [] if (_skip_cloud_vision and som_jpeg) else (
+    # ── [V24-LuminaFirst] TẦNG 1 (ƯU TIÊN #1): Model tự train lumina-story:4b cục bộ (0đ, 0 token, chống tràn luồng) ──
+    tried_local_first = False
+    if is_local_first_mode() and pick_ollama_model(need_vision=False) and not is_in_cooldown("ollama:text"):
+        # Nếu là Text-only (đã có OCR / đổi ngôn ngữ từ cache) -> gọi thẳng lumina-story:4b!
+        if som_jpeg is None:
+            tried_local_first = True
+            ol_txt, ol_tag = _call_ollama_chat(local_prompt(prompt, bubbles), som_jpeg=None, timeout=18.0, fast_overflow=True)
+            if ol_txt:
+                translated_list = _safe_parse_json_array(ol_txt, ol_tag or "ollama:text")
+                if translated_list and _apply_translations(bubbles, translated_list, ol_tag or "ollama:lumina-story:4b", target_lang=target_lang):
+                    return local_result()
+        # Nếu là trang truyện ảnh mới (chắc chắn không phải Tiếng Việt mất dấu) -> RapidOCR CPU 1-pass + lumina-story:4b!
+        elif image_input is not None:
+            try:
+                from detector import _load_cv_image, ocr_bubbles_rapidocr_page
+                if any(not (b.get("originalText") or "").strip() for b in bubbles):
+                    cv_src = _load_cv_image(image_input)
+                    if cv_src is not None:
+                        ocr_bubbles_rapidocr_page(cv_src, bubbles)
+            except Exception as ocr_pre_err:
+                print(f"[Translator] Local-first RapidOCR pre-pass error: {ocr_pre_err}")
+
+            if _can_trust_rapidocr_local_first(bubbles, source_lang):
+                local_items = [
+                    {
+                        "num": f"#{idx}",
+                        "id": b["id"],
+                        "readingOrder": b.get("readingOrder", idx),
+                        "ocr_hint": (b.get("originalText") or "").strip(),
+                    }
+                    for idx, b in enumerate(bubbles, 1)
+                ]
+                local_text_prompt = f"""You are a professional Manga/Comic localization translator.
+{genre_block}{glossary_block}{context_block}Dialogue bubbles in reading order:
+{json.dumps(local_items, ensure_ascii=False)}
+
+STRICT RULES:
+1. Reconstruct any minor OCR spacing typos in ocr_hint, then translate EVERY readable dialogue item accurately from {src_label} into {tgt_label} ONLY.
+2. CRITICAL: Every "translated" field MUST be 100% pure {tgt_label} with ZERO Chinese, Japanese, or Korean characters remaining!
+3. If an item is purely drawn SFX, a website watermark (DichTruyenAI, NetTruyen, TruyenQQ, URLs), or empty/noise, return {{"id": "<that_id>", "original": "", "translated": ""}}.
+4. Match tone, emotion, pronouns, and keep translations concise to fit inside speech bubbles.
+5. Return ONLY a pure JSON array matching input IDs:
+[{{"id": "bubble_1", "original": "clean original text", "translated": "natural translation in {tgt_label}"}}]"""
+                tried_local_first = True
+                ol_txt, ol_tag = _call_ollama_chat(local_prompt(local_text_prompt, bubbles), som_jpeg=None, timeout=28.0, fast_overflow=True)
+                if ol_txt:
+                    translated_list = _safe_parse_json_array(ol_txt, ol_tag or "ollama:local-first")
+                    if translated_list and _apply_translations(
+                        bubbles,
+                        translated_list,
+                        f"local-first:{ol_tag or 'ollama:lumina-story:4b'}",
+                        target_lang=target_lang,
+                        allow_empty_bubble_skip=False,
+                    ):
+                        return local_result()
+
+    # ── TẦNG 2 & 3 (DỰ PHÒNG): Gemini <-> Groq Vision (bỏ qua nếu bật AI_LOCAL_ONLY=1) ──
+    local_only = is_local_only_mode()
+    active_lanes = [] if (local_only or (_skip_cloud_vision and som_jpeg)) else (
         _pick_active_vision_lanes() if som_jpeg else (
             (["gemini"] if _get_healthy_gemini_pairs() else [])
         )
@@ -789,8 +1029,8 @@ STRICT RULES:
         if lane == "groq" and som_jpeg:
             groq_vis_txt, groq_vis_tag = _call_groq_chat(prompt, som_jpeg=som_jpeg, timeout=16.0)
             if groq_vis_txt:
-                translated_list = _parse_json_array(groq_vis_txt)
-                if _apply_translations(bubbles, translated_list, groq_vis_tag or "groq:vision", target_lang=target_lang):
+                translated_list = _safe_parse_json_array(groq_vis_txt, groq_vis_tag or "groq:vision")
+                if translated_list and _apply_translations(bubbles, translated_list, groq_vis_tag or "groq:vision", target_lang=target_lang):
                     return bubbles
             continue
 
@@ -849,7 +1089,7 @@ STRICT RULES:
                         err_low = err_s.lower()
                         if "404" in err_s or "NOT_FOUND" in err_s:
                             mark_key_model_cooldown(api_key, m_name, 3600.0)
-                            attempts_used -= 1
+                            mark_cooldown(f"gemini-model:{m_name}", 3600.0)
                         elif _is_daily_quota_error(err_s):
                             mark_key_model_cooldown(api_key, m_name, 3600.0)
                         elif "503" in err_s or "UNAVAILABLE" in err_s:
@@ -866,8 +1106,8 @@ STRICT RULES:
     # ── TẦNG 2B: Bỏ qua Ollama Vision nặng trên lô hàng loạt Manga (dễ xếp hàng timeout 60s khi tranh GPU với LaMa)
     # -> đi thẳng qua RapidOCR (~0.2s) rồi dịch bằng Groq Text / Ollama qwen2.5:3b Text (~0.55s, Semaphore 1) / Google NMT (~0.3s)! ──
 
-    # ── TẦNG 2C: OpenAI gpt-4o-mini (bỏ qua ngay nếu key đang hết credit -> cooldown 24h) ──
-    openai_key = get_openai_key()
+    # ── TẦNG 2C: OpenAI gpt-4o-mini (bỏ qua ngay nếu AI_LOCAL_ONLY=1 hoặc key hết credit -> cooldown 24h) ──
+    openai_key = None if local_only else get_openai_key()
     if openai_key and not is_in_cooldown("openai"):
         try:
             from openai import OpenAI
@@ -931,14 +1171,22 @@ STRICT RULES:
 3. Return ONLY a pure JSON array matching input IDs:
 [{{"id": "bubble_1", "original": "clean original text", "translated": "natural translation in {tgt_label}"}}]"""
 
-    if get_groq_keys():
-        groq_txt, groq_tag = _call_groq_chat(text_prompt, som_jpeg=None, timeout=16.0)
+    # ── TẦNG 3 (Local-First): Ưu tiên lumina-story:4b cục bộ TRƯỚC rồi mới dự phòng Groq Text -> DeepSeek ──
+    if not tried_local_first and is_local_first_mode() and pick_ollama_model(need_vision=False):
+        ol_txt, ol_tag = _call_ollama_chat(local_prompt(text_prompt, bubbles), som_jpeg=None, timeout=18.0, fast_overflow=False)
+        if ol_txt:
+            translated_list = _safe_parse_json_array(ol_txt, ol_tag or "ollama:text")
+            if translated_list and _apply_translations(bubbles, translated_list, ol_tag or "ollama:text", target_lang=target_lang):
+                return local_result()
+
+    if not local_only and get_groq_keys():
+        groq_txt, groq_tag = _call_groq_chat(text_prompt, som_jpeg=None, timeout=14.0)
         if groq_txt:
-            translated_list = _parse_json_array(groq_txt)
-            if _apply_translations(bubbles, translated_list, groq_tag or "groq:text", target_lang=target_lang):
+            translated_list = _safe_parse_json_array(groq_txt, groq_tag or "groq:text")
+            if translated_list and _apply_translations(bubbles, translated_list, groq_tag or "groq:text", target_lang=target_lang):
                 return bubbles
 
-    ds_key = get_deepseek_key()
+    ds_key = None if local_only else get_deepseek_key()
     if ds_key:
         try:
             from openai import OpenAI
@@ -956,23 +1204,15 @@ STRICT RULES:
         except Exception as pe:
             print(f"[Translator] deepseek fallback failed: {str(pe)[:140]}")
 
-    if pick_ollama_model(need_vision=False):
-        ol_txt, ol_tag = _call_ollama_chat(text_prompt, som_jpeg=None, timeout=14.0)
+    if not tried_local_first and not is_local_first_mode() and pick_ollama_model(need_vision=False):
+        ol_txt, ol_tag = _call_ollama_chat(local_prompt(text_prompt, bubbles), som_jpeg=None, timeout=18.0, fast_overflow=False)
         if ol_txt:
-            translated_list = _parse_json_array(ol_txt)
-            if _apply_translations(bubbles, translated_list, ol_tag or "ollama:text", target_lang=target_lang):
-                return bubbles
+            translated_list = _safe_parse_json_array(ol_txt, ol_tag or "ollama:text")
+            if translated_list and _apply_translations(bubbles, translated_list, ol_tag or "ollama:text", target_lang=target_lang):
+                return local_result()
 
     # ── TẦNG 4: Google NMT Free (gộp 1 lượt batch ~0.3s thay vì gọi lẻ từng bóng!) ──
-    need_nmt = [b for b in bubbles if (b.get("originalText") or "").strip() and not b.get("translatedText")]
-    if need_nmt:
-        nmt_out = _translate_google_free_batch([(b.get("originalText") or "").strip() for b in need_nmt], target_lang)
-        for b, tr in zip(need_nmt, nmt_out):
-            b["translatedText"] = tr
-            b["provider"] = "google-nmt-fallback"
-    for b in bubbles:
-        if not b.get("translatedText"):
-            b["translatedText"] = (b.get("originalText") or "").strip()
+    _fill_missing_translations(bubbles, target_lang, "google-nmt-fallback")
     return bubbles
 
 
@@ -1137,97 +1377,142 @@ STRICT RULES:
 [{{"id": "g1", "original": "exact original text read from box", "translated": "natural translation in {tgt_label}"}}]"""
 
         batch_ok = False
-        sheet_lanes = _pick_active_vision_lanes() if sheet_jpeg else []
-        for lane in sheet_lanes:
-            if batch_ok:
-                break
-            if lane == "groq" and sheet_jpeg:
-                groq_sheet_txt, groq_sheet_tag = _call_groq_chat(prompt, som_jpeg=sheet_jpeg, timeout=18.0)
-                if groq_sheet_txt:
-                    translated_list = _parse_json_array(groq_sheet_txt)
-                    if _apply_translations(
-                        flat_bubbles,
-                        translated_list,
-                        f"groq-batch:{groq_sheet_tag or 'vision'}",
-                        target_lang=target_lang,
-                        allow_empty_bubble_skip=False,
-                    ):
-                        batch_ok = True
-                continue
-
-            if lane == "gemini" and sheet_jpeg:
-                gemini_pairs = _get_healthy_gemini_pairs()
-                if not gemini_pairs:
-                    continue
+        try:
+            # ── [V26-LocalFirstSpeed] Ưu tiên #1 cho Contact-Sheet: RapidOCR CPU + lumina-story:4b cục bộ (0đ, 1-3s!) ──
+            if is_local_first_mode() and pick_ollama_model(need_vision=False) and not is_in_cooldown("ollama:text"):
                 try:
-                    from google.genai import types
+                    from detector import _load_cv_image, ocr_bubbles_rapidocr_page
+                    for page in sub:
+                        if any(not (b.get("originalText") or "").strip() for b in page["bubbles"]):
+                            cv_src = _load_cv_image(page.get("img_cv"))
+                            if cv_src is not None:
+                                ocr_bubbles_rapidocr_page(cv_src, page["bubbles"])
+                except Exception as b_ocr_err:
+                    print(f"[Translator/Batch] Local-first RapidOCR pre-pass error: {b_ocr_err}")
 
-                    schema = _build_translation_response_schema(types)
-                    safety_off = [
-                        types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_HARASSMENT, threshold=types.HarmBlockThreshold.OFF),
-                        types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold=types.HarmBlockThreshold.OFF),
-                        types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold=types.HarmBlockThreshold.OFF),
-                        types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold=types.HarmBlockThreshold.OFF),
+                if _can_trust_rapidocr_local_first(flat_bubbles, source_lang):
+                    refreshed_payload = [
+                        {
+                            "id": b["id"],
+                            "num": f"#{b['_gnum']}",
+                            "ocr_hint": (b.get("originalText") or "").strip(),
+                        }
+                        for b in flat_bubbles
                     ]
-                    attempts_used = 0
-                    for api_key, m_name in gemini_pairs:
-                        if is_key_model_in_cooldown(api_key, m_name) or is_in_cooldown(f"gemini-model:{m_name}"):
-                            continue
-                        if attempts_used >= 2:
-                            break
-                        attempts_used += 1
-                        try:
-                            client = make_gemini_client(api_key, timeout_ms=10500)
-                            cfg_kwargs: Dict[str, Any] = {
-                                "response_mime_type": "application/json",
-                                "response_schema": schema,
-                                "temperature": 0.15,
-                                "safety_settings": safety_off,
-                            }
-                            if m_name.startswith("gemini-2.5"):
-                                cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
-                            resp = client.models.generate_content(
-                                model=m_name,
-                                contents=[types.Part.from_bytes(data=sheet_jpeg, mime_type="image/jpeg"), prompt],
-                                config=types.GenerateContentConfig(**cfg_kwargs),
-                            )
-                            if resp and resp.text:
-                                translated_list = _parse_json_array(resp.text)
-                                if _apply_translations(
-                                    flat_bubbles,
-                                    translated_list,
-                                    f"gemini-batch:{m_name}",
-                                    target_lang=target_lang,
-                                    allow_empty_bubble_skip=False,
-                                ):
-                                    batch_ok = True
-                                    break
-                                print(f"[Translator/Batch] Gemini {m_name}@{key_fingerprint(api_key)} empty-match ({len(translated_list)} items)")
-                            else:
-                                fr = resp.candidates[0].finish_reason if (resp and resp.candidates) else "NO_CANDIDATE"
-                                print(f"[Translator/Batch] Gemini {m_name}@{key_fingerprint(api_key)} empty response (finish={fr})")
-                        except Exception as m_err:
-                            err_s = str(m_err)
-                            err_low = err_s.lower()
-                            if "404" in err_s or "NOT_FOUND" in err_s:
-                                mark_key_model_cooldown(api_key, m_name, 3600.0)
-                                attempts_used -= 1
-                            elif _is_daily_quota_error(err_s):
-                                mark_key_model_cooldown(api_key, m_name, 3600.0)
-                            elif "503" in err_s or "UNAVAILABLE" in err_s:
-                                mark_cooldown(f"gemini-model:{m_name}", 45.0)
-                            elif "429" in err_s or "RESOURCE_EXHAUSTED" in err_s or "504" in err_s:
-                                mark_key_model_cooldown(api_key, m_name, 65.0)
-                            elif "timed out" in err_low or "timeout" in err_low or "deadline" in err_low:
-                                mark_key_model_cooldown(api_key, m_name, 45.0)
-                            print(f"[Translator/Batch] Gemini {m_name}@{key_fingerprint(api_key)} failed: {err_s[:120]}")
-                except Exception as e:
-                    print(f"[Translator/Batch] GenAI error: {e}")
+                    local_batch_prompt = f"""You are a professional Manga/Comic localization translator.
+{glossary_block}{ctx_block}Dialogue bubbles across consecutive pages in reading order:
+{json.dumps(refreshed_payload, ensure_ascii=False)}
 
-        # Khôi phục ID chuẩn `bubble_1..k` cho từng trang
-        for b in flat_bubbles:
-            b["id"] = b.pop("_orig_id", b["id"])
-            b.pop("_gnum", None)
+STRICT RULES:
+1. Reconstruct any minor OCR spacing typos in ocr_hint, then translate EVERY readable item accurately from {src_label} into {tgt_label} ONLY.
+2. If an item is purely drawn SFX, a website watermark (DichTruyenAI, NetTruyen, TruyenQQ, URLs), or empty/noise, return {{"id": "<id>", "original": "", "translated": ""}}.
+3. Keep consistent pronouns and character voices across consecutive pages, concise to fit inside bubbles.
+4. Return ONLY a pure JSON array matching EVERY input id:
+[{{"id": "g1", "original": "clean original text", "translated": "natural translation in {tgt_label}"}}]"""
+                    ol_batch_txt, ol_batch_tag = _call_ollama_chat(local_batch_prompt, som_jpeg=None, timeout=35.0, fast_overflow=True)
+                    if ol_batch_txt:
+                        translated_list = _safe_parse_json_array(ol_batch_txt, ol_batch_tag or "ollama:batch")
+                        if translated_list and _apply_translations(
+                            flat_bubbles,
+                            translated_list,
+                            f"local-batch:{ol_batch_tag or 'ollama:lumina-story:4b'}",
+                            target_lang=target_lang,
+                            allow_empty_bubble_skip=False,
+                        ):
+                            batch_ok = True
+
+            sheet_lanes = [] if (batch_ok or is_local_only_mode()) else (_pick_active_vision_lanes() if sheet_jpeg else [])
+            for lane in sheet_lanes:
+                if batch_ok:
+                    break
+                if lane == "groq" and sheet_jpeg:
+                    groq_sheet_txt, groq_sheet_tag = _call_groq_chat(prompt, som_jpeg=sheet_jpeg, timeout=18.0)
+                    if groq_sheet_txt:
+                        translated_list = _safe_parse_json_array(groq_sheet_txt, groq_sheet_tag or "groq-batch")
+                        if translated_list and _apply_translations(
+                            flat_bubbles,
+                            translated_list,
+                            f"groq-batch:{groq_sheet_tag or 'vision'}",
+                            target_lang=target_lang,
+                            allow_empty_bubble_skip=False,
+                        ):
+                            batch_ok = True
+                    continue
+
+                if lane == "gemini" and sheet_jpeg:
+                    gemini_pairs = _get_healthy_gemini_pairs()
+                    if not gemini_pairs:
+                        continue
+                    try:
+                        from google.genai import types
+
+                        schema = _build_translation_response_schema(types)
+                        safety_off = [
+                            types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_HARASSMENT, threshold=types.HarmBlockThreshold.OFF),
+                            types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold=types.HarmBlockThreshold.OFF),
+                            types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold=types.HarmBlockThreshold.OFF),
+                            types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold=types.HarmBlockThreshold.OFF),
+                        ]
+                        attempts_used = 0
+                        for api_key, m_name in gemini_pairs:
+                            if is_key_model_in_cooldown(api_key, m_name) or is_in_cooldown(f"gemini-model:{m_name}"):
+                                continue
+                            if attempts_used >= 2:
+                                break
+                            attempts_used += 1
+                            try:
+                                client = make_gemini_client(api_key, timeout_ms=10500)
+                                cfg_kwargs: Dict[str, Any] = {
+                                    "response_mime_type": "application/json",
+                                    "response_schema": schema,
+                                    "temperature": 0.15,
+                                    "safety_settings": safety_off,
+                                }
+                                if m_name.startswith("gemini-2.5"):
+                                    cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+                                resp = client.models.generate_content(
+                                    model=m_name,
+                                    contents=[types.Part.from_bytes(data=sheet_jpeg, mime_type="image/jpeg"), prompt],
+                                    config=types.GenerateContentConfig(**cfg_kwargs),
+                                )
+                                if resp and resp.text:
+                                    translated_list = _parse_json_array(resp.text)
+                                    if _apply_translations(
+                                        flat_bubbles,
+                                        translated_list,
+                                        f"gemini-batch:{m_name}",
+                                        target_lang=target_lang,
+                                        allow_empty_bubble_skip=False,
+                                    ):
+                                        batch_ok = True
+                                        break
+                                    print(f"[Translator/Batch] Gemini {m_name}@{key_fingerprint(api_key)} empty-match ({len(translated_list)} items)")
+                                else:
+                                    fr = resp.candidates[0].finish_reason if (resp and resp.candidates) else "NO_CANDIDATE"
+                                    print(f"[Translator/Batch] Gemini {m_name}@{key_fingerprint(api_key)} empty response (finish={fr})")
+                            except Exception as m_err:
+                                err_s = str(m_err)
+                                err_low = err_s.lower()
+                                if "404" in err_s or "NOT_FOUND" in err_s:
+                                    mark_key_model_cooldown(api_key, m_name, 3600.0)
+                                    mark_cooldown(f"gemini-model:{m_name}", 3600.0)
+                                elif _is_daily_quota_error(err_s):
+                                    mark_key_model_cooldown(api_key, m_name, 3600.0)
+                                elif "503" in err_s or "UNAVAILABLE" in err_s:
+                                    mark_cooldown(f"gemini-model:{m_name}", 45.0)
+                                elif "429" in err_s or "RESOURCE_EXHAUSTED" in err_s or "504" in err_s:
+                                    mark_key_model_cooldown(api_key, m_name, 65.0)
+                                elif "timed out" in err_low or "timeout" in err_low or "deadline" in err_low:
+                                    mark_key_model_cooldown(api_key, m_name, 45.0)
+                                print(f"[Translator/Batch] Gemini {m_name}@{key_fingerprint(api_key)} failed: {err_s[:120]}")
+                    except Exception as e:
+                        print(f"[Translator/Batch] GenAI error: {e}")
+
+        finally:
+            # Khôi phục ID chuẩn `bubble_1..k` cho từng trang trong mọi trường hợp
+            for b in flat_bubbles:
+                b["id"] = b.pop("_orig_id", b["id"])
+                b.pop("_gnum", None)
 
         # Fallback an toàn CHẠY SONG SONG các trang (bỏ qua Cloud Vision đã fail ở trên -> vào thẳng RapidOCR + Ollama/Groq Text/NMT trong ~1-2s!):
         if not batch_ok:
@@ -1262,15 +1547,7 @@ STRICT RULES:
                             ocr_bubbles_rapidocr_page(cv_src, page["bubbles"])
                 except Exception as ocr_fb_err:
                     print(f"[Translator/Batch] Emergency RapidOCR error: {ocr_fb_err}")
-                need_nmt = [b for b in flat_bubbles if (b.get("originalText") or "").strip() and not b.get("translatedText")]
-                if need_nmt:
-                    nmt_out = _translate_google_free_batch([(b.get("originalText") or "").strip() for b in need_nmt], target_lang)
-                    for b, tr in zip(need_nmt, nmt_out):
-                        b["translatedText"] = tr
-                        b["provider"] = "google-nmt-batch-fallback"
-                for b in flat_bubbles:
-                    if not b.get("translatedText"):
-                        b["translatedText"] = (b.get("originalText") or "").strip()
+                _fill_missing_translations(flat_bubbles, target_lang, "google-nmt-batch-fallback")
         else:
             # V14 CHỐNG SÓT TUYỆT ĐỐI:
             # - Chỉ coi là mảnh SFX nếu ô ngoài bóng thoại có kích thước nhỏ & điểm tin cậy thấp (<0.62, diện tích <1100px²).
@@ -1384,13 +1661,17 @@ def translate_batch_text_only(
             flat.append(nb)
 
     if flat:
-        translate_bubbles_context(
-            flat,
-            source_lang=source_lang,
-            target_lang=target_lang,
-            glossary=glossary,
-            image_input=None,
-        )
+        # [V25-Fix] Chia nhỏ tối đa 25 bóng/lượt để vừa khít num_predict=1536, tránh bị cắt cụt rơi sang NMT
+        chunk_size = 25
+        for i in range(0, len(flat), chunk_size):
+            sub_flat = flat[i : i + chunk_size]
+            translate_bubbles_context(
+                sub_flat,
+                source_lang=source_lang,
+                target_lang=target_lang,
+                glossary=glossary,
+                image_input=None,
+            )
 
     out: List[List[Dict[str, Any]]] = [[] for _ in pages_bubbles]
     for nb in flat:

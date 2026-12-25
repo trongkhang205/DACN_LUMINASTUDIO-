@@ -41,18 +41,27 @@ from lncrawl_adapter import (
     inspect_lncrawl_novel,
     fetch_lncrawl_chapters_batch,
 )
-from manga_onnx_detector import warmup_manga_v11_sync
-from lama_onnx_inpainter import warmup_lama_256_sync
+from manga_onnx_detector import (
+    warmup_manga_v11_sync,
+    is_detector_session_loaded,
+    unload_manga_detector_sessions,
+)
+from lama_onnx_inpainter import (
+    warmup_lama_256_sync,
+    is_lama_session_loaded,
+    unload_lama_session,
+)
+from kokoro_vi_engine import is_kokoro_vi_available
+import subprocess
+import time as _time
 
 
 def _warmup_manga_gpu_sequential():
     """
-    Làm nóng GPU RTX 4060 (Native CUDA 12 / DirectML) tuần tự trong 1 luồng nền duy nhất:
-    Chờ 1.5s để Uvicorn mở cổng :8001, trả /health tức thì & Kokoro-VI nạp xong không tranh Windows Loader Lock,
-    sau đó tuần tự nạp: 1) CTD + FP32 RT-DETR (CUDA) -> 2) LaMa 256x256 + 512x512 (CUDA).
+    Làm nóng GPU RTX 4060 (Native CUDA 12 / DirectML) tuần tự trong 1 luồng nền duy nhất
+    (chỉ bật khi MANGA_WARMUP_ON_BOOT=1; mặc định nạp lười khi mở truyện tranh lần đầu để khởi động Web < 2s!).
     """
-    import time
-    time.sleep(1.5)
+    _time.sleep(2.0)
     try:
         warmup_manga_v11_sync()
         warmup_lama_256_sync()
@@ -60,21 +69,50 @@ def _warmup_manga_gpu_sequential():
         print(f"[MangaV13/Warmup] GPU warmup warning: {e}")
 
 
-# Nạp & làm nóng lúc khởi động :8001:
-# 1) Kokoro-Vietnamese 24kHz trên CPU (Audio Zero-Delay V9.1) — độc lập với GPU
-# 2) Chuỗi GPU RTX 4060 tuần tự (CTD + RT-DETR -> LaMa 256x256, tự xả RAM sau 180s nhàn rỗi)
-warmup_local_tts_background()
-threading.Thread(target=_warmup_manga_gpu_sequential, daemon=True).start()
-
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 load_dotenv()
 
+# Nạp & làm nóng lúc khởi động :8001:
+# 1) Kokoro-Vietnamese 24kHz trên CPU (~0.8s, 0 VRAM) — sẵn sàng Audio tức thì
+# 2) Manga ONNX GPU (CTD + RT-DETR + LaMa): nạp lười thông minh khi có yêu cầu Manga đầu tiên (tránh chiếm GPU 42s lúc vừa bật Web!)
+warmup_local_tts_background()
+if os.getenv("MANGA_WARMUP_ON_BOOT", "0").strip() == "1":
+    threading.Thread(target=_warmup_manga_gpu_sequential, daemon=True).start()
+
+_gpu_stat_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
+
+
+def _probe_gpu_vram_cached() -> Optional[Dict[str, int]]:
+    now = _time.monotonic()
+    if _gpu_stat_cache["data"] is not None and (now - _gpu_stat_cache["ts"]) < 4.0:
+        return _gpu_stat_cache["data"]
+    try:
+        out = subprocess.check_output(
+            [
+                "nvidia-smi",
+                "--query-gpu=memory.used,memory.total,utilization.gpu",
+                "--format=csv,noheader,nounits",
+            ],
+            timeout=1.5,
+        ).decode("utf-8", errors="ignore").strip()
+        first = out.splitlines()[0] if out else ""
+        parts = [int(x.strip()) for x in first.split(",")]
+        if len(parts) >= 3:
+            info = {"used_mb": parts[0], "total_mb": parts[1], "util_pct": parts[2]}
+            _gpu_stat_cache["ts"] = now
+            _gpu_stat_cache["data"] = info
+            return info
+    except Exception:
+        pass
+    return None
+
 AI_SERVICE_SECRET = os.getenv("AI_SERVICE_SECRET", "")
-# ═══ [V19-Bulkhead] Cô lập 3 hàng đợi độc lập theo đặc tính tài nguyên ═══
-# 1) GPU Manga (CTD + RT-DETR + LaMa + Gemini Vision): tối đa 5 luồng song song vừa khít 8GB VRAM
-# 2) TTS CPU (Kokoro-VI + Edge-TTS): tối đa 6 luồng, KHÔNG BAO GIỜ bị Manga GPU hay Crawler chặn
-# 3) Crawler I/O (curl_cffi / lncrawl / MangaDex): tối đa 6 luồng tránh cạn socket/RAM
-GPU_MANGA_SEMAPHORE = asyncio.Semaphore(5)
+# ═══ [V27-MultiUserBulkhead] Cô lập 4 hàng đợi độc lập chống tranh VRAM 8GB khi nhiều user cùng truy cập ═══
+# 1) GPU Manga (CTD + RT-DETR + LaMa): 1 lô sạch/lượt để VRAM luôn <3.5GB, không đẩy ra Shared RAM, 0 timeout!
+# 2) Text/Typeset CPU: 12 luồng song song (đổi ngôn ngữ cache & ghép chữ không đụng GPU)
+# 3) TTS CPU (Kokoro-VI ONNX): 6 luồng song song, KHÔNG BAO GIỜ bị Manga GPU hay Vẽ tranh chặn
+# 4) Crawler I/O: 6 luồng tránh cạn socket/RAM
+GPU_MANGA_SEMAPHORE = asyncio.Semaphore(1)
 TEXT_TYPESET_SEMAPHORE = asyncio.Semaphore(12)  # [V21-PreTranslateTurbo] Dịch text & Typeset CPU không đụng GPU
 TTS_CPU_SEMAPHORE = asyncio.Semaphore(6)
 CRAWLER_IO_SEMAPHORE = asyncio.Semaphore(6)
@@ -104,7 +142,7 @@ MAX_IMAGE_PIXELS = 25_000_000        # 25 Megapixels trần chống Image Bomb
 
 @app.middleware("http")
 async def verify_internal_api_key(request: Request, call_next):
-    if request.url.path.startswith("/api/v1/"):
+    if request.method != "OPTIONS" and request.url.path.startswith("/api/v1/"):
         if not AI_SERVICE_SECRET:
             return JSONResponse(
                 status_code=503,
@@ -164,30 +202,58 @@ def _parse_json_param(raw: Optional[str], field_name: str):
 @app.get("/health")
 def health_check():
     ollama_models = probe_ollama_models()
+    gpu_info = _probe_gpu_vram_cached()
     return {
         "status": "healthy",
         "service": "Lumina Studio AI Pipeline",
-        "version": "2.3.0",
+        "version": "2.4.0",
         "auth_protected": bool(AI_SERVICE_SECRET),
         "gemini_keys_pool": len(get_gemini_keys()),
         "groq_keys_pool": len(get_groq_keys()),
         "ollama_ready": bool(ollama_models),
         "ollama_models": ollama_models[:6],
-        "max_concurrency": 5,
+        "gpu": gpu_info,
+        "engines": {
+            "kokoro_vi_tts_ready": is_kokoro_vi_available(),
+            "manga_detector_loaded": is_detector_session_loaded(),
+            "lama_inpainter_loaded": is_lama_session_loaded(),
+            "manga_warmup_mode": "boot" if os.getenv("MANGA_WARMUP_ON_BOOT", "0").strip() == "1" else "lazy_on_demand",
+        },
+        "shared_gpu_gate": bool(os.getenv("LUMINA_GPU_LOG")),
+        "max_concurrency": 1,
         "bulkheads": {
-            "gpu_manga": {"limit": 5, "free": getattr(GPU_MANGA_SEMAPHORE, "_value", None)},
+            "gpu_manga": {"limit": 1, "free": getattr(GPU_MANGA_SEMAPHORE, "_value", None)},
+            "text_typeset": {"limit": 12, "free": getattr(TEXT_TYPESET_SEMAPHORE, "_value", None)},
             "tts_cpu": {"limit": 6, "free": getattr(TTS_CPU_SEMAPHORE, "_value", None)},
             "crawler_io": {"limit": 6, "free": getattr(CRAWLER_IO_SEMAPHORE, "_value", None)},
         },
         "models": [
-            "Hybrid-Vision/OpenCV-Detector",
-            "Webtoon-Auto-Slicer",
-            "Hybrid-MangaOCR/Vision-OCR",
-            "Multi-Lang-Context-Translator+Glossary",
-            "Oval-Aware-Adaptive-Inpainter",
+            "Lumina-Story-4B-QLoRA-Local-Primary",
+            "Dual-ONNX-CTD+RTDETR-Detector",
+            "LaMa-Manga-CUDA-Inpainter",
             "Multi-Lang-Oval-Typesetter",
             "Kokoro-VI-24kHz+Edge-TTS-WordBoundary",
         ],
+    }
+
+
+@app.post("/api/v1/release-gpu")
+async def release_gpu_memory():
+    """Giai phong cac ONNX GPU sessions (CTD, RT-DETR, LaMa) khi he thong xoay vong sang ve truyen tranh :8002."""
+    async with GPU_MANGA_SEMAPHORE:
+        det_freed = await asyncio.to_thread(unload_manga_detector_sessions)
+        lama_freed = await asyncio.to_thread(unload_lama_session)
+    if os.name == "nt" and (det_freed or lama_freed):
+        try:
+            import ctypes as _ctypes
+            h = _ctypes.windll.kernel32.GetCurrentProcess()
+            _ctypes.windll.kernel32.SetProcessWorkingSetSize(h, _ctypes.c_size_t(-1), _ctypes.c_size_t(-1))
+        except Exception:
+            pass
+    return {
+        "status": "released",
+        "detector_released": det_freed,
+        "lama_released": lama_freed,
     }
 
 
@@ -203,7 +269,8 @@ class TranslateRequest(BaseModel):
 
 @app.post("/api/v1/translate")
 async def api_translate(req: TranslateRequest):
-    async with AI_SEMAPHORE:
+    # [V37-C06] Dịch text thuần KHÔNG chạm GPU -> dùng TEXT_TYPESET_SEMAPHORE(12) thay vì GPU_MANGA_SEMAPHORE(1)
+    async with TEXT_TYPESET_SEMAPHORE:
         res = await asyncio.to_thread(
             translate_bubbles_context,
             req.bubbles,
@@ -225,7 +292,7 @@ async def api_detect_ocr(
     quality_mode: str = Form("fast"),
 ):
     contents = await _read_bounded_upload(file)
-    img = _decode_valid_image(contents)
+    img = await asyncio.to_thread(_decode_valid_image, contents)
     async with AI_SEMAPHORE:
         try:
             def _run():
@@ -234,11 +301,14 @@ async def api_detect_ocr(
                 return extract_text_from_bubbles(img, b, lang=source_lang)
 
             bubbles = await asyncio.to_thread(_run)
-            return {"status": "SUCCESS", "bubbles": bubbles}
+            # Segment arrays stay in the inpaint pipeline, never in the HTTP payload.
+            public = [{k: v for k, v in item.items() if not k.startswith("_")} for item in bubbles]
+            return {"status": "SUCCESS", "bubbles": public}
         except HTTPException:
             raise
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
+            print(f"[detect-ocr] Error: {e}")
+            raise HTTPException(status_code=500, detail="Lỗi nội bộ khi nhận diện bóng thoại và OCR")
 
 
 @app.post("/api/v1/inpaint")
@@ -248,7 +318,7 @@ async def api_inpaint(
     quality_mode: str = Form("fast"),
 ):
     contents = await _read_bounded_upload(file)
-    img = _decode_valid_image(contents)
+    img = await asyncio.to_thread(_decode_valid_image, contents)
     bubbles = _parse_json_param(bubbles_json, "bubbles_json") or []
     async with GPU_MANGA_SEMAPHORE:
         try:
@@ -257,7 +327,8 @@ async def api_inpaint(
             b64 = base64.b64encode(buf).decode("utf-8") if ok else ""
             return {"status": "SUCCESS", "inpainted_image_base64": f"data:image/jpeg;base64,{b64}"}
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
+            print(f"[inpaint] Error: {e}")
+            raise HTTPException(status_code=500, detail="Lỗi nội bộ khi xóa chữ và phục hồi nền")
 
 
 @app.post("/api/v1/typeset")
@@ -268,7 +339,7 @@ async def api_typeset(
     text_style_json: Optional[str] = Form(None),
 ):
     contents = await _read_bounded_upload(file)
-    img = _decode_valid_image(contents)
+    img = await asyncio.to_thread(_decode_valid_image, contents)
     bubbles = _parse_json_param(bubbles_json, "bubbles_json") or []
     text_style = _parse_json_param(text_style_json, "text_style_json")
     async with TEXT_TYPESET_SEMAPHORE:
@@ -279,7 +350,8 @@ async def api_typeset(
             b64 = base64.b64encode(out.getvalue()).decode("utf-8")
             return {"status": "SUCCESS", "final_image_base64": f"data:image/jpeg;base64,{b64}", "bubbles": bubbles}
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
+            print(f"[typeset] Error: {e}")
+            raise HTTPException(status_code=500, detail="Lỗi nội bộ khi chèn chữ vào khung thoại")
 
 
 @app.post("/api/v1/pipeline/process-page")
@@ -295,7 +367,7 @@ async def process_single_page(
     text_style_json: Optional[str] = Form(None),
 ):
     contents = await _read_bounded_upload(file)
-    img = _decode_valid_image(contents)
+    img = await asyncio.to_thread(_decode_valid_image, contents)
     manual_bubbles = _parse_json_param(manual_bubbles_json, "manual_bubbles_json")
     glossary = _parse_json_param(glossary_json, "glossary_json")
     text_style = _parse_json_param(text_style_json, "text_style_json")
@@ -316,7 +388,8 @@ async def process_single_page(
         except HTTPException:
             raise
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
+            print(f"[process-page] Error: {e}")
+            raise HTTPException(status_code=500, detail="Lỗi nội bộ khi xử lý dịch trang truyện")
 
 
 class TranslateBatchRequest(BaseModel):
@@ -366,7 +439,7 @@ async def api_process_batch(
     imgs: List[np.ndarray] = []
     for f in files:
         contents = await _read_bounded_upload(f)
-        imgs.append(_decode_valid_image(contents))
+        imgs.append(await asyncio.to_thread(_decode_valid_image, contents))
 
     async with AI_SEMAPHORE:
         if await request.is_disconnected():
@@ -393,7 +466,8 @@ async def api_process_batch(
         except HTTPException:
             raise
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
+            print(f"[process-batch] Error: {e}")
+            raise HTTPException(status_code=500, detail="Lỗi nội bộ khi xử lý dịch lô trang truyện")
 
 
 class EdgeTTSRequest(BaseModel):
@@ -480,11 +554,11 @@ class CrawlChaptersBatchRequest(BaseModel):
 
 @app.post("/api/v1/crawl/fetch-html")
 async def api_crawl_fetch_html(req: CrawlFetchHtmlRequest):
-    ok, reason = crawl_is_safe_url(req.url)
+    ok, reason = await asyncio.to_thread(crawl_is_safe_url, req.url)
     if not ok:
         raise HTTPException(status_code=403, detail=reason)
     async with CRAWLER_IO_SEMAPHORE:
-        async with httpx.AsyncClient(http2=True, follow_redirects=True, verify=False) as client:
+        async with httpx.AsyncClient(http2=True, follow_redirects=False, verify=True) as client:
             html, status = await crawl_fetch_html_fast(
                 client,
                 req.url,
@@ -553,7 +627,7 @@ class LnCrawlFetchChaptersRequest(BaseModel):
 
 @app.post("/api/v1/crawl/fetch-paginated-toc")
 async def api_crawl_paginated_toc(req: CrawlPaginatedTocRequest):
-    ok, reason = crawl_is_safe_url(req.url)
+    ok, reason = await asyncio.to_thread(crawl_is_safe_url, req.url)
     if not ok:
         raise HTTPException(status_code=403, detail=reason)
     async with CRAWLER_IO_SEMAPHORE:
@@ -595,7 +669,7 @@ async def api_crawl_mangadex_chapter_images(req: MangaDexChaptersImagesRequest):
 
 @app.post("/api/v1/crawl/lncrawl/inspect")
 async def api_crawl_lncrawl_inspect(req: LnCrawlInspectRequest):
-    ok, reason = crawl_is_safe_url(req.url)
+    ok, reason = await asyncio.to_thread(crawl_is_safe_url, req.url)
     if not ok:
         raise HTTPException(status_code=403, detail=reason)
     async with CRAWLER_IO_SEMAPHORE:
@@ -608,7 +682,7 @@ async def api_crawl_lncrawl_inspect(req: LnCrawlInspectRequest):
 
 @app.post("/api/v1/crawl/lncrawl/fetch-chapters")
 async def api_crawl_lncrawl_fetch_chapters(req: LnCrawlFetchChaptersRequest):
-    ok, reason = crawl_is_safe_url(req.novel_url)
+    ok, reason = await asyncio.to_thread(crawl_is_safe_url, req.novel_url)
     if not ok:
         raise HTTPException(status_code=403, detail=reason)
     if not req.chapters or len(req.chapters) > 40:
@@ -619,4 +693,5 @@ async def api_crawl_lncrawl_fetch_chapters(req: LnCrawlFetchChaptersRequest):
 
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="127.0.0.1", port=8001, reload=True)
+    dev_reload = os.getenv("AI_DEV_RELOAD", "0").strip() == "1"
+    uvicorn.run("main:app", host="127.0.0.1", port=8001, reload=dev_reload)

@@ -232,7 +232,11 @@ class MangaLocalizationPipeline:
                     "inpainted_image_base64": f"data:image/jpeg;base64,{raw_b64}" if raw_b64 else "",
                 }
 
-            bubbles = detect_bubbles(cv_img, source_lang=source_lang, quality_mode=self.quality_mode)
+            try:
+                bubbles = detect_bubbles(cv_img, source_lang=source_lang, quality_mode=self.quality_mode)
+            except Exception:
+                # A failed page is retriable. Never cache it as a confirmed silent page.
+                return idx, "error", {"status": "ERROR", "error_code": "OCR_FAILED", "bubbles": []}
             sorted_b = sort_reading_order(bubbles, mode=self.mode)
             for bi, b in enumerate(sorted_b, 1):
                 b["id"] = f"bubble_{bi}"

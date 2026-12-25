@@ -1,0 +1,6 @@
+TEST -1 15921 0 False 60b756d89fbe {'ram_total_mb': 16108, 'ram_avail_mb': 4641, 'ram_used_pct': 71, 'process_rss_mb': 0}
+TEST 0 6744 1 False 61fe52056de6 {'ram_total_mb': 16108, 'ram_avail_mb': 4372, 'ram_used_pct': 72, 'process_rss_mb': 0}
+TEST 1 7134 1 False c065e2fba48a {'ram_total_mb': 16108, 'ram_avail_mb': 4159, 'ram_used_pct': 74, 'process_rss_mb': 0}
+TEST 2 6660 1 False 29a9881ec16f {'ram_total_mb': 16108, 'ram_avail_mb': 4295, 'ram_used_pct': 73, 'process_rss_mb': 0}
+TEST 3 6704 1 False b791454f9f97 {'ram_total_mb': 16108, 'ram_avail_mb': 4310, 'ram_used_pct': 73, 'process_rss_mb': 0}
+TOTAL 27.382421499933116 peakMiB 6764.0

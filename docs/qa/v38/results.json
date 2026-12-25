@@ -1,0 +1,109 @@
+{
+  "id": "af90d86e-b44f-464d-8284-c72a0f763b51",
+  "chapters": [
+    "383e7fc2-6b47-48c1-9bf6-b0146c70c213",
+    "0725f023-7a44-4fd3-ab0f-4e4f64a56d4d"
+  ],
+  "jobs": [
+    "6f0b2c79-3b03-46f8-8824-5019d4753d82",
+    "f1bdfb8a-ba1d-465a-ba9c-10d7c3a5a205"
+  ],
+  "before": [
+    [
+      "348ce9d3-e705-4555-ae68-16de7b09b625",
+      "59b29681abbcc9bd9041411a2af9b7d6fa5552e0cc652e0ace07d5a84d0e7310"
+    ],
+    [
+      "77913623-5454-4f11-a7e6-a581d3ba68a6",
+      "7a7ddde67e9085742c63f31425dc632499be40c3269dfaf788b8bd77e0463593"
+    ]
+  ],
+  "storyId": "f5d7ead7-9f71-4f46-9c17-ca0c3a59a7d7",
+  "metrics": [
+    {
+      "sizes": {
+        "896×896": 30
+      },
+      "scenes": 4,
+      "id": "6f0b2c79-3b03-46f8-8824-5019d4753d82",
+      "created": "2026-12-22T11:37:07.988Z",
+      "finished": "2026-12-22T11:50:28.886Z",
+      "seconds": 800.898,
+      "meanPanelMs": 7388.966666666666,
+      "hero": [],
+      "firstPage": "2026-12-22T11:38:11.482Z",
+      "lastPage": "2026-12-22T11:50:28.856Z",
+      "samples": 388,
+      "peakGpuMiB": 7168,
+      "peakTempC": 75
+    },
+    {
+      "sizes": {
+        "896×896": 28,
+        "1024×1024": 2
+      },
+      "scenes": 4,
+      "id": "f1bdfb8a-ba1d-465a-ba9c-10d7c3a5a205",
+      "created": "2026-12-22T11:50:41.837Z",
+      "finished": "2026-12-22T11:56:49.158Z",
+      "seconds": 367.321,
+      "meanPanelMs": 8259.6,
+      "hero": [
+        11
+      ],
+      "firstPage": "2026-12-22T11:51:39.125Z",
+      "lastPage": "2026-12-22T11:56:49.126Z",
+      "samples": 178,
+      "peakGpuMiB": 7197,
+      "peakTempC": 75
+    }
+  ],
+  "recoveredIds": [
+    "fd936680-4473-4dda-b13b-a8e81828fa0e",
+    "73a1d24a-fbcb-476e-9848-163f896416fa",
+    "aaff3e08-14af-41b7-a53e-63781464a809",
+    "29a19a4e-7104-4d59-be41-1b0e5b3fa82b",
+    "b1418549-d23f-4ffd-b8f0-0bef57e07663",
+    "43c3b4d5-c358-4c05-8974-58254c34b81b",
+    "c92a4f14-b5d7-4670-9d0f-64d348b2549d",
+    "3ac75790-ff68-47ef-876d-748b48ec6539",
+    "549623f8-1d81-4d87-a5ed-f14c43ccdae4",
+    "94949067-c23a-493f-aa2d-b1e688defa35",
+    "0e474d6e-2e86-4150-afc0-bc917c5c4cc8",
+    "9a29d1c9-c231-4f3f-8a7e-d28ca3a94b7c"
+  ],
+  "splitVerified": true,
+  "ranked": true,
+  "browser": "Chrome/158.0.8127.88",
+  "catalogChapters": [
+    "976ae0e5-be3d-4fe1-afc0-a059e4229c8d",
+    "2bcc7877-f8ae-4897-9158-aa3e09a2f3ff"
+  ],
+  "pageErrors": 0,
+  "http5xx": 0,
+  "mobileWidth": 390,
+  "mobileRoutes": [
+    "/create",
+    "/my-works",
+    "/showcase",
+    "/",
+    "/ranking",
+    "/translate",
+    "/studio",
+    "/login",
+    "/register",
+    "/novel/[id]",
+    "/read/[id]/[chapter]"
+  ],
+  "stripHeights": [
+    12000,
+    12000,
+    1200
+  ],
+  "stripBytes": [
+    2209899,
+    2381812,
+    236255
+  ],
+  "serverSHA256": "8b91776da6acccfb0d8a5f6f7b37b6321c758f56ff58dc82fc1f40e3e14a3f7d"
+}

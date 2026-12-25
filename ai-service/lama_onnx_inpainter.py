@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from gpu_gate import gpu_job
 from gpu_lock import (
     GPU_DML_LOCK,
     LAMA_GPU_LOCK,
@@ -19,8 +20,8 @@ from gpu_lock import (
 MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "manga_v11")
 LAMA_ONNX_PATH = os.path.join(MODEL_DIR, "lama-manga-dynamic.onnx")
 
-# [V19-MangaSpeed] Giữ LaMa ấm trên VRAM 15 phút (900s) thay vì 180s -> tránh mất 6.3s nạp lại mỗi lần sang chương mới
-IDLE_UNLOAD_SECONDS = 900.0
+# [V27-EcoVRAM] Giữ LaMa ấm trên VRAM 3 phút (180s) khi dịch liên tục, sau đó tự xả VRAM/RAM để máy luôn nhẹ
+IDLE_UNLOAD_SECONDS = float(os.getenv("LAMA_IDLE_UNLOAD_SECONDS", "180"))
 MAX_CROP_SIDE = 512
 
 _LAMA_SESS: Optional[ort.InferenceSession] = None
@@ -34,6 +35,25 @@ def is_lama_onnx_available() -> bool:
     return os.path.exists(LAMA_ONNX_PATH) and not _LAMA_FAILED
 
 
+def is_lama_session_loaded() -> bool:
+    return _LAMA_SESS is not None
+
+
+def unload_lama_session() -> bool:
+    """Giai phong LaMa ONNX khoi VRAM/RAM de nhuong GPU cho Animagine XL 4.0."""
+    global _LAMA_SESS
+    if _LAMA_SESS is None:
+        return False
+    with GPU_DML_LOCK:
+        with LAMA_GPU_LOCK:
+            if _LAMA_SESS is not None:
+                _LAMA_SESS = None
+                gc.collect()
+                print("[MangaV13/LaMa] Released LaMa GPU session for memory rotation.")
+                return True
+    return False
+
+
 def _idle_unload_loop():
     global _LAMA_SESS
     while True:
@@ -41,13 +61,15 @@ def _idle_unload_loop():
         if _LAMA_SESS is None:
             continue
         if (time.monotonic() - _LAST_USED_MONO) >= IDLE_UNLOAD_SECONDS:
-            with gpu_run_lock(_LAMA_PROVIDER, LAMA_GPU_LOCK):
-                if _LAMA_SESS is not None and (time.monotonic() - _LAST_USED_MONO) >= IDLE_UNLOAD_SECONDS:
-                    _LAMA_SESS = None
-                    gc.collect()
-                    print(f"[MangaV13/LaMa] Auto-unloaded after {int(IDLE_UNLOAD_SECONDS)}s idle (RAM/VRAM released).")
+            with GPU_DML_LOCK:
+                with LAMA_GPU_LOCK:
+                    if _LAMA_SESS is not None and (time.monotonic() - _LAST_USED_MONO) >= IDLE_UNLOAD_SECONDS:
+                        _LAMA_SESS = None
+                        gc.collect()
+                        print(f"[MangaV13/LaMa] Auto-unloaded after {int(IDLE_UNLOAD_SECONDS)}s idle (RAM/VRAM released).")
 
 
+@gpu_job("manga-init")
 def _ensure_lama_loaded() -> Optional[ort.InferenceSession]:
     global _LAMA_SESS, _LAMA_PROVIDER, _LAMA_FAILED, _LAST_USED_MONO, _WATCHER_STARTED
     _LAST_USED_MONO = time.monotonic()
@@ -109,7 +131,10 @@ def _ensure_lama_loaded() -> Optional[ort.InferenceSession]:
                 if not _WATCHER_STARTED:
                     _WATCHER_STARTED = True
                     threading.Thread(target=_idle_unload_loop, daemon=True).start()
-                print(f"[MangaV13/LaMa] Loaded on {_LAMA_PROVIDER} in {(time.perf_counter()-t0)*1000:.0f}ms (auto-unload 180s).")
+                print(
+                    f"[MangaV13/LaMa] Loaded on {_LAMA_PROVIDER} in {(time.perf_counter()-t0)*1000:.0f}ms "
+                    f"(auto-unload {int(IDLE_UNLOAD_SECONDS)}s)."
+                )
                 return _LAMA_SESS
             except Exception as e:
                 _LAMA_FAILED = True
@@ -145,11 +170,12 @@ def warmup_lama_256_background():
 
 
 def unload_lama_now():
-    """Giải phóng tức thì session LaMa (giữ khóa an toàn với mọi backend CUDA/DirectML)."""
+    """Giải phóng tức thì session LaMa (giữ đúng thứ tự khóa GPU_DML_LOCK -> LAMA_GPU_LOCK tránh deadlock)."""
     global _LAMA_SESS
-    with gpu_run_lock(_LAMA_PROVIDER, LAMA_GPU_LOCK):
-        _LAMA_SESS = None
-        gc.collect()
+    with GPU_DML_LOCK:
+        with LAMA_GPU_LOCK:
+            _LAMA_SESS = None
+            gc.collect()
 
 
 def inpaint_crop_lama(
@@ -206,9 +232,14 @@ def inpaint_crop_lama(
     inp_msk = (work_msk.astype(np.float32) / 255.0)[None, None, ...]
 
     try:
+        # [V34-B29] Nạp session TRƯỚC khi giữ LAMA_GPU_LOCK để tránh lock inversion (LAMA_GPU_LOCK -> GPU_DML_LOCK) gây deadlock!
+        if _LAMA_SESS is None:
+            sess = _ensure_lama_loaded()
+            if sess is None:
+                return None
         with gpu_run_lock(_LAMA_PROVIDER, LAMA_GPU_LOCK):
             global _LAST_USED_MONO
-            sess = _ensure_lama_loaded()
+            sess = _LAMA_SESS
             if sess is None:
                 return None
             _LAST_USED_MONO = time.monotonic()

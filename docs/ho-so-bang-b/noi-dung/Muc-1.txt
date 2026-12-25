@@ -1,0 +1,7 @@
+Khi dịch một trang truyện tranh, người dịch phải đọc chữ trong từng bóng thoại, xác định ai đang nói, chọn cách xưng hô rồi đặt lời dịch trở lại ảnh. Một câu dịch đúng nghĩa vẫn có thể quá dài so với khung thoại. Nếu muốn làm thêm bản nghe, người làm truyện còn phải sắp xếp thứ tự lời thoại và chọn giọng cho từng nhân vật.
+
+Nhóm xây dựng LuminaNovel để người dùng có thể làm các việc này trên cùng một trang web. Ý tưởng chính là giữ lời thoại dưới dạng văn bản có thể chỉnh sửa, gắn với vị trí của nó trên trang truyện. Khi cần đổi một câu, người dùng có thể tìm đúng bóng thoại, sửa câu chữ, xem lại cách trình bày và nghe thử.
+
+Sản phẩm có hai hướng sử dụng. Với truyện có sẵn, người dùng đưa ảnh trang truyện vào để nhận dạng chữ, dịch và biên tập. Với truyện tự sáng tác, người dùng có thể bắt đầu từ một ý tưởng hoặc chương truyện chữ, dùng AI hỗ trợ xây dựng kịch bản và tạo bản nháp truyện tranh.
+
+Nhóm hướng đến người tự sáng tác, nhóm dịch nhỏ và độc giả muốn vừa đọc vừa nghe. Trong quá trình thử nghiệm, nhóm nhận thấy AI có thể dịch sai một từ quan trọng hoặc nhầm cách xưng hô. Vì vậy, người dùng vẫn là người duyệt nội dung trước khi lưu hoặc chia sẻ tác phẩm.

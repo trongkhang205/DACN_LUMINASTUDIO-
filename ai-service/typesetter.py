@@ -1,8 +1,12 @@
 import os
+import threading
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from typing import List, Dict, Any, Optional, Tuple
+
+# [V37-H18] Khóa RLock bảo vệ Pillow FreeTypeFont & bộ đệm glyph khỏi xung đột đa luồng trong TEXT_TYPESET_SEMAPHORE(12)
+_FONT_LOCK = threading.RLock()
 
 FONT_DIR = os.path.join(os.path.dirname(__file__), "fonts")
 
@@ -42,16 +46,17 @@ ALL_FALLBACK_FONT_PATHS = [
 
 def _load_font_by_path(path: str, size: int) -> Optional[ImageFont.ImageFont]:
     key = (size, path)
-    if key in _FONT_PATH_CACHE:
-        return _FONT_PATH_CACHE[key]
-    if not os.path.exists(path):
-        return None
-    try:
-        f = ImageFont.truetype(path, size)
-        _FONT_PATH_CACHE[key] = f
-        return f
-    except IOError:
-        return None
+    with _FONT_LOCK:
+        if key in _FONT_PATH_CACHE:
+            return _FONT_PATH_CACHE[key]
+        if not os.path.exists(path):
+            return None
+        try:
+            f = ImageFont.truetype(path, size)
+            _FONT_PATH_CACHE[key] = f
+            return f
+        except IOError:
+            return None
 
 
 def _font_has_glyph(font: ImageFont.ImageFont, ch: str) -> bool:
@@ -63,22 +68,23 @@ def _font_has_glyph(font: ImageFont.ImageFont, ch: str) -> bool:
         return True
     fid = id(font)
     ckey = (fid, ch)
-    hit = _GLYPH_OK_CACHE.get(ckey)
-    if hit is not None:
-        return hit
-    try:
-        notdef = _NOTDEF_BYTES_CACHE.get(fid)
-        if notdef is None:
-            nd_mask = font.getmask("\uffff")
-            notdef = bytes(nd_mask) if nd_mask.size[0] > 0 and nd_mask.size[1] > 0 else b""
-            _NOTDEF_BYTES_CACHE[fid] = notdef
-        ch_mask = font.getmask(ch)
-        ch_bytes = bytes(ch_mask) if ch_mask.size[0] > 0 and ch_mask.size[1] > 0 else b""
-        ok = bool(ch_bytes) and (ch_bytes != notdef)
-    except Exception:
-        ok = True
-    _GLYPH_OK_CACHE[ckey] = ok
-    return ok
+    with _FONT_LOCK:
+        hit = _GLYPH_OK_CACHE.get(ckey)
+        if hit is not None:
+            return hit
+        try:
+            notdef = _NOTDEF_BYTES_CACHE.get(fid)
+            if notdef is None:
+                nd_mask = font.getmask("\uffff")
+                notdef = bytes(nd_mask) if nd_mask.size[0] > 0 and nd_mask.size[1] > 0 else b""
+                _NOTDEF_BYTES_CACHE[fid] = notdef
+            ch_mask = font.getmask(ch)
+            ch_bytes = bytes(ch_mask) if ch_mask.size[0] > 0 and ch_mask.size[1] > 0 else b""
+            ok = bool(ch_bytes) and (ch_bytes != notdef)
+        except Exception:
+            ok = True
+        _GLYPH_OK_CACHE[ckey] = ok
+        return ok
 
 
 def _font_supports_text(font: ImageFont.ImageFont, text: str) -> bool:
@@ -183,17 +189,22 @@ def _load_font(size: int, target_lang: str = "vi") -> ImageFont.ImageFont:
 
 
 def _break_long_token(word: str, font: ImageFont.ImageFont, max_width: int, draw: ImageDraw.ImageDraw) -> List[str]:
-    """Tách an toàn các từ đơn quá rộng so với khung bóng thoại hẹp (tiếng Hàn/Việt/Đức) để không bao giờ tràn ngang viền bóng."""
+    """Tách an toàn các từ đơn quá rộng so với khung bóng thoại hẹp (chống tuyệt đối đệ quy vô hạn với dấu '-')."""
+    if not word:
+        return []
     wb = draw.textbbox((0, 0), word, font=font)
     if (wb[2] - wb[0]) <= max_width or len(word) <= 1:
         return [word]
     if "-" in word and len(word) > 6:
-        parts = word.split("-")
-        out: List[str] = []
-        for pi, p in enumerate(parts):
-            tok = p + ("-" if pi < len(parts) - 1 else "")
-            out.extend(_break_long_token(tok, font, max_width, draw))
-        return out
+        parts = [p for p in word.split("-") if p]
+        if len(parts) >= 2:
+            raw_toks = [p + ("-" if pi < len(parts) - 1 else "") for pi, p in enumerate(parts)]
+            # Chỉ tách đệ quy khi MỌI mảnh đều ngắn hơn chuỗi gốc (chặn 100% RecursionError với "word-" / "---")
+            if all(0 < len(t) < len(word) for t in raw_toks):
+                out: List[str] = []
+                for tok in raw_toks:
+                    out.extend(_break_long_token(tok, font, max_width, draw))
+                return out
     pieces: List[str] = []
     cur = ""
     for ch in word:
@@ -361,6 +372,16 @@ def typeset_image(
     target_lang: str = "vi",
     text_style: Optional[Dict[str, Any]] = None,
 ) -> Image.Image:
+    with _FONT_LOCK:
+        return _typeset_image_unlocked(image_input, bubbles, target_lang, text_style)
+
+
+def _typeset_image_unlocked(
+    image_input,
+    bubbles: List[Dict[str, Any]],
+    target_lang: str = "vi",
+    text_style: Optional[Dict[str, Any]] = None,
+) -> Image.Image:
     """
     Bubble & Non-Bubble Multi-Language Typesetter V10 (Đủ 11 ngôn ngữ + Chống chồng chữ + Căn gọn trong viền bóng):
     - Tự tách mọi cặp khung chữ có nguy cơ chồng đè trước khi vẽ (0% chữ đè lên nhau!).
@@ -424,14 +445,46 @@ def typeset_image(
         )
         b["fontSize"] = best_size
 
-        bg_rgb = b.get("bgColor", [255, 255, 255])
+        raw_bg = b.get("bgColor")
+        if isinstance(raw_bg, (list, tuple)) and len(raw_bg) >= 3 and all(isinstance(v, (int, float)) for v in raw_bg[:3]):
+            bg_rgb = (int(raw_bg[0]), int(raw_bg[1]), int(raw_bg[2]))
+        elif isinstance(raw_bg, str) and raw_bg.strip().startswith("#"):
+            hx = raw_bg.strip().lstrip("#")
+            if len(hx) == 3:
+                hx = "".join(c * 2 for c in hx)
+            try:
+                bg_rgb = (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
+            except Exception:
+                bg_rgb = (255, 255, 255)
+        else:
+            # Nền trong suốt ("transparent") hoặc thiếu màu -> tự lấy mẫu độ sáng thực từ chính ảnh tại vùng khung thoại!
+            try:
+                iw, ih = pil_img.size
+                sx1 = max(0, min(iw - 1, x))
+                sy1 = max(0, min(ih - 1, y))
+                sx2 = max(sx1 + 1, min(iw, x + max(1, w)))
+                sy2 = max(sy1 + 1, min(ih, y + max(1, h)))
+                crop_sample = pil_img.crop((sx1, sy1, sx2, sy2)).resize((8, 8))
+                px = list(crop_sample.getdata())
+                bg_rgb = (
+                    int(sum(p[0] for p in px) / max(1, len(px))),
+                    int(sum(p[1] for p in px) / max(1, len(px))),
+                    int(sum(p[2] for p in px) / max(1, len(px))),
+                )
+            except Exception:
+                bg_rgb = (255, 255, 255)
         lum = 0.299 * bg_rgb[0] + 0.587 * bg_rgb[1] + 0.114 * bg_rgb[2]
         is_dark_bg = lum < 125
 
         if custom_rgb is not None:
-            # Nếu nền tối mà user chọn màu quá tối -> tự sáng hóa giữ độ đọc; còn nền sáng dùng đúng màu user chọn
+            # [V37-M20] Bảo vệ tương phản 2 chiều: cấm cả chữ tối trên nền tối lẫn chữ sáng trên nền sáng!
             custom_lum = 0.299 * custom_rgb[0] + 0.587 * custom_rgb[1] + 0.114 * custom_rgb[2]
-            text_fill = (252, 252, 255) if (is_dark_bg and custom_lum < 90) else custom_rgb
+            if is_dark_bg and custom_lum < 90:
+                text_fill = (252, 252, 255)
+            elif (not is_dark_bg) and custom_lum > 185:
+                text_fill = (18, 18, 24)
+            else:
+                text_fill = custom_rgb
         else:
             text_fill = (252, 252, 255) if is_dark_bg else (18, 18, 24)
 

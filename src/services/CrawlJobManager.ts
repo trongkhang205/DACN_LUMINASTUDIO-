@@ -1,11 +1,14 @@
 import crypto from "crypto";
 import axios from "axios";
 import * as cheerio from "cheerio";
-import https from "https";
-import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { PuppeteerService } from "@/services/PuppeteerService";
 import { cleanScrapedStoryTitle, enrichStoryWithAI } from "@/lib/story-ai-enricher";
+import { isSafeExternalUrl } from "@/lib/url-security";
+import { revalidateCatalogCaches } from "@/lib/story-delete";
+import {
+  commitCrawlChapter, completedCrawlChapters, crawlRunKey, filterChapterBanners, finishCrawl,
+} from "@/lib/chapter-content";
 
 export interface CrawlLogEntry {
   time: string;
@@ -59,7 +62,28 @@ interface InternalJob extends CrawlJobState {
 const MAX_CONCURRENT_STORIES = 4;
 const CHAPTER_CONCURRENCY = 8;
 const MAX_LOGS_PER_JOB = 120;
-const insecureHttpsAgent = new https.Agent({ rejectUnauthorized: false });
+
+function decodeHtmlBuffer(data: ArrayBuffer | Buffer, contentTypeHeader?: string): string {
+  const ct = String(contentTypeHeader || "").toLowerCase();
+  const utf8Text = new TextDecoder("utf-8", { fatal: false }).decode(data);
+  const isGbk =
+    ct.includes("gbk") ||
+    ct.includes("gb2312") ||
+    ct.includes("gb18030") ||
+    /charset\s*=\s*["']?(?:gbk|gb2312|gb18030)/i.test(utf8Text.slice(0, 2048));
+  if (isGbk) {
+    try {
+      return new TextDecoder("gb18030", { fatal: false }).decode(data);
+    } catch {
+      try {
+        return new TextDecoder("gbk", { fatal: false }).decode(data);
+      } catch {
+        return utf8Text;
+      }
+    }
+  }
+  return utf8Text;
+}
 
 const BAD_IMG_KEYWORDS = [
   "logo",
@@ -211,6 +235,11 @@ class CrawlJobManagerImpl {
       job.updatedAt = Date.now();
       this.runJob(job)
         .catch((err) => {
+          if (job.cancelled) {
+            job.status = "CANCELLED";
+            this.log(job, "🛑 Đã dừng tác vụ theo yêu cầu hủy.", "WARN");
+            return;
+          }
           job.status = "FAILED";
           job.errorMessage = err?.message || "Lỗi không xác định";
           this.log(job, `🚨 LỖI HỆ THỐNG: ${job.errorMessage}`, "ERROR");
@@ -222,24 +251,16 @@ class CrawlJobManagerImpl {
     }
   }
 
-  private async getExistingCompleteChapters(storyId: string, isManga: boolean): Promise<Set<number>> {
-    const existing = await prisma.chapter.findMany({
-      where: { storyId },
-      select: {
-        chapterNumber: true,
-        contentOriginal: true,
-        _count: { select: { images: true } },
-      },
-    });
-    const done = new Set<number>();
-    for (const ch of existing) {
-      if (isManga) {
-        if (ch._count.images > 0) done.add(ch.chapterNumber);
-      } else {
-        if ((ch.contentOriginal || "").trim().length >= 40) done.add(ch.chapterNumber);
-      }
-    }
-    return done;
+  private async startImport(
+    job: InternalJob, storyId: string, manga: boolean, rebuild: boolean,
+    chapters: {url:string; title:string}[],
+  ) {
+    const run = {storyId, jobId: job.id, runKey: crawlRunKey(storyId, manga, chapters, rebuild)};
+    const existingDone = await completedCrawlChapters(prisma, run, manga, rebuild);
+    job.doneChapters = chapters.filter((_, idx) => existingDone.has(idx + 1)).length;
+    if (rebuild) this.log(job, "Ghi đè từng chương sau khi tải thành công. Giữ các chương còn lại.", "WARN");
+    if (job.doneChapters) this.log(job, `♻️ Tiếp tục từ ${job.doneChapters} chương đã lưu.`, "AI");
+    return {run, existingDone};
   }
 
   private async upsertStoryMeta(params: {
@@ -366,11 +387,7 @@ class CrawlJobManagerImpl {
       this.log(job, statusMsg, "SUCCESS");
     }
 
-    try {
-      revalidatePath("/");
-      revalidatePath("/admin/novels");
-      revalidatePath(`/novel/${story.id}`);
-    } catch {}
+    revalidateCatalogCaches(story.id);
   }
 
   private async runMangaDexJob(
@@ -426,18 +443,7 @@ class CrawlJobManagerImpl {
     job.storyId = story.id;
     job.totalChapters = chapters.length;
 
-    let existingDone = new Set<number>();
-    if (rebuild) {
-      await prisma.chapter.deleteMany({ where: { storyId: story.id } });
-      this.log(job, "🧹 Đã dọn chương cũ (Chế độ Ghi đè).", "WARN");
-    } else {
-      existingDone = await this.getExistingCompleteChapters(story.id, true);
-      if (existingDone.size > 0) {
-        const reused = chapters.filter((_, idx) => existingDone.has(idx + 1)).length;
-        job.doneChapters = reused;
-        this.log(job, `♻️ Smart Resume: Bỏ qua ${reused} chương đã có sẵn, chỉ tải phần còn thiếu!`, "AI");
-      }
-    }
+    const {run, existingDone} = await this.startImport(job, story.id, true, rebuild, chapters);
 
     const pendingIndices = chapters
       .map((_, idx) => idx)
@@ -451,6 +457,7 @@ class CrawlJobManagerImpl {
         url: chapters[i].url,
         title: chapters[i].title,
       }));
+      const before = job.doneChapters + job.skippedChapters;
       try {
         const imgRes = await axios.post(
           `${aiServiceBase}/api/v1/crawl/mangadex/chapter-images`,
@@ -467,15 +474,7 @@ class CrawlJobManagerImpl {
             job.skippedChapters++;
             continue;
           }
-          const saved = await prisma.chapter.upsert({
-            where: { storyId_chapterNumber: { storyId: story.id, chapterNumber: globalIdx + 1 } },
-            update: { title: chap.title },
-            create: { storyId: story.id, chapterNumber: globalIdx + 1, title: chap.title, contentOriginal: "" },
-          });
-          await prisma.chapterImage.deleteMany({ where: { chapterId: saved.id } });
-          await prisma.chapterImage.createMany({
-            data: imgs.map((u, order) => ({ chapterId: saved.id, url: u, order })),
-          });
+          await commitCrawlChapter(prisma, run, globalIdx + 1, chap.title, {images: imgs});
           job.doneChapters++;
         }
         this.log(
@@ -484,11 +483,12 @@ class CrawlJobManagerImpl {
           "INFO"
         );
       } catch (err: any) {
-        job.skippedChapters += idxSlice.length;
+        job.skippedChapters += idxSlice.length - (job.doneChapters + job.skippedChapters - before);
         this.log(job, `⚠️ Lỗi lô MangaDex: ${String(err?.message || "").slice(0, 70)}`, "WARN");
       }
     }
 
+    if (!job.cancelled && job.doneChapters === job.totalChapters) await finishCrawl(prisma, run.runKey);
     await this.finalizeJob({
       job,
       story,
@@ -510,7 +510,7 @@ class CrawlJobManagerImpl {
     useAiEnrich: boolean,
     allowGeneric: boolean
   ): Promise<boolean> {
-    this.log(job, `📖 [lncrawl] Kiểm tra bộ adapter tiểu thuyết mã nguồn mở cho: ${job.url}`, "AI");
+    this.log(job, "📖 [lncrawl] Kiểm tra bộ adapter tiểu thuyết mã nguồn mở.", "AI");
     let inspectData: any = null;
     try {
       const res = await axios.post(
@@ -558,18 +558,7 @@ class CrawlJobManagerImpl {
     job.storyId = story.id;
     job.totalChapters = chapters.length;
 
-    let existingDone = new Set<number>();
-    if (rebuild) {
-      await prisma.chapter.deleteMany({ where: { storyId: story.id } });
-      this.log(job, "🧹 Đã dọn chương cũ (Chế độ Ghi đè).", "WARN");
-    } else {
-      existingDone = await this.getExistingCompleteChapters(story.id, false);
-      if (existingDone.size > 0) {
-        const reused = chapters.filter((_, idx) => existingDone.has(idx + 1)).length;
-        job.doneChapters = reused;
-        this.log(job, `♻️ Smart Resume: Bỏ qua ${reused} chương đã có sẵn, chỉ tải phần còn thiếu!`, "AI");
-      }
-    }
+    const {run, existingDone} = await this.startImport(job, story.id, false, rebuild, chapters);
 
     const pendingIndices = chapters
       .map((_, idx) => idx)
@@ -580,6 +569,7 @@ class CrawlJobManagerImpl {
     for (let start = 0; start < pendingIndices.length && !job.cancelled; start += BATCH_SIZE) {
       const idxSlice = pendingIndices.slice(start, start + BATCH_SIZE);
       const reqChaps = idxSlice.map((i) => ({ url: chapters[i].url, title: chapters[i].title }));
+      const before = job.doneChapters + job.skippedChapters;
       try {
         const chRes = await axios.post(
           `${aiServiceBase}/api/v1/crawl/lncrawl/fetch-chapters`,
@@ -597,11 +587,7 @@ class CrawlJobManagerImpl {
             continue;
           }
           if (!firstChapterSampleText) firstChapterSampleText = txt.slice(0, 1500);
-          await prisma.chapter.upsert({
-            where: { storyId_chapterNumber: { storyId: story.id, chapterNumber: globalIdx + 1 } },
-            update: { title: chap.title, contentOriginal: txt },
-            create: { storyId: story.id, chapterNumber: globalIdx + 1, title: chap.title, contentOriginal: txt },
-          });
+          await commitCrawlChapter(prisma, run, globalIdx + 1, chap.title, {text: txt});
           job.doneChapters++;
         }
         this.log(
@@ -610,11 +596,12 @@ class CrawlJobManagerImpl {
           "INFO"
         );
       } catch (err: any) {
-        job.skippedChapters += idxSlice.length;
+        job.skippedChapters += idxSlice.length - (job.doneChapters + job.skippedChapters - before);
         this.log(job, `⚠️ Lỗi lô lncrawl: ${String(err?.message || "").slice(0, 70)}`, "WARN");
       }
     }
 
+    if (!job.cancelled && job.doneChapters === job.totalChapters) await finishCrawl(prisma, run.runKey);
     await this.finalizeJob({
       job,
       story,
@@ -708,7 +695,7 @@ class CrawlJobManagerImpl {
 
     // ═══ OPTION 4: WEB HTML TURBO (curl_cffi HTTP/2 + Adaptive Backoff + Phân trang + Smart Resume) ═══
     job.resolvedEngine = "Web HTML Turbo (curl_cffi)";
-    this.log(job, `🚀 [Web HTML Turbo] Bắt đầu cào nền đa luồng (${CHAPTER_CONCURRENCY} luồng/bộ): ${url}`, "AI");
+    this.log(job, `🚀 [Web HTML Turbo] Bắt đầu cào nền đa luồng (${CHAPTER_CONCURRENCY} luồng/bộ)`, "AI");
 
     const buildHeaders = (referer: string) => {
       const h: Record<string, string> = {
@@ -764,14 +751,16 @@ class CrawlJobManagerImpl {
 
     if (!html || isCloudflareBlocked(html)) {
       try {
+        const safeCheck = await isSafeExternalUrl(url);
+        if (!safeCheck.safe) throw new Error(`SSRF blocked: ${safeCheck.reason}`);
         const res = await axios.get(url, {
           headers: buildHeaders(origin),
           timeout: 20000,
           responseType: "arraybuffer",
-          maxRedirects: 5,
-          httpsAgent: insecureHttpsAgent,
+          maxRedirects: 3,
+          signal: job.abortController.signal,
         });
-        html = new TextDecoder("utf-8").decode(res.data);
+        html = decodeHtmlBuffer(res.data, String(res.headers?.["content-type"] || ""));
       } catch {
         html = "";
       }
@@ -1081,22 +1070,7 @@ class CrawlJobManagerImpl {
     });
     job.storyId = story.id;
 
-    let existingDone = new Set<number>();
-    if (rebuild) {
-      await prisma.chapter.deleteMany({ where: { storyId: story.id } });
-      this.log(job, "🧹 Đã dọn chương cũ (Chế độ Ghi đè/Tái nạp).", "WARN");
-    } else {
-      existingDone = await this.getExistingCompleteChapters(story.id, storyType === 1);
-      if (existingDone.size > 0) {
-        const reused = chapterLinks.filter((_, idx) => existingDone.has(idx + 1)).length;
-        job.doneChapters = reused;
-        this.log(
-          job,
-          `♻️ Smart Resume: Đã có sẵn ${reused}/${chapterLinks.length} chương trong CSDL — tự động cào tiếp phần còn thiếu!`,
-          "AI"
-        );
-      }
-    }
+    const {run, existingDone} = await this.startImport(job, story.id, storyType === 1, rebuild, chapterLinks.map(c => ({url:c.href, title:c.title})));
 
     const pendingIndices = chapterLinks
       .map((_, idx) => idx)
@@ -1111,6 +1085,7 @@ class CrawlJobManagerImpl {
 
     // Theo dõi tần suất URL ảnh xuyên chương để tự phát hiện & lọc sạch ảnh quảng cáo (vd Shopee banner)
     const imgUrlChapterFreq = new Map<string, number>();
+    const importedImages: string[] = [];
 
     const extractMangaImages = (chapHtml: string): string[] => {
       const $c = cheerio.load(chapHtml);
@@ -1305,19 +1280,12 @@ class CrawlJobManagerImpl {
                 fallbackIndices.push(globalIdx);
                 continue;
               }
-              const uniqueInChap = new Set(imgs);
-              for (const u of uniqueInChap) {
+              const savedId = await commitCrawlChapter(prisma, run, globalIdx + 1, chap.title, {images: imgs});
+              importedImages.push(savedId);
+              for (const u of new Set(imgs)) {
                 imgUrlChapterFreq.set(u, (imgUrlChapterFreq.get(u) || 0) + 1);
               }
-              const saved = await prisma.chapter.upsert({
-                where: { storyId_chapterNumber: { storyId: story!.id, chapterNumber: globalIdx + 1 } },
-                update: { title: chap.title },
-                create: { storyId: story!.id, chapterNumber: globalIdx + 1, title: chap.title, contentOriginal: "" },
-              });
-              await prisma.chapterImage.deleteMany({ where: { chapterId: saved.id } });
-              await prisma.chapterImage.createMany({
-                data: imgs.map((u, order) => ({ chapterId: saved.id, url: u, order })),
-              });
+              existingDone.add(globalIdx + 1);
               job.doneChapters++;
               waveSaved++;
             } else {
@@ -1327,11 +1295,8 @@ class CrawlJobManagerImpl {
                 continue;
               }
               if (!firstChapterSampleText) firstChapterSampleText = txt.slice(0, 1500);
-              await prisma.chapter.upsert({
-                where: { storyId_chapterNumber: { storyId: story!.id, chapterNumber: globalIdx + 1 } },
-                update: { title: chap.title, contentOriginal: txt },
-                create: { storyId: story!.id, chapterNumber: globalIdx + 1, title: chap.title, contentOriginal: txt },
-              });
+              await commitCrawlChapter(prisma, run, globalIdx + 1, chap.title, {text: txt});
+              existingDone.add(globalIdx + 1);
               job.doneChapters++;
               waveSaved++;
             }
@@ -1385,7 +1350,9 @@ class CrawlJobManagerImpl {
           }
         } catch (pyErr: any) {
           this.log(job, `⚠️ Đợt Python Turbo tạm lỗi (${String(pyErr?.message || "").slice(0, 50)}), tự chuyển sang Node Worker...`, "WARN");
-          for (const gIdx of idxSlice) fallbackIndices.push(gIdx);
+          for (const gIdx of idxSlice) {
+            if (!existingDone.has(gIdx + 1) && !fallbackIndices.includes(gIdx)) fallbackIndices.push(gIdx);
+          }
         }
       }
     } else if (!pythonHealthy) {
@@ -1435,14 +1402,18 @@ class CrawlJobManagerImpl {
           await waitSharedCooldown();
           if (job.cancelled) break;
           try {
+            const safeChap = await isSafeExternalUrl(chap.href);
+            if (!safeChap.safe) {
+              throw new Error(`SSRF blocked: ${safeChap.reason}`);
+            }
             const resChap = await axios.get(chap.href, {
               headers: buildHeaders(origin),
               responseType: "arraybuffer",
               timeout: 18000,
-              maxRedirects: 5,
-              httpsAgent: insecureHttpsAgent,
+              maxRedirects: 3,
+              signal: job.abortController.signal,
             });
-            let chapHtml = new TextDecoder("utf-8").decode(resChap.data);
+            let chapHtml = decodeHtmlBuffer(resChap.data, String(resChap.headers?.["content-type"] || ""));
 
             if (isCloudflareBlocked(chapHtml) && consecutivePuppeteerFails < 3) {
               chapHtml = await PuppeteerService.getHtml(chap.href, undefined, customCookie, userAgent);
@@ -1458,30 +1429,17 @@ class CrawlJobManagerImpl {
               }
               if (imgs.length === 0) throw new Error("0 ảnh hợp lệ");
 
-              const uniqueInChap = new Set(imgs);
-              for (const u of uniqueInChap) {
+              const savedId = await commitCrawlChapter(prisma, run, idx + 1, chap.title, {images: imgs});
+              importedImages.push(savedId);
+              for (const u of new Set(imgs)) {
                 imgUrlChapterFreq.set(u, (imgUrlChapterFreq.get(u) || 0) + 1);
               }
-
-              const saved = await prisma.chapter.upsert({
-                where: { storyId_chapterNumber: { storyId: story!.id, chapterNumber: idx + 1 } },
-                update: { title: chap.title },
-                create: { storyId: story!.id, chapterNumber: idx + 1, title: chap.title, contentOriginal: "" },
-              });
-              await prisma.chapterImage.deleteMany({ where: { chapterId: saved.id } });
-              await prisma.chapterImage.createMany({
-                data: imgs.map((u, order) => ({ chapterId: saved.id, url: u, order })),
-              });
               ok = true;
             } else {
               const txt = extractNovelText(chapHtml);
               if (txt.length < 30) throw new Error("Nội dung chương trống");
               if (!firstChapterSampleText) firstChapterSampleText = txt.slice(0, 1500);
-              await prisma.chapter.upsert({
-                where: { storyId_chapterNumber: { storyId: story!.id, chapterNumber: idx + 1 } },
-                update: { title: chap.title, contentOriginal: txt },
-                create: { storyId: story!.id, chapterNumber: idx + 1, title: chap.title, contentOriginal: txt },
-              });
+              await commitCrawlChapter(prisma, run, idx + 1, chap.title, {text: txt});
               ok = true;
             }
           } catch (err: any) {
@@ -1546,19 +1504,15 @@ class CrawlJobManagerImpl {
         if (freq >= 2) adUrls.push(u);
       }
       if (adUrls.length > 0) {
-        const del = await prisma.chapterImage.deleteMany({
-          where: {
-            url: { in: adUrls },
-            chapter: { storyId: story.id },
-          },
-        });
-        if (del.count > 0) {
-          this.log(job, `🧹 Đã tự động lọc sạch ${del.count} ảnh banner quảng cáo lặp lại (${adUrls.length} mẫu).`, "SUCCESS");
+        const deleted = await filterChapterBanners(prisma, importedImages, new Set(adUrls));
+        if (deleted > 0) {
+          this.log(job, `🧹 Đã lọc ${deleted} ảnh banner quảng cáo lặp lại.`, "SUCCESS");
         }
       }
     }
 
     // Hậu xử lý AI + cập nhật trạng thái COMPLETED/CANCELLED + revalidate
+    if (!job.cancelled && job.doneChapters === job.totalChapters) await finishCrawl(prisma, run.runKey);
     await this.finalizeJob({
       job,
       story,

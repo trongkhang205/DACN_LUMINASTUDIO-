@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from gpu_gate import gpu_job
 from gpu_lock import (
     CTD_GPU_LOCK,
     GPU_DML_LOCK,
@@ -28,7 +29,7 @@ _DUAL_EXEC = ThreadPoolExecutor(max_workers=10)
 
 _CTD_SESS: Optional[ort.InferenceSession] = None
 _RTDETR_SESS: Optional[ort.InferenceSession] = None
-_INIT_FAILED = False
+_INIT_FAILED_UNTIL = 0.0
 _ACTIVE_PROVIDER = "CPUExecutionProvider"
 _RTDETR_PROVIDER = "CPUExecutionProvider"
 
@@ -36,7 +37,32 @@ _RTDETR_PROVIDER = "CPUExecutionProvider"
 def is_v11_detector_available() -> bool:
     return (
         os.path.exists(CTD_PATH) or os.path.exists(RTDETR_FP32_PATH) or os.path.exists(RTDETR_PATH)
-    ) and not _INIT_FAILED
+    ) and time.monotonic() >= _INIT_FAILED_UNTIL
+
+
+def is_detector_session_loaded() -> bool:
+    return _CTD_SESS is not None or _RTDETR_SESS is not None
+
+
+def unload_manga_detector_sessions() -> bool:
+    """Giai phong CTD + RT-DETR khoi VRAM/RAM an toan (giu du CTD/RTDETR lock tranh race voi inference)."""
+    global _CTD_SESS, _RTDETR_SESS
+    released = False
+    with _INIT_LOCK:
+        with GPU_DML_LOCK:
+            with CTD_GPU_LOCK:
+                if _CTD_SESS is not None:
+                    _CTD_SESS = None
+                    released = True
+            with RTDETR_GPU_LOCK:
+                if _RTDETR_SESS is not None:
+                    _RTDETR_SESS = None
+                    released = True
+    if released:
+        import gc as _gc
+        _gc.collect()
+        print("[MangaV13/Detector] Released CTD & RT-DETR GPU sessions for memory rotation.")
+    return released
 
 
 def _make_session(model_path: str, prefer_gpu: bool = True) -> Optional[ort.InferenceSession]:
@@ -83,16 +109,17 @@ def _make_session(model_path: str, prefer_gpu: bool = True) -> Optional[ort.Infe
     return ort.InferenceSession(raw_bytes, sess_options=opts_cpu, providers=["CPUExecutionProvider"])
 
 
+@gpu_job("manga-init")
 def _ensure_loaded() -> bool:
-    global _CTD_SESS, _RTDETR_SESS, _INIT_FAILED, _ACTIVE_PROVIDER, _RTDETR_PROVIDER
+    global _CTD_SESS, _RTDETR_SESS, _INIT_FAILED_UNTIL, _ACTIVE_PROVIDER, _RTDETR_PROVIDER
     if _CTD_SESS is not None or _RTDETR_SESS is not None:
         return True
-    if _INIT_FAILED:
+    if time.monotonic() < _INIT_FAILED_UNTIL:
         return False
     with _INIT_LOCK:
         if _CTD_SESS is not None or _RTDETR_SESS is not None:
             return True
-        if _INIT_FAILED:
+        if time.monotonic() < _INIT_FAILED_UNTIL:
             return False
         try:
             t0 = time.perf_counter()
@@ -131,7 +158,7 @@ def _ensure_loaded() -> bool:
                         )
 
             if _CTD_SESS is None and _RTDETR_SESS is None:
-                _INIT_FAILED = True
+                _INIT_FAILED_UNTIL = time.monotonic() + 60.0
                 return False
             dt = (time.perf_counter() - t0) * 1000
             print(
@@ -140,8 +167,8 @@ def _ensure_loaded() -> bool:
             )
             return True
         except Exception as e:
-            _INIT_FAILED = True
-            print(f"[MangaV13/Detector] Init failed: {e}")
+            _INIT_FAILED_UNTIL = time.monotonic() + 60.0
+            print(f"[MangaV13/Detector] Init failed (retry in 60s): {e}")
             return False
 
 
@@ -243,7 +270,10 @@ def _run_ctd(img: np.ndarray) -> Tuple[List[Dict[str, Any]], Optional[np.ndarray
     inp = np.transpose(canvas, (2, 0, 1))[None, ...].astype(np.float32) / 255.0
 
     with gpu_run_lock(_ACTIVE_PROVIDER, CTD_GPU_LOCK):
-        blk, seg, _det = _CTD_SESS.run(None, {"images": inp})
+        sess = _CTD_SESS
+        if sess is None:
+            return [], None
+        blk, seg, _det = sess.run(None, {"images": inp})
 
     # Giải mã mặt nạ chữ pixel-exact `seg` -> kích thước gốc (h, w)
     seg_crop = np.clip(seg[0, 0, :nh, :nw], 0.0, 1.0)
@@ -303,14 +333,21 @@ def _run_rtdetr(img: np.ndarray) -> Tuple[List[Dict[str, Any]], List[Dict[str, A
 
     if _RTDETR_PROVIDER in ("CUDAExecutionProvider", "DmlExecutionProvider"):
         with gpu_run_lock(_RTDETR_PROVIDER, RTDETR_GPU_LOCK):
-            labels, boxes, scores = _RTDETR_SESS.run(
+            sess = _RTDETR_SESS
+            if sess is None:
+                return [], [], []
+            labels, boxes, scores = sess.run(
                 None, {"images": inp, "orig_target_sizes": orig_sizes}
             )
     else:
         with _RTDETR_RUN_SEM:
-            labels, boxes, scores = _RTDETR_SESS.run(
-                None, {"images": inp, "orig_target_sizes": orig_sizes}
-            )
+            with RTDETR_GPU_LOCK:
+                sess = _RTDETR_SESS
+                if sess is None:
+                    return [], [], []
+                labels, boxes, scores = sess.run(
+                    None, {"images": inp, "orig_target_sizes": orig_sizes}
+                )
 
     bubbles_cls: List[Dict[str, Any]] = []
     text_in_bubble: List[Dict[str, Any]] = []

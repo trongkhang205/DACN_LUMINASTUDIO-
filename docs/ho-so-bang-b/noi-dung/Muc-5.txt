@@ -1,0 +1,7 @@
+Ưu tiên đầu tiên là cải thiện độ chính xác của bản dịch và tính nhất quán giữa các chương. Trong một ca thử, câu tiếng Anh nói về giờ đến của một chuyến phà được mô hình dịch thành giờ đến của xe buýt. Hai mốc giờ vẫn đúng nhưng phương tiện đã thay đổi. Nhóm dự kiến bổ sung các bài kiểm tra về chủ thể, hành động, số lượng, thời gian và câu phủ định, đồng thời đánh dấu những câu có dấu hiệu sai để người dùng kiểm tra.
+
+Tiếp theo, nhóm muốn hoàn thiện hồ sơ nhân vật và bộ nhớ theo chương. Hệ thống cần theo dõi tên gọi, quan hệ, địa điểm và những sự kiện đã xảy ra. Chẳng hạn, nếu nhân vật bị thương ở tay trái trong chương trước, phần gợi ý cho chương sau cần tính đến chi tiết đó. Khi tác giả sửa chương cũ, những thông tin liên quan cũng cần được cập nhật.
+
+Với truyện tranh, nhóm sẽ thử nghiệm thêm trên các trang có chữ nhỏ, chữ nghiêng, nền phức tạp và nhiều bóng thoại sát nhau. Các tiêu chí cần đo gồm số vùng chữ bị bỏ sót, số câu phải sửa và số trang bị tràn chữ sau khi dịch.
+
+Với bản nghe, nhóm muốn cải thiện cách ngắt nghỉ, phát âm tên riêng và khả năng giữ đúng giọng của từng nhân vật. Nhóm cũng dự kiến mời tác giả và người dịch dùng thử trên một chương hoàn chỉnh, ghi nhận thời gian thao tác, số lần phải sửa và phản hồi về chất lượng trước khi quyết định mở rộng dịch vụ.

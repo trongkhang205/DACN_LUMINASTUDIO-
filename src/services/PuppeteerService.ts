@@ -1,5 +1,6 @@
 import puppeteer from 'puppeteer-extra';
 import StealthPlugin from 'puppeteer-extra-plugin-stealth';
+import { isSafeExternalUrl } from '@/lib/url-security';
 
 puppeteer.use(StealthPlugin());
 
@@ -33,8 +34,6 @@ export class PuppeteerService {
           args: [
             '--no-sandbox',
             '--disable-setuid-sandbox',
-            '--disable-web-security',
-            '--disable-features=IsolateOrigins,site-per-process',
             '--disable-dev-shm-usage',
           ],
         }).then((b: any) => {
@@ -75,6 +74,10 @@ export class PuppeteerService {
    * Giúp vượt rào Cloudflare và lấy dữ liệu DOM do AJAX render.
    */
   static async getHtml(url: string, waitForSelector?: string, cookie?: string, userAgent?: string): Promise<string> {
+    const safeCheck = await isSafeExternalUrl(url);
+    if (!safeCheck.safe) {
+      throw new Error(`SSRF blocked in PuppeteerService.getHtml: ${safeCheck.reason}`);
+    }
     const browser = await this.acquireBrowser();
     let page: any = null;
 
@@ -166,6 +169,10 @@ export class PuppeteerService {
     cookie?: string,
     userAgent?: string
   ): Promise<string[]> {
+    const safeCheck = await isSafeExternalUrl(url);
+    if (!safeCheck.safe) {
+      throw new Error(`SSRF blocked in PuppeteerService.scrapeImages: ${safeCheck.reason}`);
+    }
     const browser = await this.acquireBrowser();
     let page: any = null;
 

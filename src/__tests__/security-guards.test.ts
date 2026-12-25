@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { isPrivateIp, isSafeExternalUrl } from "@/lib/url-security";
+import { detectSafeImageExt, isPrivateIp, isSafeExternalUrl } from "@/lib/url-security";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { sanitizeChapterId } from "@/lib/manga-chapter-cache";
+import { chunkArray } from "@/lib/story-delete";
+import {
+  createPasswordResetChallenge,
+  verifyPasswordResetChallenge,
+} from "@/lib/password-reset";
 
 describe("Security Guards (SSRF, Rate Limit, Path Traversal)", () => {
   it("blocks all private, loopback, link-local, and IPv6 local addresses", () => {
@@ -82,5 +87,76 @@ describe("Security Guards (SSRF, Rate Limit, Path Traversal)", () => {
     expect(getClientIp(r1)).toBe("198.51.100.5");
     expect(getClientIp(r2)).toBe("198.51.100.7");
     expect(getClientIp(r3)).toBe("local");
+    // Reject spoofed non-IP garbage headers
+    const r4 = new Request("https://example.com", { headers: { "cf-connecting-ip": "not-an-ip-spoof" } });
+    expect(getClientIp(r4)).toBe("local");
+  });
+
+  it("[V37-H01] blocks compact hex IPv4-mapped IPv6, full CGNAT 100.64/10, multicast, and NAT64", () => {
+    const blocked = [
+      "::ffff:a10:1", // 10.16.0.1
+      "::ffff:0a00:0001", // 10.0.0.1
+      "::ffff:7f00:1", // 127.0.0.1
+      "::ffff:a9fe:a9fe", // 169.254.169.254
+      "::ffff:c0a8:101", // 192.168.1.1
+      "100.65.0.1", // CGNAT upper half
+      "100.127.255.254", // CGNAT end
+      "224.0.0.1", // Multicast
+      "240.0.0.1", // Reserved
+      "64:ff9b::10.0.0.1", // NAT64 private
+      "ff02::1", // IPv6 multicast
+    ];
+    for (const ip of blocked) {
+      expect(isPrivateIp(ip), `Expected ${ip} to be blocked`).toBe(true);
+    }
+    expect(isPrivateIp("100.128.0.1")).toBe(false);
+    expect(isPrivateIp("2606:4700:4700::1111")).toBe(false);
+  });
+
+  it("[V37-H07] detects raster image magic bytes and rejects HTML/SVG spoofing", () => {
+    const htmlBuf = Buffer.from("<html><body>Hotlink denied</body></html>");
+    expect(detectSafeImageExt(htmlBuf)).toBeNull();
+    const jpgBuf = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1]);
+    expect(detectSafeImageExt(jpgBuf)).toBe("jpg");
+    const avifBuf = Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66]);
+    expect(detectSafeImageExt(avifBuf)).toBe("avif");
+  });
+
+  it("[V37-H08] chunks large chapter ID arrays safely below SQL Server 2100-param limit", () => {
+    const ids = Array.from({ length: 2350 }, (_, i) => `ch-${i}`);
+    const chunks = chunkArray(ids, 500);
+    expect(chunks.length).toBe(5);
+    expect(chunks[0].length).toBe(500);
+    expect(chunks[4].length).toBe(350);
+  });
+
+  it("[V37-H06] enforces single active OTP per userId", () => {
+    process.env.NEXTAUTH_SECRET = process.env.NEXTAUTH_SECRET || "test-secret-key-for-vitest-123456";
+    const first = createPasswordResetChallenge({
+      userId: "user-v37-otp-1",
+      email: "user@example.com",
+      currentPasswordHash: "hash_v1",
+      otpOverride: "111111",
+    });
+    const second = createPasswordResetChallenge({
+      userId: "user-v37-otp-1",
+      email: "user@example.com",
+      currentPasswordHash: "hash_v1",
+      otpOverride: "222222",
+    });
+    const oldCheck = verifyPasswordResetChallenge({
+      challengeToken: first.challengeToken,
+      otp: "111111",
+      expectedEmail: "user@example.com",
+      currentPasswordHash: "hash_v1",
+    });
+    expect(oldCheck.ok).toBe(false);
+    const newCheck = verifyPasswordResetChallenge({
+      challengeToken: second.challengeToken,
+      otp: "222222",
+      expectedEmail: "user@example.com",
+      currentPasswordHash: "hash_v1",
+    });
+    expect(newCheck.ok).toBe(true);
   });
 });

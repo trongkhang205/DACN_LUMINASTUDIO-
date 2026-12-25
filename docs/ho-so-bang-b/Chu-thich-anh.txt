@@ -1,0 +1,14 @@
+01-cong-dong.png
+Góc sáng tạo cộng đồng hiển thị các bộ truyện và nhân vật của từng tác phẩm.
+
+02-bien-tap.png
+Trình biên tập Phá Vây Hủy Diệt với danh sách ba trang, khung tranh và lời thoại có thể chỉnh sửa.
+
+03-dich-thuat.png
+Dịch một đoạn tiếng Anh sang tiếng Việt bằng chế độ AI Ngữ cảnh với mô hình lumina-story:4b.
+
+04-long-tieng.png
+Bảng lồng tiếng của Phá Vây Hủy Diệt hiển thị 9 câu và 4 vai để lựa chọn giọng đọc.
+
+05-doc-truyen.png
+Trang đầu của Phá Vây Hủy Diệt trong trình đọc, có tùy chọn chuyển cách hiển thị và tải chương.
