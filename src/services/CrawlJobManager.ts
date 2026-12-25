@@ -1,4 +1,6 @@
 import crypto from "crypto";
+import fs from "fs";
+import path from "path";
 import axios from "axios";
 import * as cheerio from "cheerio";
 import { prisma } from "@/lib/prisma";
@@ -9,6 +11,12 @@ import { revalidateCatalogCaches } from "@/lib/story-delete";
 import {
   commitCrawlChapter, completedCrawlChapters, crawlRunKey, filterChapterBanners, finishCrawl,
 } from "@/lib/chapter-content";
+import {
+  mergeStoryMetadataPreservingEdits,
+  sanitizeCheckpointMetadata,
+  summarizeCrawl,
+  type CrawlItemRecord,
+} from "@/services/crawl-progress";
 
 export interface CrawlLogEntry {
   time: string;
@@ -43,10 +51,11 @@ export interface CrawlJobState {
   crawlEngine: CrawlEngineMode;
   resolvedEngine: string;
   requireApproval: boolean;
-  status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
+  status: "QUEUED" | "RUNNING" | "COMPLETED" | "PARTIAL" | "FAILED" | "CANCELLED";
   totalChapters: number;
   doneChapters: number;
   skippedChapters: number;
+  failedChapters?: number[];
   createdAt: number;
   updatedAt: number;
   logs: CrawlLogEntry[];
@@ -113,8 +122,95 @@ class CrawlJobManagerImpl {
   private jobs = new Map<string, InternalJob>();
   private queue: string[] = [];
   private activeCount = 0;
+  private hydrated = false;
+
+  private checkpointFilePath(): string {
+    const baseDir =
+      process.env.LUMINA_SCANNER_CHECKPOINT_DIR?.trim() ||
+      path.join(process.cwd(), "backups", "scanner-checkpoints");
+    return path.join(baseDir, "jobs.json");
+  }
+
+  private hydrateFromDisk(): void {
+    if (this.hydrated) return;
+    this.hydrated = true;
+    try {
+      const fp = this.checkpointFilePath();
+      if (!fs.existsSync(fp)) return;
+      const raw = JSON.parse(fs.readFileSync(fp, "utf8"));
+      if (!Array.isArray(raw)) return;
+      for (const saved of raw.slice(0, 30)) {
+        if (!saved?.id || !saved?.url) continue;
+        const wasActive = saved.status === "RUNNING" || saved.status === "QUEUED";
+        const recoveredStatus: CrawlJobState["status"] = wasActive
+          ? saved.doneChapters > 0
+            ? "PARTIAL"
+            : "FAILED"
+          : saved.status;
+        const logs: CrawlLogEntry[] = Array.isArray(saved.logs) ? saved.logs.slice(-MAX_LOGS_PER_JOB) : [];
+        if (wasActive) {
+          logs.push({
+            time: nowTimeStr(),
+            message: `♻️ Khôi phục sau restart (${saved.doneChapters || 0}/${saved.totalChapters || 0} chương đã lưu). Bấm "Thử lại mục thiếu" để chạy tiếp.`,
+            type: "WARN",
+          });
+        }
+        this.jobs.set(saved.id, {
+          ...saved,
+          status: recoveredStatus,
+          logs,
+          input: { url: saved.url, storyType: saved.storyType ?? 0, crawlEngine: saved.crawlEngine ?? "auto", requireApproval: Boolean(saved.requireApproval) },
+          cancelled: false,
+          abortController: new AbortController(),
+        });
+      }
+    } catch {
+      // ignore corrupt checkpoint safely
+    }
+  }
+
+  private persistToDisk(): void {
+    try {
+      const fp = this.checkpointFilePath();
+      fs.mkdirSync(path.dirname(fp), { recursive: true });
+      const snapshot = Array.from(this.jobs.values())
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, 30)
+        .map((j) => {
+          const pub = this.toPublic(j);
+          // Lọc sạch mọi khóa cookie/token qua sanitizeCheckpointMetadata trước khi ghi đĩa
+          return sanitizeCheckpointMetadata(pub as unknown as Record<string, unknown>);
+        });
+      const tmp = `${fp}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(snapshot, null, 2), "utf8");
+      fs.renameSync(tmp, fp);
+    } catch {
+      // best-effort checkpoint write
+    }
+  }
+
+  public summarizeJobProgress(jobId: string) {
+    this.hydrateFromDisk();
+    const j = this.jobs.get(jobId);
+    if (!j) return null;
+    const total = Math.max(j.totalChapters, j.doneChapters + j.skippedChapters);
+    const items: CrawlItemRecord[] = [];
+    for (let i = 0; i < total; i++) {
+      const status =
+        i < j.doneChapters
+          ? "saved"
+          : i < j.doneChapters + j.skippedChapters
+          ? "failed"
+          : j.status === "CANCELLED"
+          ? "cancelled"
+          : "pending";
+      items.push({ sourceKey: `${j.id}:ch:${i + 1}`, order: i, status });
+    }
+    return summarizeCrawl(items);
+  }
 
   enqueue(input: CrawlJobInput): CrawlJobState {
+    this.hydrateFromDisk();
     const cleanUrl = input.url.trim();
     // [V18-GĐ4] Chống enqueue trùng lặp cùng 1 URL đang QUEUED/RUNNING (tránh 2 worker xóa đè ảnh của nhau)
     for (const existing of this.jobs.values()) {
@@ -140,6 +236,7 @@ class CrawlJobManagerImpl {
       totalChapters: 0,
       doneChapters: 0,
       skippedChapters: 0,
+      failedChapters: [],
       createdAt: Date.now(),
       updatedAt: Date.now(),
       logs: [
@@ -164,17 +261,20 @@ class CrawlJobManagerImpl {
 
     this.jobs.set(id, job);
     this.queue.push(id);
+    this.persistToDisk();
     this.pump();
     return this.toPublic(job);
   }
 
   list(): CrawlJobState[] {
+    this.hydrateFromDisk();
     return Array.from(this.jobs.values())
       .sort((a, b) => b.createdAt - a.createdAt)
       .map((j) => this.toPublic(j));
   }
 
   get(id: string): CrawlJobState | null {
+    this.hydrateFromDisk();
     const j = this.jobs.get(id);
     return j ? this.toPublic(j) : null;
   }
@@ -213,8 +313,15 @@ class CrawlJobManagerImpl {
   }
 
   private toPublic(j: InternalJob): CrawlJobState {
-    const { input: _i, cancelled: _c, ...pub } = j;
-    return { ...pub, logs: [...j.logs] };
+    const pub = { ...j } as Partial<InternalJob>;
+    delete pub.input;
+    delete pub.cancelled;
+    delete pub.abortController;
+    return {
+      ...(pub as CrawlJobState),
+      failedChapters: Array.isArray(j.failedChapters) ? [...j.failedChapters] : [],
+      logs: [...j.logs],
+    };
   }
 
   private log(job: InternalJob, message: string, type: CrawlLogEntry["type"] = "INFO") {
@@ -223,6 +330,7 @@ class CrawlJobManagerImpl {
       job.logs.splice(0, job.logs.length - MAX_LOGS_PER_JOB);
     }
     job.updatedAt = Date.now();
+    this.persistToDisk();
   }
 
   private pump() {
@@ -280,18 +388,26 @@ class CrawlJobManagerImpl {
     });
     const tagStr = tags && tags.length > 0 ? tags.slice(0, 8).join(", ") : undefined;
     if (story) {
+      // [V43-G10] Bảo vệ tuyệt đối metadata đã được biên tập viên sửa tay (không ghi đè title/author/description/coverImage/tags có sẵn)
+      const merged = mergeStoryMetadataPreservingEdits(story, {
+        title: cleanTitle,
+        originalTitle: cleanTitle,
+        author,
+        description,
+        coverImage,
+        tags: tagStr,
+      });
       story = await prisma.story.update({
         where: { id: story.id },
         data: {
-          // Giữ lại tên đã dịch trước đó nếu truyện đã có originalTitle khớp tên gốc vừa cào
-          title: story.originalTitle && story.originalTitle === cleanTitle ? story.title : cleanTitle,
-          originalTitle: story.originalTitle || cleanTitle,
-          author,
-          description,
-          coverImage,
+          title: merged.title || story.title,
+          originalTitle: merged.originalTitle || story.originalTitle || cleanTitle,
+          author: merged.author,
+          description: merged.description,
+          coverImage: merged.coverImage,
           sourceUrl: url,
           type: storyType,
-          ...(tagStr ? { tags: tagStr } : {}),
+          ...(merged.tags ? { tags: merged.tags } : {}),
           ...(requireApproval ? { isApproved: false } : {}),
         },
       });
@@ -307,7 +423,8 @@ class CrawlJobManagerImpl {
           status: 0,
           type: storyType,
           ...(tagStr ? { tags: tagStr } : {}),
-          isApproved: !requireApproval,
+          // [V43-G10] Chưa tự công khai trước khi đối soát hoàn tất ở finalizeJob
+          isApproved: false,
         },
       });
     }
@@ -338,17 +455,30 @@ class CrawlJobManagerImpl {
         const cleanOrig = enriched.originalTitle || story.originalTitle || finalTitle;
         const translatedVi = enriched.translatedTitle || finalTitle;
         const hasDistinctOriginal = translatedVi.toLowerCase() !== cleanOrig.toLowerCase();
-        finalTitle = translatedVi;
-        job.title = translatedVi;
+        // [V43-G10] Chỉ bổ sung trường còn thiếu từ AI Enrich, không ghi đè metadata đã chỉnh sửa tay
+        const existingFull = await prisma.story.findUnique({
+          where: { id: story.id },
+          select: { title: true, originalTitle: true, description: true, category: true, tags: true, mainCharacter: true },
+        });
+        const mergedAi = mergeStoryMetadataPreservingEdits(existingFull ?? story, {
+          title: translatedVi,
+          originalTitle: hasDistinctOriginal ? cleanOrig : undefined,
+          category: enriched.category,
+          tags: enriched.tags,
+          description: enriched.description,
+          mainCharacter: enriched.mainCharacter,
+        });
+        finalTitle = mergedAi.title || translatedVi;
+        job.title = finalTitle;
         await prisma.story.update({
           where: { id: story.id },
           data: {
-            title: translatedVi,
-            originalTitle: hasDistinctOriginal ? cleanOrig : null,
-            category: enriched.category,
-            tags: enriched.tags,
-            description: enriched.description,
-            ...(enriched.mainCharacter ? { mainCharacter: enriched.mainCharacter } : {}),
+            title: finalTitle,
+            originalTitle: mergedAi.originalTitle ?? (hasDistinctOriginal ? cleanOrig : null),
+            category: mergedAi.category,
+            tags: mergedAi.tags,
+            description: mergedAi.description,
+            ...(mergedAi.mainCharacter ? { mainCharacter: mergedAi.mainCharacter } : {}),
           },
         });
         this.log(
@@ -379,11 +509,23 @@ class CrawlJobManagerImpl {
           job.storyId = null;
         }
       } catch {}
+    } else if (job.totalChapters > 0 && (job.doneChapters < job.totalChapters || job.skippedChapters > 0)) {
+      // [V43-G10] Tuyệt đối KHÔNG báo COMPLETED và KHÔNG tự công khai khi còn chương thiếu/lỗi
+      job.status = "PARTIAL";
+      const missingCount = Math.max(0, job.totalChapters - job.doneChapters);
+      this.log(
+        job,
+        `⚠️ Nhập thiếu "${finalTitle}" (${job.doneChapters}/${job.totalChapters} chương, thiếu/bỏ qua ${missingCount} chương) — giữ ở trạng thái chờ duyệt để thử lại phần lỗi.`,
+        "WARN"
+      );
     } else {
       job.status = "COMPLETED";
+      if (!requireApproval) {
+        await prisma.story.update({ where: { id: story.id }, data: { isApproved: true } }).catch(() => {});
+      }
       const statusMsg = requireApproval
-        ? `✅ Hoàn tất "${title}" (${job.doneChapters}/${job.totalChapters} chương) — Đã đưa vào mục Duyệt truyện!`
-        : `✅ Hoàn tất & công khai "${title}" (${job.doneChapters}/${job.totalChapters} chương)!`;
+        ? `✅ Hoàn tất "${finalTitle}" (${job.doneChapters}/${job.totalChapters} chương) — Đã đưa vào mục Duyệt truyện!`
+        : `✅ Hoàn tất & công khai "${finalTitle}" (${job.doneChapters}/${job.totalChapters} chương)!`;
       this.log(job, statusMsg, "SUCCESS");
     }
 
@@ -1470,7 +1612,11 @@ class CrawlJobManagerImpl {
               }
             } else {
               job.skippedChapters++;
+              if (!Array.isArray(job.failedChapters)) job.failedChapters = [];
+              if (!job.failedChapters.includes(idx + 1)) job.failedChapters.push(idx + 1);
+              job.failedChapters.sort((a, b) => a - b);
               this.log(job, `⚠️ Bỏ qua chương ${idx + 1} (${chap.title}): ${String(err?.message || "").slice(0, 70)}`, "WARN");
+              this.persistToDisk();
               break;
             }
           }
@@ -1480,12 +1626,17 @@ class CrawlJobManagerImpl {
           rateLimitHits = Math.max(0, rateLimitHits - 1);
           adaptiveDelayMs = Math.max(180, Math.round(adaptiveDelayMs * 0.92));
           job.doneChapters++;
+          if (Array.isArray(job.failedChapters)) {
+            job.failedChapters = job.failedChapters.filter((n) => n !== idx + 1);
+          }
           if (job.doneChapters % 5 === 0 || job.doneChapters + job.skippedChapters === chapterLinks.length) {
             this.log(
               job,
               `📡 Tiến độ: ${job.doneChapters + job.skippedChapters}/${chapterLinks.length} (✅ ${job.doneChapters} xong | ⚠️ ${job.skippedChapters} bỏ qua)`,
               "INFO"
             );
+          } else {
+            this.persistToDisk();
           }
         }
       }

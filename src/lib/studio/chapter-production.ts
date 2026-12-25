@@ -16,6 +16,11 @@ import { mapPanelsToCanvasBubbles, serializeStudioPagePayload, type StoredPanelD
 import { composeComicPageImage } from "./page-composer";
 import { renderRange } from "./production-timing";
 import { placeBubblesAvoidingFaces } from "./bubble-placer";
+import { enforceSdxlFloor } from "./panel-quality";
+import { planShot, type ShotSceneType } from "./panel-direction";
+import { inspectPanel } from "./panel-review";
+import { buildFramePlan } from "./frame-plan";
+import { resolveSceneContinuity, type ServerProjectLedgerData } from "./scene-continuity";
 import type { Checkpoint, Script } from "./chapter-execution";
 
 export const Production = z.object({
@@ -304,7 +309,8 @@ export async function scriptPage(d:Production, cp:Checkpoint, n:number, beforeLo
 }
 
 export async function drawPage(d:Production, cp:Checkpoint, n:number, userId:string,
-  cast:StudioCharacter[], upgrade:boolean, checkLease:(stage?:string)=>Promise<void>, targetPageId?:string) {
+  cast:StudioCharacter[], upgrade:boolean, checkLease:(stage?:string)=>Promise<void>, targetPageId?:string,
+  projectLedger?: ServerProjectLedgerData | null) {
   const script = cp.scriptsByPage[n];
   const layout = script.layout!;
   const hero = upgrade || (d.renderMode==="hybrid_draft_hero" && cp.heroPageNumbers.includes(n));
@@ -320,6 +326,40 @@ export async function drawPage(d:Production, cp:Checkpoint, n:number, userId:str
   const requests = script.panels.map((panel,i)=>{
     const beat = d.beatSheet.scenes[panel.scene-1];
     const subject = resolvePanelSubjectConfig(panel, cast);
+    const visibleCharIds = subject.matchedChars.map((c) => c.id);
+    const offscreenCharIds = panel.speaker
+      ? cast
+          .filter(
+            (c) =>
+              !visibleCharIds.includes(c.id) &&
+              normalizeName(c.name) === normalizeName(panel.speaker || "")
+          )
+          .map((c) => c.id)
+      : [];
+
+    // [V43.1 R11-R13] Dùng chung resolveSceneContinuity() + buildFramePlan() như /api/studio/novel-to-comic/render-panel
+    // để đường UI -> API và Worker chạy nền giải ra CÙNG 1 trạng thái nhân vật!
+    let resolvedStates: Record<string, import("./character-state").ResolvedCharacterState> = {};
+    let resolvedEventId: string | null = panel.eventId ?? null;
+    let resolvedTimelineVersion = panel.timelineVersion ?? projectLedger?.serverTimelineVersion ?? 1;
+    if (projectLedger) {
+      const continuity = resolveSceneContinuity({
+        serverData: projectLedger,
+        chapterId: d.chapterId,
+        eventId: panel.eventId ?? null,
+        panelNumber: i + 1,
+        requestedTimelineVersion: panel.timelineVersion ?? null,
+        visibleCharacterIds: visibleCharIds,
+        offscreenCharacterIds: offscreenCharIds,
+      });
+      if (!continuity.ok) {
+        throw new Error(`[Continuity:${continuity.code}] ${continuity.message}`);
+      }
+      resolvedStates = continuity.resolvedStates;
+      resolvedEventId = continuity.effectiveEventId;
+      resolvedTimelineVersion = continuity.effectiveTimelineVersion;
+    }
+
     const visual = subject.matchedChars
       .map(c => c.appearancePromptEn.slice(0, subject.matchedChars.length >= 2 ? 95 : 135))
       .join(", ");
@@ -327,8 +367,62 @@ export async function drawPage(d:Production, cp:Checkpoint, n:number, userId:str
     const action=panel.prompt.split(/\s+/).slice(0,65).join(" ");
     const basePrompt = [action,visual,d.beatSheet.colorMood].filter(Boolean).join(", ");
     const sceneCategory = toSceneCategory(subject.sceneCategory);
+    const isContact = /\b(embrace|hug|holding hands|kiss|handing|grabbing)\b/i.test(basePrompt);
+    const workerFramePlan =
+      Object.keys(resolvedStates).length > 0
+        ? buildFramePlan(
+            {
+              id: `worker-p${n}-panel-${i + 1}`,
+              sourceIds: [resolvedEventId || `worker-p${n}-panel-${i + 1}`],
+              eventId: resolvedEventId || `worker-p${n}-panel-${i + 1}`,
+              locationId: beat?.locationAnchorEn || "scene_location",
+              locationEn: beat?.locationAnchorEn || "",
+              camera: panel.shot || "medium shot",
+              action,
+              sceneKind:
+                sceneCategory === "scenery"
+                  ? "scenery"
+                  : sceneCategory === "object" || sceneCategory === "phenomenon" || sceneCategory === "creature"
+                  ? "object"
+                  : isContact
+                  ? "interaction"
+                  : sceneCategory === "combat"
+                  ? "combat"
+                  : "character",
+              visibleIds: visibleCharIds,
+              offscreenIds: offscreenCharIds,
+              isContactInteraction: isContact,
+              quality: quality === "ultra" ? "ultra" : quality === "fast" ? "fast" : "draft",
+              revision: resolvedTimelineVersion,
+            },
+            resolvedStates
+          )
+        : null;
+    const shotSceneType: ShotSceneType =
+      sceneCategory === "scenery"
+        ? "wide_scenery_vehicle"
+        : sceneCategory === "object" || sceneCategory === "phenomenon" || sceneCategory === "creature"
+        ? "object_scenery"
+        : isContact && subject.matchedChars.length >= 2
+        ? "two_person_contact"
+        : subject.matchedChars.length >= 2
+        ? "two_person_dialogue"
+        : "character_solo";
+    const shotDecision = planShot({
+      sceneType: shotSceneType,
+      shotScale: /wide|establishing/i.test(panel.shot || "")
+        ? "wide"
+        : /close/i.test(panel.shot || "")
+        ? "close_up"
+        : "medium",
+      visibleCharacterIds: workerFramePlan ? workerFramePlan.visibleIds : visibleCharIds,
+      speakerCharacterId: offscreenCharIds[0] ?? null,
+      interaction: isContact ? "hug" : "none",
+      basePromptEn: workerFramePlan ? workerFramePlan.promptEn : basePrompt,
+    });
+    const noHumanWorker = shotDecision.sceneCategory === "object" || shotDecision.sceneCategory === "landscape";
     const compiled = compileAnimePrompt(
-      basePrompt,
+      shotDecision.directedPromptEn || basePrompt,
       d.artStyle,
       panel.shot,
       undefined,
@@ -339,13 +433,27 @@ export async function drawPage(d:Production, cp:Checkpoint, n:number, userId:str
       { maxClipTokens: 165 }
     );
     const impact = layout === "manga_impact_splash" && i===rects.length-1;
+    const rawSz = getRecommendedRenderSizeForPanel(rects[i],pageW,pageH,quality,d.adaptiveResolution,impact?"splash":panel.shot);
+    const flooredSz = enforceSdxlFloor(rawSz.width, rawSz.height);
+    const stateRefs = visibleCharIds
+      .map((cid) => resolvedStates[cid]?.referenceIds?.[0])
+      .filter((u): u is string => Boolean(u))
+      .slice(0, 2);
+    const candidateRefs = stateRefs.length > 0 ? stateRefs : subject.referenceImageUrls;
+    const effectiveWorkerRefs = noHumanWorker
+      ? []
+      : !shotDecision.allowRegionalSplit && candidateRefs.length > 1
+      ? [candidateRefs[0]]
+      : candidateRefs;
     return {
-      ...getRecommendedRenderSizeForPanel(rects[i],pageW,pageH,quality,d.adaptiveResolution,impact?"splash":panel.shot),
+      width: flooredSz.width,
+      height: flooredSz.height,
       prompt:lockLocation(compiled,beat),
       negativePrompt:buildNegativePrompt(d.artStyle),
-      referenceImageUrls:subject.referenceImageUrls,
-      ipAdapterScale:subject.ipAdapterScale,
+      referenceImageUrls:effectiveWorkerRefs,
+      ipAdapterScale:noHumanWorker ? 0 : Math.min(subject.ipAdapterScale, shotDecision.ipAdapterScale),
       sceneCategory,
+      shotCategory: shotDecision.sceneCategory,
       subjectCountTag:subject.subjectCountTag,
       userId,seed:panel.seed,quality,prefix:"panel",
       ...(artifactKey ? { stableKey: `${artifactKey}_p${i + 1}` } : {}),
@@ -380,9 +488,21 @@ export async function drawPage(d:Production, cp:Checkpoint, n:number, userId:str
       shape,
       x:6,y:6,width:44,height:20,
     }],result.faces) : [];
+    const panelReview = inspectPanel({
+      panelIndex: i,
+      imageUrl: result.imageUrl,
+      width: request.width,
+      height: request.height,
+      sceneCategory: request.shotCategory,
+      usedIpAdapter: request.ipAdapterScale > 0 && request.referenceImageUrls.length > 0,
+      facesDetected: Array.isArray(result.faces) ? result.faces.length : undefined,
+      bubbles: bubbles.map((b) => ({ x: b.x, y: b.y, width: b.width, height: b.height })),
+    });
     panels.push({panelNumber:i+1,faces:result.faces,sceneDescriptionVi:script.summary,charactersInPanel:panel.cast,
       imagePromptEn:request.prompt,cameraShot:panel.shot,seed:request.seed,
-      imageUrl:result.imageUrl,providerUsed:result.provider,bubbles});
+      imageUrl:result.imageUrl,providerUsed:result.provider,bubbles,
+      ...(panelReview.length > 0 ? { reviewWarnings: panelReview.map((r) => r.code) } : {}),
+    } as StoredPanelDraft);
     await new Promise(resolve=>setTimeout(resolve,1500));
   }
   await checkLease(`Đã vẽ ${panels.length}/${requests.length} khung · Đang ghép trang`);

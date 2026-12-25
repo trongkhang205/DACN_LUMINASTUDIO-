@@ -17,6 +17,7 @@ import {
 } from "./chapter-execution";
 import { castVersion, reviewLedger } from "./story-review";
 import { Production, drawPage, scriptPage } from "./chapter-production";
+import { buildServerProjectLedger, mergeChapterContinuityLedgerJson } from "./scene-continuity";
 import { releaseChapterModel } from "./chapter-ai";
 import { CHAPTER_FORMAT_PRESETS } from "./chapter-rules";
 import { unloadLocalComicRenderer } from "./image-gen";
@@ -342,6 +343,18 @@ async function execute(job: StudioRenderJob) {
     const cast = await prisma.studioCharacter.findMany({
       where: { ...where, id: { in: d.lockedCharacterIds } },
     });
+    const allProjectCharacters = await prisma.studioCharacter.findMany({
+      where,
+      orderBy: { createdAt: "asc" },
+    });
+    const allProjectChapters = await prisma.studioComicChapter.findMany({
+      where,
+      orderBy: { chapterNumber: "asc" },
+    });
+    const projectLedger = buildServerProjectLedger({
+      characters: allProjectCharacters,
+      comicChapters: allProjectChapters,
+    });
     if (cast.length !== d.lockedCharacterIds.length || chapter.publishedChapterId || (b.review && b.review.castVersion!==castVersion(cast))) {
       throw new Error("Chap hoặc nhân vật đã thay đổi.");
     }
@@ -429,7 +442,7 @@ async function execute(job: StudioRenderJob) {
           await validateStudioImage(page.composedImageUrl, userId);
           await reportStage("Đã ghép trang · Đang lưu");
         } else {
-          page = await drawPage(d, cp, n, userId, cast, upgrade, reportStage, targetId);
+          page = await drawPage(d, cp, n, userId, cast, upgrade, reportStage, targetId, projectLedger);
           cp.staged = { index: n, upgrade, page };
           await save({ resultJson: snapshot(), stageMessage: stageMessage + " · Đã ghép trang · Đang lưu" });
         }
@@ -524,6 +537,10 @@ async function execute(job: StudioRenderJob) {
               },
               tx
             );
+            const existingChapterRow = await tx.studioComicChapter.findUnique({
+              where: { id: chapterId },
+              select: { continuityLedgerJson: true },
+            });
             await tx.studioComicChapter.update({
               where: { id: chapterId, ...where, publishedChapterId: null },
               data: {
@@ -531,7 +548,7 @@ async function execute(job: StudioRenderJob) {
                 ...(n === 1 && !d.append ? { thumbnailUrl: page.composedImageUrl } : {}),
                 continuityLedgerJson: upgrade
                   ? undefined
-                  : JSON.stringify({
+                  : mergeChapterContinuityLedgerJson(existingChapterRow?.continuityLedgerJson, {
                       authorLocks: b.review?.locks,
                       unresolvedHooks: b.review?.mode==="open" ? b.review.hooks : undefined,
                       lastDialogue: cp.completedPageNumbers.slice().reverse()

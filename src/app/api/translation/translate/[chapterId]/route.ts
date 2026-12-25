@@ -1,4 +1,5 @@
 import { checkTranslation, paragraphs } from "@/lib/translation-quality";
+import { buildContext } from "@/lib/story-context";
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -87,7 +88,7 @@ export async function POST(
     if (body.force) forceRefresh = true;
     if (body.mode === 'ai') translateMode = 'ai';
     if (body.previewOnly === true) previewOnly = true;
-  } catch (_) {}
+  } catch {}
 
   // Bảo vệ quota AI & chống spam dịch lặp
   const session = await getServerSession(authOptions);
@@ -260,17 +261,56 @@ export async function POST(
             let streamedAiChunks = 0;
             try {
               const glossaryItems = await prisma.storyGlossary.findMany({ where: { storyId: chapter.storyId } });
+              // [V43.1-R05] Tích hợp thực tế buildContext(): lấy tóm tắt các chương trước (< chapterNumber, cấm spoil chương tương lai!)
+              const priorChaptersRaw = await prisma.chapter.findMany({
+                where: { storyId: chapter.storyId, chapterNumber: { lt: chapter.chapterNumber } },
+                orderBy: { chapterNumber: 'desc' },
+                take: 4,
+                select: { id: true, chapterNumber: true, title: true, contentTranslated: true, contentOriginal: true },
+              });
+              const storyCtx = buildContext(
+                chapter.storyId,
+                chapter.id,
+                [],
+                `${effectiveSourceLang}->${targetLang}`,
+                {
+                  currentChapterNumber: chapter.chapterNumber,
+                  revision: {
+                    contentRevision: chapter.contentRevision,
+                    glossaryRevision: chapter.glossaryRevision,
+                    editRevision: 1,
+                  },
+                  glossary: glossaryItems.map((g) => ({
+                    storyId: chapter.storyId,
+                    sourceTerm: g.sourceTerm,
+                    targetTerm: g.targetTerm,
+                    pronounRule: g.pronounRule,
+                    approved: true,
+                  })),
+                  chapterSummaries: priorChaptersRaw.map((pc) => ({
+                    storyId: chapter.storyId,
+                    chapterId: pc.id,
+                    chapterNumber: pc.chapterNumber,
+                    summary: `${pc.title}: ${(pc.contentTranslated || pc.contentOriginal || "").slice(0, 220).replace(/\s+/g, " ")}`,
+                  })),
+                  maxContextChars: 1100,
+                }
+              );
+              const glossaryPairs = storyCtx.terms.map((t) => ({ sourceTerm: t.sourceTerm, targetTerm: t.targetTerm }));
               let rescuedByNmt = false;
               const isViTarget = targetLang === 'vi';
               const targetLabel = TARGET_LANG_LABELS[targetLang] || targetLang;
+              const priorContextBlock = storyCtx.priorSummary
+                ? `NGỮ CẢNH CÁC CHƯƠNG TRƯỚC (CHỈ ĐỂ ĐỒNG NHẤT MẠCH & XƯNG HÔ, KHÔNG DỊCH LẠI):\n${storyCtx.priorSummary}\n`
+                : '';
               const glossaryText =
-                glossaryItems.length > 0
+                storyCtx.terms.length > 0
                   ? isViTarget
-                    ? `BẢNG GLOSSARY & XƯNG HÔ BẮT BUỘC:\n${glossaryItems
+                    ? `BẢNG GLOSSARY & XƯNG HÔ BẮT BUỘC:\n${storyCtx.terms
                         .map((g) => `  - ${g.sourceTerm} => ${g.targetTerm}${g.pronounRule ? ` (${g.pronounRule})` : ''}`)
                         .join('\n')}\n`
-                    : `SERIES PROPER NOUNS LORE (transliterate naturally into ${targetLabel}, do NOT output Vietnamese diacritics):\n${glossaryItems
-                        .map((g) => `  - ${g.sourceTerm}${g.note ? ` (${g.note})` : ''}`)
+                    : `SERIES PROPER NOUNS LORE (transliterate naturally into ${targetLabel}, do NOT output Vietnamese diacritics):\n${storyCtx.terms
+                        .map((g) => `  - ${g.sourceTerm}`)
                         .join('\n')}\n`
                   : '';
 
@@ -288,11 +328,11 @@ export async function POST(
                   } catch {}
                 }
               }
-              send({ status: "title_translated", title: aiTranslatedTitle });
+              send({ status: "title_translated", title: aiTranslatedTitle, contextChapters: priorChaptersRaw.length });
 
               const aiSystemPrompt = isViTarget
-                ? `Bạn là dịch giả tiểu thuyết chuyên nghiệp sang Tiếng Việt.\n- Dùng văn phong văn học mượt mà, giữ đồng nhất đại từ xưng hô nhân vật theo ngữ cảnh.\n- TUYỆT ĐỐI KHÔNG để sót bất kỳ chữ Hán hay chữ ngoại ngữ gốc nào chưa dịch.\n${glossaryText}Chỉ trả về duy nhất bản dịch Tiếng Việt hoàn chỉnh, không thêm bình luận.`
-                : `You are a professional literary novel translator into ${targetLabel}.\n- Translate naturally with consistent character voice and pronouns.\n- NEVER leave untranslated source script characters.\n${glossaryText}Return ONLY the pure translated text in ${targetLabel}, without commentary.`;
+                ? `Bạn là dịch giả tiểu thuyết chuyên nghiệp sang Tiếng Việt.\n- Dùng văn phong văn học mượt mà, giữ đồng nhất đại từ xưng hô nhân vật theo ngữ cảnh.\n- TUYỆT ĐỐI KHÔNG để sót bất kỳ chữ Hán hay chữ ngoại ngữ gốc nào chưa dịch.\n${priorContextBlock}${glossaryText}Chỉ trả về duy nhất bản dịch Tiếng Việt hoàn chỉnh, không thêm bình luận.`
+                : `You are a professional literary novel translator into ${targetLabel}.\n- Translate naturally with consistent character voice and pronouns.\n- NEVER leave untranslated source script characters.\n${priorContextBlock}${glossaryText}Return ONLY the pure translated text in ${targetLabel}, without commentary.`;
 
               const chunks = splitTextIntoSafeChunks(cleanedText, 1400);
               const translatedParts: string[] = [];
@@ -311,23 +351,26 @@ export async function POST(
                     ? `[NGỮ CẢNH ĐOẠN TRƯỚC — CHỈ THAM KHẢO XƯNG HÔ, KHÔNG DỊCH LẠI]:\n${prevTail}\n\n[ĐOẠN CẦN DỊCH]:\n${chunks[idx]}`
                     : chunks[idx];
                   let translatedPart = "";
+                  let chunkProvider = "";
                   try {
                     translatedPart = await askGemini(userChunkPrompt, [], {
                       systemPrompt: aiSystemPrompt,
                       targetLang,
                       maxOutputTokens: 2400,
+                      onProvider: (p) => { chunkProvider = p; },
                     });
                   } catch (chunkAiErr) {
                     if (streamedAiChunks === 0) throw chunkAiErr;
                     const rescueParas = chunks[idx].split(/\r?\n+/).filter(Boolean);
                     const rescued = await SmartFreeTranslator.translateTexts(rescueParas, effectiveSourceLang, targetLang);
                     rescuedByNmt = true;
+                    chunkProvider = "nmt_fallback";
                     translatedPart = rescued.join("\n\n");
                   }
                   if (closed || request.signal?.aborted) break;
                   const inputs=paragraphs(chunks[idx]);
-                  if(invalid(inputs,paragraphs(translatedPart))) {
-                    send({error:"Đoạn dịch AI chưa đủ hoặc cần kiểm tra nghĩa.",failedIds:inputs.map((_,i)=>segmentId(paragraphIndex+i))});
+                  if(checkTranslation(inputs,paragraphs(translatedPart),targetLang,glossaryPairs).length>0) {
+                    send({error:"Đoạn dịch AI chưa đủ hoặc cần kiểm tra nghĩa.",failedIds:inputs.map((_,i)=>segmentId(paragraphIndex+i)),provider:chunkProvider || null});
                     safeClose();
                     return;
                   }
@@ -338,7 +381,9 @@ export async function POST(
                   prevTail = cleanPart.slice(-300);
                   send({
                     chunk: cleanPart + (idx < chunks.length - 1 ? "\n\n" : ""),
-                    segmentIds, progress: Math.min(99,Math.round(((idx + 1) / chunks.length) * 100)),
+                    segmentIds,
+                    provider: chunkProvider || null,
+                    progress: Math.min(99,Math.round(((idx + 1) / chunks.length) * 100)),
                   });
                 }
               } finally {

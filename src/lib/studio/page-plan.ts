@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CHAPTER_FORMAT_PRESETS as presets, type ChapterFormatPreset } from "./chapter-rules";
 import { computePanelLayout } from "./layout-geometry";
+import { suggestRhythm, type RhythmSpec } from "./panel-rhythm";
 
 const layouts = ["single","webtoon_solo_cinematic","webtoon_duo_breath","webtoon_trio_flow",
   "grid_2x2","grid_3x2","manga_dynamic","manga_establishing","manga_impact_splash","manga_dialogue_rhythm"] as const;
@@ -15,7 +16,11 @@ export const PagePlan = z.object({
   direction:z.enum(["ltr","rtl"]), pages:z.array(PageSpec).min(1).max(40),
 });
 export type PagePlan = z.infer<typeof PagePlan>;
-type Sheet = {totalPlannedPages:number;scenes:{sceneIndex:number;pageStart:number;pageEnd:number;heroSplashPage:number|null}[]};
+type Sheet = {
+  totalPlannedPages:number;
+  scenes:{sceneIndex:number;pageStart:number;pageEnd:number;heroSplashPage:number|null}[];
+  rhythm?: RhythmSpec;
+};
 
 export const totalPanels = (plan:PagePlan) => plan.pages.reduce((n,p)=>n+p.panelCount,0);
 export function layoutFor(style:PagePlan["style"],count:number,hero=false,opening=false):PageSpec["layout"] {
@@ -57,7 +62,8 @@ export function buildPlan(format:ChapterFormatPreset,sheet:Sheet,previous?:PageP
 
 export function planFits(format:ChapterFormatPreset,sheet:Sheet,plan:PagePlan):boolean {
   if(!PagePlan.safeParse(plan).success || plan.pages.length!==sheet.totalPlannedPages)return false;
-  const expected=buildPlan(format,sheet);
+  const baseExpected=buildPlan(format,sheet);
+  const expected=sheet.rhythm ? suggestRhythm(baseExpected, sheet.rhythm.beats, sheet.rhythm.budget) : baseExpected;
   if(plan.style!==expected.style || (plan.style!=="manga"&&plan.direction!=="ltr"))return false;
   return plan.pages.every((p,i)=>{
     const e=expected.pages[i];

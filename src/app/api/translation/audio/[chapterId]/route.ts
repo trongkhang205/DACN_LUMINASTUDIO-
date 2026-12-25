@@ -11,6 +11,13 @@ import {
   LANG_VOICE_PAIRS,
   splitEmotionAwareChunks,
 } from "@/lib/audio-emotion";
+import {
+  applyPronunciationForTts,
+  buildAudioSegmentCacheKey,
+  resolveVoice,
+  resumeAt,
+  type PronunciationRule,
+} from "@/lib/audio-segment";
 import axios from "axios";
 import crypto from "crypto";
 import fs from "fs";
@@ -183,7 +190,20 @@ export async function POST(
       inline: inlineBody,
       startFromChunk: rawStartChunk,
       forceSkipTier: rawForceSkipTier,
+      speakerVoiceMap: rawSpeakerVoiceMap,
+      pronunciationRules: rawPronunciationRules,
+      resumeSegmentId: rawResumeSegmentId,
+      expectedRevision: rawExpectedRevision,
     } = body;
+    const speakerVoiceMap: Record<string, string> =
+      rawSpeakerVoiceMap && typeof rawSpeakerVoiceMap === "object" && !Array.isArray(rawSpeakerVoiceMap)
+        ? (rawSpeakerVoiceMap as Record<string, string>)
+        : {};
+    const pronunciationRules: PronunciationRule[] = Array.isArray(rawPronunciationRules)
+      ? (rawPronunciationRules as PronunciationRule[]).filter(
+          (r) => r && typeof r.pattern === "string" && typeof r.spokenAs === "string"
+        )
+      : [];
     const ALLOWED_SKIP_TIERS = new Set(["kokoro", "piper", "edge", "google", "google_only"]);
     // [V37-M17] Khi người dùng chọn trực tiếp engine="GOOGLE", định tuyến thẳng tới Google TTS (bỏ qua Kokoro/Edge)
     const forceSkipTier: string | null =
@@ -254,32 +274,94 @@ export async function POST(
       return NextResponse.json({ error: "Không có nội dung hợp lệ để đọc" }, { status: 400 });
     }
 
-    const resolveChunkVoiceAndPitch = (idx: number): { voice: string; pitch: string } => {
+    // [V43.1-R09] Kiểm tra phiên bản khi người dùng nghe tiếp (resumeAt) để KHÔNG phát nhầm audio của bản dịch cũ!
+    const activeRevision = audioTextKey(safeText).slice(0, 16);
+    if (typeof rawResumeSegmentId === "string" && rawResumeSegmentId.trim() && typeof rawExpectedRevision === "string") {
+      const segDescriptors = chunks.map((ch, idx) => ({
+        id: `${chapterId}:seg:${idx}`,
+        revision: activeRevision,
+        displayText: ch.text,
+      }));
+      const resumeCheck = resumeAt(rawResumeSegmentId.trim(), rawExpectedRevision.trim(), segDescriptors, 0);
+      if (resumeCheck.status === "REQUIRES_RESELECT") {
+        return NextResponse.json(
+          {
+            error: "Bản dịch chương đã thay đổi — vui lòng chọn lại đoạn nghe cho phiên bản mới.",
+            status: resumeCheck.status,
+            reason: resumeCheck.reason,
+            activeRevision,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    // [V43.1-R09] Phân vai theo speakerId thật (hỗ trợ >= 2 nhân vật nam khác giọng KHÔNG phụ thuộc chẵn/lẻ chỉ số đoạn!)
+    const speakerKeys = Object.keys(speakerVoiceMap);
+    const localMalePool = ["kokoro:manh_dung", "kokoro:hung_thinh", "kokoro:tuan_ngoc"];
+    const localFemalePool = ["kokoro:ngoc_huyen", "kokoro:thu_ha", "kokoro:mai_anh"];
+    const autoSpeakerVoices = new Map<string, string>();
+    let maleSlotCursor = 0;
+    let femaleSlotCursor = 0;
+    const extractNamedSpeaker = (textStr: string): string | null => {
+      const m = textStr.match(/(?:^|\n)\s*([A-ZÀ-Ỹ][\p{L}]{1,18}(?:\s+[A-ZÀ-Ỹ][\p{L}]{1,18})?)\s*(?:[:：]|(?:nói|bảo|đáp|hỏi|hét|gọi|thì thầm|cười|nhắc|nhắn|kêu)\b)/u);
+      return m ? m[1].trim() : null;
+    };
+    const resolveChunkVoiceAndPitch = (idx: number): { voice: string; pitch: string; spokenText: string } => {
       const ch = chunks[idx];
+      const spokenText = applyPronunciationForTts(ch.text, pronunciationRules);
       if (!isMultiVoice || !ch.speakerRole) {
-        return { voice: targetVoice, pitch: ch.pitchStr };
+        return { voice: targetVoice, pitch: ch.pitchStr, spokenText };
+      }
+      // 1. Ưu tiên khớp speakerId người dùng / UI đã gán rõ trong speakerVoiceMap (theo câu hiện tại hoặc câu dẫn liền trước)
+      const prevText = idx > 0 ? chunks[idx - 1].text : "";
+      const matchedSpeaker =
+        speakerKeys.find((k) => ch.text.includes(k)) ||
+        speakerKeys.find((k) => prevText.includes(k)) ||
+        null;
+      if (matchedSpeaker) {
+        const assigned = resolveVoice(matchedSpeaker, speakerVoiceMap, targetVoice);
+        return { voice: assigned, pitch: ch.pitchStr, spokenText };
+      }
+      // 2. Tự động nhận diện tên nhân vật trong văn bản để giữ CỐ ĐỊNH 1 giọng theo ID nhân vật (cấm dùng idx % 2!)
+      const detectedName = extractNamedSpeaker(ch.text) || extractNamedSpeaker(prevText);
+      if (detectedName && preferLocal && detectedLang === "vi") {
+        const key = detectedName.toLowerCase();
+        if (!autoSpeakerVoices.has(key)) {
+          if (ch.speakerRole === "female") {
+            autoSpeakerVoices.set(key, localFemalePool[femaleSlotCursor++ % localFemalePool.length]);
+          } else {
+            autoSpeakerVoices.set(key, localMalePool[maleSlotCursor++ % localMalePool.length]);
+          }
+        }
+        return { voice: autoSpeakerVoices.get(key)!, pitch: ch.pitchStr, spokenText };
       }
       if (preferLocal && detectedLang === "vi") {
-        if (ch.speakerRole === "female") return { voice: "kokoro:ngoc_huyen", pitch: ch.pitchStr };
-        if (ch.speakerRole === "male") return { voice: "kokoro:manh_dung", pitch: ch.pitchStr };
-        return { voice: "kokoro:tuan_ngoc", pitch: ch.pitchStr };
+        if (ch.speakerRole === "female") return { voice: resolveVoice("female_default", speakerVoiceMap, "kokoro:ngoc_huyen"), pitch: ch.pitchStr, spokenText };
+        if (ch.speakerRole === "male") return { voice: resolveVoice("male_default", speakerVoiceMap, "kokoro:manh_dung"), pitch: ch.pitchStr, spokenText };
+        return { voice: resolveVoice("narrator", speakerVoiceMap, "kokoro:tuan_ngoc"), pitch: ch.pitchStr, spokenText };
       }
       const pair = getVoicePairForLang(detectedLang);
       if (ch.speakerRole === "female") {
-        return { voice: pair.female.id, pitch: ch.pitchStr };
+        return { voice: pair.female.id, pitch: ch.pitchStr, spokenText };
       }
       if (ch.speakerRole === "male") {
-        return { voice: pair.male.id, pitch: ch.pitchStr === "+0Hz" ? "+1Hz" : ch.pitchStr };
+        return { voice: pair.male.id, pitch: ch.pitchStr === "+0Hz" ? "+1Hz" : ch.pitchStr, spokenText };
       }
-      // Người kể chuyện trầm hơn nhẹ so với lời thoại nam
-      return { voice: pair.male.id, pitch: "-2Hz" };
+      return { voice: pair.male.id, pitch: "-2Hz", spokenText };
     };
 
     const getChunkCacheKey = (idx: number) => {
       const ch = chunks[idx];
-      const { voice: cVoice, pitch: cPitch } = resolveChunkVoiceAndPitch(idx);
-      const raw = `ck|${cacheVersion}|${mvTag}|${preferLocal ? "kokoro" : engine || "EDGE"}|${cVoice}|${ch.rateStr}|${cPitch}|${ch.text}`;
-      return crypto.createHash("sha256").update(raw).digest("hex").slice(0, 24);
+      const { voice: cVoice, spokenText } = resolveChunkVoiceAndPitch(idx);
+      return buildAudioSegmentCacheKey({
+        spokenText,
+        lang: detectedLang,
+        voice: cVoice,
+        model: preferLocal ? "kokoro" : engine || "EDGE",
+        speed: spd,
+        emotion: `${ch.emotionId}|${ch.pitchStr}|${mvTag}`,
+      }).slice(0, 24);
     };
     const chunk0CachePath = path.join(cacheDir, `ck_${getChunkCacheKey(0)}.json`);
 
@@ -386,11 +468,11 @@ export async function POST(
 
         const jobPromise = (async (): Promise<SynthChunkResult> => {
           try {
-            const { voice: chunkVoice, pitch: chunkPitch } = resolveChunkVoiceAndPitch(idx);
+            const { voice: chunkVoice, pitch: chunkPitch, spokenText } = resolveChunkVoiceAndPitch(idx);
             const res = await axios.post(
               `${aiServiceUrl}/api/v1/tts/edge`,
               {
-                text: ch.text,
+                text: spokenText,
                 voice: chunkVoice,
                 rate: ch.rateStr,
                 pitch: chunkPitch,

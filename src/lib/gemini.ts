@@ -258,6 +258,7 @@ export async function askGroqText(
   const messages = buildOpenAIMessages(prompt, history);
 
   for (const modelName of models) {
+    if ((PAIR_COOLDOWN.get(`groq-model-404|${modelName}`) || 0) > Date.now()) continue;
     for (const apiKey of keys) {
       const pairId = `groq|${modelName}|${apiKey.slice(0, 12)}`;
       if ((PAIR_COOLDOWN.get(pairId) || 0) > Date.now()) continue;
@@ -293,6 +294,9 @@ export async function askGroqText(
             ? 60 * 60_000
             : 60_000;
           PAIR_COOLDOWN.set(pairId, Date.now() + cooldownMs);
+          if (res.status === 404) {
+            PAIR_COOLDOWN.set(`groq-model-404|${modelName}`, Date.now() + 6 * 60 * 60_000);
+          }
           console.warn(
             `[askGroqText] ${modelName} HTTP ${res.status}: ${errBody.slice(0, 100)}`
           );
@@ -336,6 +340,7 @@ async function askGroqVision(
   const messages = buildOpenAIMessages(prompt, [], imageParts);
 
   for (const modelName of models) {
+    if ((PAIR_COOLDOWN.get(`groq-model-404|${modelName}`) || 0) > Date.now()) continue;
     for (const apiKey of keys) {
       const pairId = `groq-vis|${modelName}|${apiKey.slice(0, 12)}`;
       if ((PAIR_COOLDOWN.get(pairId) || 0) > Date.now()) continue;
@@ -369,6 +374,9 @@ async function askGroqVision(
               ? 60 * 60_000
               : 60_000;
           PAIR_COOLDOWN.set(pairId, Date.now() + cooldownMs);
+          if (res.status === 404) {
+            PAIR_COOLDOWN.set(`groq-model-404|${modelName}`, Date.now() + 6 * 60 * 60_000);
+          }
           console.warn(
             `[askGroqVision] ${modelName} HTTP ${res.status}: ${errBody.slice(0, 100)}`
           );
@@ -855,6 +863,7 @@ export async function askGeminiMultimodal(
 
   // ── TIER 1: Google Gemini Multimodal ──
   for (const modelName of models) {
+    if ((PAIR_COOLDOWN.get(`groq-model-404|${modelName}`) || 0) > Date.now()) continue;
     for (const apiKey of keys) {
       if (attempts >= 4) break;
       const pairId = `${modelName}|${apiKey.slice(0, 14)}`;

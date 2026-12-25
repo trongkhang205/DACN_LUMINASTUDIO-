@@ -16,6 +16,8 @@ export type Script = {
     speakerChoices?: string[];
     needsCorrection?: boolean;
     bubbleType?: "oval" | "shout" | "thought" | "box" | "whisper";
+    eventId?: string | null;
+    timelineVersion?: number | null;
   }[];
 };
 

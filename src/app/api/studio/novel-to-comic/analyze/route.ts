@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { analyzeNovelExcerptToComic, splitChapterIntoPageChunks } from "@/lib/studio/comic-ai";
+import { attachStoryboardEventBindings, buildServerProjectLedger } from "@/lib/studio/scene-continuity";
 import { checkPromptSafety } from "@/lib/studio/styles";
 import { z } from "zod";
 
@@ -14,6 +15,7 @@ const AnalyzeSchema = z.object({
   artStyle: z.string().trim().default("manhwa_color"),
   panelCount: z.number().int().min(1).max(8).default(4),
   chapterId: z.string().optional(),
+  targetComicChapterId: z.string().uuid().optional(),
   excerpt: z.string().trim().max(200_000).optional(),
   selectedCharacterIds: z.array(z.string()).optional(),
   pageNumber: z.number().int().min(1).max(8).optional().default(1),
@@ -100,13 +102,18 @@ export async function POST(req: NextRequest) {
     }> = [];
     let effectiveStyle = body.artStyle;
     let projectStoryBible = body.storyBibleVi || "";
+    let serverLedgerData: ReturnType<typeof buildServerProjectLedger> | null = null;
 
     if (body.projectId) {
       const project = await prisma.studioProject.findUnique({
         where: { id: body.projectId },
-        include: { characters: true },
+        include: { characters: true, comicChapters: { orderBy: { chapterNumber: "asc" } } },
       });
       if (project && project.userId === userId) {
+        serverLedgerData = buildServerProjectLedger({
+          characters: project.characters,
+          comicChapters: project.comicChapters,
+        });
         effectiveStyle = body.artStyle || project.artStyle;
         if (!projectStoryBible && project.description) {
           projectStoryBible = project.description;
@@ -157,9 +164,15 @@ export async function POST(req: NextRequest) {
       continuityLedger: body.continuityLedger || undefined,
     });
 
+    const boundScript = {
+      ...script,
+      timelineVersion: serverLedgerData?.hasLedgerEvents ? serverLedgerData.serverTimelineVersion : null,
+      panels: attachStoryboardEventBindings(script.panels || [], serverLedgerData, body.targetComicChapterId ?? null),
+    };
+
     return NextResponse.json({
       success: true,
-      script,
+      script: boundScript,
       matchedCastCount: existingCast.length,
       pageNumber: activePageIdx + 1,
       totalPages: effectiveTotalPages,

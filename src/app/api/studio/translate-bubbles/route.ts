@@ -3,9 +3,13 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { askGemini } from "@/lib/gemini";
+import { isGpuFocusActive } from "@/lib/studio/gpu-focus";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { extractJsonObject } from "@/lib/studio/comic-ai";
 import { SmartFreeTranslator } from "@/lib/manga-translator/nmt-translator";
+import { mergeBubbleResults } from "@/lib/bubble-translation";
+import { assertRevisionMatch, type Revision } from "@/lib/content-revision";
+import type { SegmentResult } from "@/lib/content-coverage";
 import { z } from "zod";
 
 const LANG_LABELS: Record<string, string> = {
@@ -39,6 +43,22 @@ const TranslateBubblesSchema = z.object({
   sourceLang: z.string().default("auto"),
   targetLang: z.string().min(2).max(16).default("en"),
   storyId: z.string().optional(),
+  expectedRevision: z
+    .object({
+      sourceId: z.string(),
+      contentRevision: z.number(),
+      glossaryRevision: z.number(),
+      editRevision: z.number(),
+    })
+    .optional(),
+  currentRevision: z
+    .object({
+      sourceId: z.string(),
+      contentRevision: z.number(),
+      glossaryRevision: z.number(),
+      editRevision: z.number(),
+    })
+    .optional(),
 });
 
 /**
@@ -70,7 +90,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { bubbles, sourceLang, targetLang, storyId } = parsed.data;
+    const { bubbles, sourceLang, targetLang, storyId, expectedRevision, currentRevision } = parsed.data;
+    if (expectedRevision && currentRevision) {
+      const revCheck = assertRevisionMatch(expectedRevision as Revision, currentRevision as Revision);
+      if (!revCheck.ok) {
+        return NextResponse.json(
+          {
+            success: false,
+            status: revCheck.outcome,
+            message: `Phiên bản bóng thoại đã thay đổi (${revCheck.reason}). Vui lòng tải lại trước khi dịch.`,
+          },
+          { status: revCheck.httpStatus }
+        );
+      }
+    }
     const nonEmpty = bubbles.filter((b) => b.text.trim().length > 0);
     if (nonEmpty.length === 0) {
       return NextResponse.json(
@@ -130,7 +163,7 @@ export async function POST(req: NextRequest) {
       .filter(Boolean)
       .join("\n");
 
-    const mapped = new Map<string, string>();
+    const mapped = new Map<string, { text: string; provider: string }>();
     let usedEngine: "ai" | "nmt_fallback" = "ai";
 
     try {
@@ -138,6 +171,8 @@ export async function POST(req: NextRequest) {
         temperature: 0.25,
         maxOutputTokens: Math.min(2400, Math.max(400, nonEmpty.length * 140)),
         targetLang,
+        skipLocal: isGpuFocusActive(),
+        cloudBudgetMs: 10_000,
       });
 
       const parsedObj = extractJsonObject(raw);
@@ -161,7 +196,7 @@ export async function POST(req: NextRequest) {
               ? item.text.trim()
               : "";
           if (id && translated) {
-            mapped.set(id, translated);
+            mapped.set(id, { text: translated, provider: "ai" });
           }
         }
       }
@@ -174,7 +209,7 @@ export async function POST(req: NextRequest) {
           .filter(Boolean);
         if (lines.length >= nonEmpty.length) {
           nonEmpty.forEach((b, idx) => {
-            if (lines[idx]) mapped.set(b.id, lines[idx]);
+            if (lines[idx]) mapped.set(b.id, { text: lines[idx], provider: "ai" });
           });
         }
       }
@@ -193,7 +228,7 @@ export async function POST(req: NextRequest) {
         );
         missingBubbles.forEach((b, idx) => {
           const tr = (nmtResults[idx] || "").trim();
-          if (tr) mapped.set(b.id, tr);
+          if (tr) mapped.set(b.id, { text: tr, provider: "nmt_fallback" });
         });
         if (mapped.size > 0 && missingBubbles.length === nonEmpty.length) {
           usedEngine = "nmt_fallback";
@@ -205,22 +240,47 @@ export async function POST(req: NextRequest) {
 
     if (mapped.size === 0) {
       return NextResponse.json(
-        { success: false, message: "Chưa thể dịch các bóng thoại lúc này, vui lòng thử lại sau ít giây." },
+        {
+          success: false,
+          status: "FAILED",
+          missingIds: nonEmpty.map((b) => b.id),
+          message: "Chưa thể dịch các bóng thoại lúc này, vui lòng thử lại sau ít giây.",
+        },
         { status: 502 }
       );
     }
 
-    const translations = bubbles.map((b) => ({
-      id: b.id,
-      translatedText: mapped.get(b.id) ?? b.text,
-    }));
+    // [V43-G12] Hợp đồng đánh giá độ phủ thống nhất: KHÔNG âm thầm chép nguyên văn vào bóng thiếu và báo đủ giả!
+    const segmentResults: SegmentResult[] = nonEmpty.map((b) => {
+      const hit = mapped.get(b.id);
+      return hit
+        ? { id: b.id, status: "COMPLETE", text: hit.text, provider: hit.provider }
+        : { id: b.id, status: "FAILED", reason: "MISSING_TRANSLATION" };
+    });
+    const coverage = mergeBubbleResults(
+      nonEmpty.map((b, order) => ({ id: b.id, order, original: b.text })),
+      segmentResults
+    );
+
+    const translations = bubbles
+      .filter((b) => mapped.has(b.id))
+      .map((b) => ({
+        id: b.id,
+        translatedText: mapped.get(b.id)!.text,
+        provider: mapped.get(b.id)!.provider,
+      }));
 
     return NextResponse.json({
-      success: true,
+      success: coverage.status === "COMPLETE",
+      partial: coverage.status === "PARTIAL",
+      status: coverage.status,
       engine: usedEngine,
       sourceLang,
       targetLang,
-      translatedCount: mapped.size,
+      expectedCount: coverage.expected,
+      translatedCount: coverage.accepted,
+      missingIds: coverage.missingIds,
+      segmentResults,
       translations,
     });
   } catch (err) {

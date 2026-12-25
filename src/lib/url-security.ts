@@ -154,6 +154,11 @@ export async function isSafeExternalUrl(rawUrl: string): Promise<{ safe: boolean
   }
 
   const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  // Opt-in QA isolated loopback fixture origin ONLY when explicitly configured by QA harness (empty in production!)
+  const qaAllowedOrigin = (process.env.LUMINA_QA_ALLOW_LOOPBACK_ORIGIN || "").trim();
+  if (qaAllowedOrigin && parsed.origin === qaAllowedOrigin) {
+    return { safe: true };
+  }
   // MangaDex API v5 chỉ trích UUID rồi gọi chính thống tới https://api.mangadex.org
   if (
     parsed.protocol === "https:" &&
