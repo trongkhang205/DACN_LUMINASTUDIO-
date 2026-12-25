@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import {
   resolveActiveTrackOnChapterVisit,
@@ -37,6 +37,16 @@ export function GlobalAudioProvider({ children }: { children: React.ReactNode })
   const isPlayingRef = useRef(false);
   const hasStartedSessionRef = useRef(false);
   const viewingTrackRef = useRef<GlobalAudioTrack | null>(null);
+  const switchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (switchTimerRef.current) {
+        clearTimeout(switchTimerRef.current);
+        switchTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const syncViewingTrack = useCallback((track: GlobalAudioTrack) => {
     viewingTrackRef.current = track;
@@ -69,11 +79,16 @@ export function GlobalAudioProvider({ children }: { children: React.ReactNode })
   const switchToViewingTrack = useCallback((autoPlay = true) => {
     const target = viewingTrackRef.current;
     if (!target) return;
+    if (switchTimerRef.current) {
+      clearTimeout(switchTimerRef.current);
+      switchTimerRef.current = null;
+    }
     setActiveTrack(target);
     if (autoPlay) {
       hasStartedSessionRef.current = true;
       setHasStartedSession(true);
-      window.setTimeout(() => {
+      switchTimerRef.current = setTimeout(() => {
+        switchTimerRef.current = null;
         window.dispatchEvent(new Event("nebula-force-play"));
       }, 120);
     }
@@ -85,10 +100,18 @@ export function GlobalAudioProvider({ children }: { children: React.ReactNode })
     if (playing || hasSession) {
       hasStartedSessionRef.current = true;
       setHasStartedSession(true);
+    } else {
+      // [V34-B30] Cho phép hạ hasStartedSession khi phiên phát kết thúc/dừng hẳn để Mini Player không bám dính mãi!
+      hasStartedSessionRef.current = false;
+      setHasStartedSession(false);
     }
   }, []);
 
   const dismissAudioSession = useCallback(() => {
+    if (switchTimerRef.current) {
+      clearTimeout(switchTimerRef.current);
+      switchTimerRef.current = null;
+    }
     isPlayingRef.current = false;
     hasStartedSessionRef.current = false;
     setIsPlaying(false);

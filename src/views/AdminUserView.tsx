@@ -16,6 +16,7 @@ interface UserData {
 export function AdminUserView() {
   const [users, setUsers] = useState<UserData[]>([]);
   const [loading, setLoading] = useState(true);
+  const [accessDeniedMsg, setAccessDeniedMsg] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
@@ -26,8 +27,17 @@ export function AdminUserView() {
   const fetchUsers = async () => {
     try {
       const res = await fetch('/api/admin/users');
-      const data = await res.json();
-      if (res.ok) setUsers(data);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data)) {
+        setAccessDeniedMsg(null);
+        setUsers(data);
+      } else if (res.status === 401 || res.status === 403) {
+        const msg = data?.message || "Chỉ Quản trị viên cấp cao (Chủ sở hữu) mới có quyền quản lý người dùng.";
+        setAccessDeniedMsg(msg);
+        toast.error(msg);
+      } else {
+        toast.error(data?.message || "Không thể tải danh sách người dùng");
+      }
     } catch {
       toast.error("Không thể tải danh sách người dùng");
     } finally {
@@ -43,11 +53,12 @@ export function AdminUserView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId, role: newRole })
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         toast.success("Đã cập nhật quyền hạn thành công");
         setUsers(users.map(u => u.id === userId ? { ...u, role: newRole } : u));
       } else {
-        toast.error("Lỗi khi cập nhật quyền hạn");
+        toast.error(data?.message || "Lỗi khi cập nhật quyền hạn");
       }
     } catch {
       toast.error("Lỗi hệ thống");
@@ -92,6 +103,12 @@ export function AdminUserView() {
                <div className="absolute inset-0 bg-[#E91E8C]/20 blur-2xl animate-pulse" />
             </div>
             <p className="text-xs font-black text-[#9D5E7B] uppercase tracking-[0.4em] animate-pulse">Đang đồng bộ cơ sở dữ liệu nhân dạng...</p>
+          </div>
+        ) : accessDeniedMsg ? (
+          <div className="p-20 flex flex-col items-center justify-center space-y-4 text-center relative z-10">
+            <ShieldAlert className="w-12 h-12 text-rose-500" />
+            <p className="text-base font-black text-[#1A0A14]">Không đủ quyền truy cập</p>
+            <p className="text-sm font-medium text-[#6B2D50] max-w-md">{accessDeniedMsg}</p>
           </div>
         ) : (
           <div className="overflow-x-auto relative z-10">
@@ -165,9 +182,6 @@ export function AdminUserView() {
                                  <MoreVertical className="w-3 h-3 rotate-90" />
                               </div>
                            </div>
-                           <button type="button" aria-label={`Tùy chọn tài khoản ${user.username}`} title="Tùy chọn" className="p-3 text-[#9D5E7B] hover:text-[#E91E8C] hover:bg-[#FDF2F8] rounded-2xl transition-all active:scale-90 border border-transparent hover:border-pink-200">
-                             <MoreVertical className="w-5 h-5" />
-                           </button>
                         </div>
                       )}
                     </td>

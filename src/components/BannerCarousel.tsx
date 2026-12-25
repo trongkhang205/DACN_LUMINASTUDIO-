@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "motion/react";
 import { Star, BookOpen, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { Novel } from "@/models/types";
@@ -15,6 +15,7 @@ interface BannerCarouselProps {
 export const BannerCarousel = React.memo(function BannerCarousel({ novels }: BannerCarouselProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isDark, setIsDark] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const [titleMode] = useTitleDisplayMode();
   const INTERVAL = 8000;
 
@@ -49,12 +50,12 @@ export const BannerCarousel = React.memo(function BannerCarousel({ novels }: Ban
   }, [novels]);
 
   useEffect(() => {
-    if (!novels.length) return;
+    if (!novels.length || isPaused) return;
     const timer = setTimeout(() => {
       setCurrentIndex((prev) => (prev + 1) % novels.length);
     }, INTERVAL);
     return () => clearTimeout(timer);
-  }, [novels.length, currentIndex]);
+  }, [novels.length, currentIndex, isPaused]);
 
   if (!novels || !novels.length) return null;
 
@@ -67,7 +68,12 @@ export const BannerCarousel = React.memo(function BannerCarousel({ novels }: Ban
   const next = () => setCurrentIndex((i) => (i + 1) % novels.length);
 
   return (
-    <div className={`relative w-full rounded-[2.5rem] overflow-hidden border backdrop-blur-2xl transition-all duration-500 ${
+    <div
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+      onFocusCapture={() => setIsPaused(true)}
+      onBlurCapture={() => setIsPaused(false)}
+      className={`relative w-full rounded-[2.5rem] overflow-hidden border backdrop-blur-2xl transition-all duration-500 ${
       isDark
         ? "bg-[#0A0407] shadow-[0_16px_60px_rgba(0,0,0,0.4)] border-white/5 text-white"
         : "bg-white/40 shadow-[0_16px_60px_rgba(233,30,140,0.12)] border-white/80 text-[#1A0A14]"
@@ -193,7 +199,7 @@ export const BannerCarousel = React.memo(function BannerCarousel({ novels }: Ban
                   {current.views > 0 && (
                     <div className="flex items-center gap-1.5">
                       <span className={`text-[10px] font-black uppercase tracking-wide ${isDark ? "text-white/40" : "text-[#9D5E7B]"}`}>
-                        {(current.views || 0).toLocaleString()} lượt xem
+                        {(current.views || 0).toLocaleString("vi-VN")} lượt xem
                       </span>
                     </div>
                   )}
@@ -283,6 +289,7 @@ export const BannerCarousel = React.memo(function BannerCarousel({ novels }: Ban
         }`}>
           <div
             key={`bar-${currentIndex}-${novels.length}`}
+            style={{ animationPlayState: isPaused ? "paused" : "running" }}
             className="h-full w-full bg-[#E91E8C] rounded-full shadow-[0_0_10px_rgba(233,30,140,0.5)] lumina-banner-progress-bar"
           />
         </div>

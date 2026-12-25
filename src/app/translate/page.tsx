@@ -1,6 +1,10 @@
 import { Suspense } from "react";
 import { TranslateView } from "@/views/TranslateView";
 
+import { personalMemoryEnabled } from "@/lib/v41-flags";
+
+export const dynamic = "force-dynamic";
+
 export const metadata = {
   title: "Lumina Dịch & Luyện Phát Âm AI | Lumina Studio",
   description:
@@ -10,7 +14,7 @@ export const metadata = {
 export default function TranslatePage() {
   return (
     <Suspense fallback={<div className="min-h-screen lumina-shimmer" />}>
-      <TranslateView />
+      <TranslateView personalMemory={personalMemoryEnabled()} />
     </Suspense>
   );
 }

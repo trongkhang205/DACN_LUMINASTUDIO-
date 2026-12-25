@@ -2,28 +2,29 @@ import { LibraryView } from "@/views/LibraryView";
 import { prisma } from "@/lib/prisma";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { NOVEL_CARD_SELECT, NovelController } from "@/controllers/NovelController";
 
 export default async function LibraryPage() {
   const session = await getServerSession(authOptions);
-  
-  // Nếu chưa đăng nhập, trả về trang trống (LibraryView đã có logic xử lý)
-  if (!session?.user) {
+  const userId = (session?.user as any)?.id as string | undefined;
+
+  if (!userId) {
     return <LibraryView initialNovels={[]} />;
   }
 
-  // Truy vấn danh sách truyện đã lưu (Bookmarks) của User
-  const userWithLibrary = await prisma.user.findUnique({
-    where: { email: session.user.email! },
+  const bookmarks = await prisma.bookmark.findMany({
+    where: { userId, story: { isApproved: true } },
+    orderBy: { createdAt: "desc" },
     include: {
-      bookmarks: {
-        include: {
-          story: true
-        }
-      }
-    }
+      story: {
+        select: NOVEL_CARD_SELECT,
+      },
+    },
   });
 
-  const bookmarkedNovels = userWithLibrary?.bookmarks.map(b => b.story) || [];
+  const bookmarkedNovels = bookmarks
+    .map((b) => (b.story ? NovelController.mapStoryToNovel(b.story) : null))
+    .filter((n): n is NonNullable<typeof n> => Boolean(n));
 
   return <LibraryView initialNovels={bookmarkedNovels as any} />;
 }

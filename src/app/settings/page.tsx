@@ -25,6 +25,7 @@ import {
 import Link from "next/link";
 import { toast } from "sonner";
 import { PasswordStrengthMeter } from "@/components/auth/PasswordStrengthMeter";
+import { loadReaderPrefs, saveReaderPrefs } from "@/components/ReaderSettingsPopover";
 
 const VOICE_OPTIONS = [
   { id: "kokoro:ngoc_huyen", label: "Ngọc Huyền — Nữ miền Bắc (Kokoro 24kHz)" },
@@ -84,6 +85,28 @@ export default function SettingsPage() {
         setProvider(Number(data.provider || 0));
       })
       .catch(() => {});
+
+    // [V37-C10] Nạp cài đặt đọc truyện & giọng đọc đã đồng bộ trên SQL Server
+    fetch("/api/user/settings")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const s = data?.settings;
+        if (!s || typeof s !== "object") return;
+        if (typeof s.ttsVoiceType === "string" && s.ttsVoiceType) {
+          setVoice(s.ttsVoiceType);
+        }
+        if (typeof s.autoPlay === "boolean") {
+          setAutoPlay(s.autoPlay);
+        }
+        if (typeof s.fontSize === "number" && s.fontSize >= 14 && s.fontSize <= 32) {
+          setFontSize(s.fontSize);
+        }
+        if (typeof s.theme === "number") {
+          const mappedTheme = s.theme === 0 ? "dark" : s.theme === 2 ? "system" : "light";
+          setTheme(mappedTheme);
+        }
+      })
+      .catch(() => {});
   }, [session]);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -131,6 +154,14 @@ export default function SettingsPage() {
     localStorage.setItem("theme", theme);
     localStorage.setItem("lumina_fontsize", fontSize.toString());
 
+    // [V37-C10] Đồng bộ trực tiếp với ReaderPrefs (trang đọc truyện đọc ngay lập tức)
+    try {
+      const currentPrefs = loadReaderPrefs();
+      saveReaderPrefs({ ...currentPrefs, fontSize });
+    } catch {
+      // Ignore storage quota errors
+    }
+
     const activeTheme =
       theme === "system"
         ? window.matchMedia("(prefers-color-scheme: dark)").matches
@@ -157,21 +188,36 @@ export default function SettingsPage() {
       if (avatarUrl.trim()) payload.avatar = avatarUrl.trim();
       if (username.trim()) payload.username = username.trim();
 
-      const res = await fetch("/api/user/profile", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
+      const themeCode = theme === "dark" ? 0 : theme === "system" ? 2 : 1;
+      const [profileRes, settingsRes] = await Promise.all([
+        fetch("/api/user/profile", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }),
+        fetch("/api/user/settings", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            theme: themeCode,
+            fontSize,
+            ttsVoiceType: voice,
+            autoPlay,
+          }),
+        }),
+      ]);
 
-      if (res.ok) {
+      const data = await profileRes.json().catch(() => ({}));
+      const settingsData = await settingsRes.json().catch(() => ({}));
+
+      if (profileRes.ok && settingsRes.ok) {
         await update({
           name: data.user?.username || username.trim(),
           image: data.user?.avatar || avatarUrl.trim(),
         });
-        toast.success("Đã cập nhật hồ sơ và cài đặt thành công.");
+        toast.success("Đã cập nhật hồ sơ và đồng bộ cài đặt lên tài khoản.");
       } else {
-        toast.error(data.error || "Không thể cập nhật hồ sơ.");
+        toast.error(data.error || settingsData.error || "Không thể lưu đầy đủ cài đặt.");
       }
     } catch {
       toast.error("Lỗi kết nối máy chủ khi lưu hồ sơ.");

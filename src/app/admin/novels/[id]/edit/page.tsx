@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -53,16 +53,16 @@ export default function AdminEditNovelPage() {
   };
 
   if (loading) return (
-    <div className="min-h-screen bg-[#0D0D0D] flex items-center justify-center">
+    <div className="min-h-screen [background-color:var(--bg-page)] flex items-center justify-center">
       <Loader2 className="animate-spin text-[#EC4899]" size={48} />
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-[#0D0D0D] text-white">
-      <div className="max-w-4xl mx-auto py-20 px-6">
+    <div className="min-h-screen [background-color:var(--bg-page)] [color:var(--text-main)]">
+      <div className="max-w-4xl mx-auto py-16 px-6">
         
-        <Link href="/admin/novels" className="inline-flex items-center space-x-2 text-[#A0A0A0] hover:text-white mb-12 transition-colors group">
+        <Link href="/admin/novels" className="inline-flex items-center space-x-2 [color:var(--text-muted)] hover:text-[#E91E8C] mb-10 transition-colors group">
            <ArrowLeft size={16} className="group-hover:-translate-x-1 transition-transform" />
            <span className="text-[10px] font-black uppercase tracking-widest">Quay lại Dashboard</span>
         </Link>
@@ -90,7 +90,7 @@ export default function AdminEditNovelPage() {
                    type="text" 
                    value={novel.title}
                    onChange={e => setNovel({...novel, title: e.target.value})}
-                   className="w-full bg-[#121212] border border-white/5 rounded-2xl px-6 py-4 focus:border-[#EC4899]/50 transition-all outline-none text-sm"
+                   className="w-full [background-color:var(--bg-input)] border [border-color:var(--border-default)] [color:var(--text-main)] rounded-2xl px-6 py-4 focus:border-[#EC4899]/50 transition-all outline-none text-sm"
                  />
               </div>
 
@@ -100,7 +100,7 @@ export default function AdminEditNovelPage() {
                    type="text" 
                    value={novel.author || ''}
                    onChange={e => setNovel({...novel, author: e.target.value})}
-                   className="w-full bg-[#121212] border border-white/5 rounded-2xl px-6 py-4 focus:border-[#EC4899]/50 transition-all outline-none text-sm"
+                   className="w-full [background-color:var(--bg-input)] border [border-color:var(--border-default)] [color:var(--text-main)] rounded-2xl px-6 py-4 focus:border-[#EC4899]/50 transition-all outline-none text-sm"
                  />
               </div>
 
@@ -111,7 +111,7 @@ export default function AdminEditNovelPage() {
                     value={novel.category || ''}
                     onChange={e => setNovel({...novel, category: e.target.value})}
                     placeholder="Ví dụ: Hành động, Phiêu lưu, Huyền huyễn"
-                    className="w-full bg-[#121212] border border-white/5 rounded-2xl px-6 py-4 focus:border-[#EC4899]/50 transition-all outline-none text-sm italic text-[#EC4899]"
+                    className="w-full [background-color:var(--bg-input)] border [border-color:var(--border-default)] [color:var(--text-main)] rounded-2xl px-6 py-4 focus:border-[#EC4899]/50 transition-all outline-none text-sm italic text-[#EC4899]"
                   />
                </div>
 
@@ -122,7 +122,7 @@ export default function AdminEditNovelPage() {
                     value={novel.tags || ''}
                     onChange={e => setNovel({...novel, tags: e.target.value})}
                     placeholder="Ví dụ: Overpowered, Magic, Swordman"
-                    className="w-full bg-[#121212] border border-white/5 rounded-2xl px-6 py-4 focus:border-[#EC4899]/20 transition-all outline-none text-sm text-[#A0A0A0]"
+                    className="w-full [background-color:var(--bg-input)] border [border-color:var(--border-default)] [color:var(--text-main)] rounded-2xl px-6 py-4 focus:border-[#EC4899]/20 transition-all outline-none text-sm text-[#A0A0A0]"
                   />
                </div>
 
@@ -132,7 +132,7 @@ export default function AdminEditNovelPage() {
                     <select 
                       value={novel.type}
                       onChange={e => setNovel({...novel, type: Number(e.target.value)})}
-                      className="w-full bg-[#121212] border border-white/5 rounded-2xl px-6 py-4 focus:border-[#EC4899]/50 outline-none text-sm appearance-none"
+                      className="w-full [background-color:var(--bg-input)] border [border-color:var(--border-default)] [color:var(--text-main)] rounded-2xl px-6 py-4 focus:border-[#EC4899]/50 outline-none text-sm appearance-none"
                     >
                        <option value={0}>Novel (Chữ)</option>
                        <option value={1}>Manga (Ảnh)</option>
@@ -143,7 +143,7 @@ export default function AdminEditNovelPage() {
                     <select 
                       value={novel.status}
                       onChange={e => setNovel({...novel, status: Number(e.target.value)})}
-                      className="w-full bg-[#121212] border border-white/5 rounded-2xl px-6 py-4 focus:border-[#EC4899]/50 outline-none text-sm appearance-none"
+                      className="w-full [background-color:var(--bg-input)] border [border-color:var(--border-default)] [color:var(--text-main)] rounded-2xl px-6 py-4 focus:border-[#EC4899]/50 outline-none text-sm appearance-none"
                     >
                        <option value={0}>Đang nạp dữ liệu (Ongoing)</option>
                        <option value={1}>Hoàn thành (Completed)</option>
@@ -152,13 +152,36 @@ export default function AdminEditNovelPage() {
                  </div>
               </div>
 
-               <div className="space-y-3">
-                 <label className="text-[10px] font-black uppercase tracking-widest text-[#555] ml-2">Ngày Xuất Bản / Hệ thống thu thập (Local Time)</label>
+              <div className="space-y-3">
+                 <label className="text-[10px] font-black uppercase tracking-widest text-[#9D5E7B] ml-2">Tọa độ nguồn (Source URL - để đồng bộ tự động)</label>
+                 <input 
+                   type="url" 
+                   value={novel.sourceUrl || ''}
+                   onChange={e => setNovel({...novel, sourceUrl: e.target.value})}
+                   placeholder="https://..."
+                   className="w-full [background-color:var(--bg-input)] [border-color:var(--border-default)] border rounded-2xl px-6 py-4 focus:border-[#EC4899] transition-all outline-none text-sm [color:var(--text-main)]"
+                 />
+              </div>
+
+              <div className="space-y-3">
+                 <label className="text-[10px] font-black uppercase tracking-widest text-[#9D5E7B] ml-2">Ngày Xuất Bản / Hệ thống thu thập (Local Time)</label>
                  <input 
                    type="datetime-local" 
-                   value={novel.createdAt ? new Date(new Date(novel.createdAt).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''}
-                   onChange={e => setNovel({...novel, createdAt: new Date(e.target.value).toISOString()})}
-                   className="w-full bg-[#121212] border border-white/5 rounded-2xl px-6 py-4 focus:border-[#EC4899]/50 transition-all outline-none text-sm"
+                   value={(() => {
+                     if (!novel.createdAt) return '';
+                     const d = new Date(novel.createdAt);
+                     if (Number.isNaN(d.getTime())) return '';
+                     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+                   })()}
+                   onChange={e => {
+                     const raw = e.target.value;
+                     if (!raw) return;
+                     const parsed = new Date(raw);
+                     if (!Number.isNaN(parsed.getTime())) {
+                       setNovel({...novel, createdAt: parsed.toISOString()});
+                     }
+                   }}
+                   className="w-full [background-color:var(--bg-input)] [border-color:var(--border-default)] border rounded-2xl px-6 py-4 focus:border-[#EC4899] transition-all outline-none text-sm [color:var(--text-main)]"
                  />
               </div>
 
@@ -170,7 +193,7 @@ export default function AdminEditNovelPage() {
                       type="text" 
                       value={novel.coverImage}
                       onChange={e => setNovel({...novel, coverImage: e.target.value})}
-                      className="w-full bg-[#121212] border border-white/5 rounded-2xl pl-14 pr-6 py-4 focus:border-[#EC4899]/50 transition-all outline-none text-[12px]"
+                      className="w-full [background-color:var(--bg-input)] border [border-color:var(--border-default)] [color:var(--text-main)] rounded-2xl pl-14 pr-6 py-4 focus:border-[#EC4899]/50 transition-all outline-none text-[12px]"
                     />
                  </div>
               </div>
@@ -183,7 +206,7 @@ export default function AdminEditNovelPage() {
                    rows={10}
                    value={novel.description}
                    onChange={e => setNovel({...novel, description: e.target.value})}
-                   className="w-full bg-[#121212] border border-white/5 rounded-[2rem] px-8 py-6 focus:border-[#EC4899]/50 transition-all outline-none text-sm leading-relaxed"
+                   className="w-full [background-color:var(--bg-input)] border [border-color:var(--border-default)] [color:var(--text-main)] rounded-[2rem] px-8 py-6 focus:border-[#EC4899]/50 transition-all outline-none text-sm leading-relaxed"
                  />
               </div>
 
@@ -192,7 +215,7 @@ export default function AdminEditNovelPage() {
                     <Zap size={16} />
                     <span className="text-[10px] font-black uppercase tracking-widest">Hệ thống đồng bộ AI</span>
                  </div>
-                 <p className="text-[11px] text-[#A0A0A0] leading-relaxed italic">Thông tin sau khi lưu sẽ được cập nhật ngay lập tức lên Nebula Hub. Nếu bạn thay đổi loại hình (Manga/Novel), hãy đảm bảo cấu hình chương phù hợp.</p>
+                 <p className="text-[11px] text-[#A0A0A0] leading-relaxed italic">Thông tin sau khi lưu sẽ được cập nhật ngay lập tức lên Lumina Hub. Nếu bạn thay đổi loại hình (Manga/Novel), hãy đảm bảo cấu hình chương phù hợp.</p>
               </div>
            </div>
         </form>

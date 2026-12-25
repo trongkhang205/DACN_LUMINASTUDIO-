@@ -11,7 +11,7 @@ import {
   Sparkles,
   Sun,
 } from "lucide-react";
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 
 interface AuthShellProps {
   badge?: string;

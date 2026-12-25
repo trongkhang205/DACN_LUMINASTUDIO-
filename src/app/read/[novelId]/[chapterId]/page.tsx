@@ -94,7 +94,7 @@ export default async function ReadNovelPage({ params }: Props) {
               include: {
                 pageResults: {
                   orderBy: { pageIndex: 'asc' },
-                  select: { pageIndex: true, originalUrl: true, finalUrl: true },
+                  select: { pageIndex: true, originalUrl: true, finalUrl: true, bubblesData: true },
                 },
               },
             })
@@ -116,25 +116,32 @@ export default async function ReadNovelPage({ params }: Props) {
 
   const translatedPages =
     latestMangaJob?.pageResults?.length
-      ? latestMangaJob.pageResults.map((p) => ({
-          pageIndex: p.pageIndex,
-          originalUrl: p.originalUrl,
-          finalUrl: p.finalUrl,
-        }))
+      ? latestMangaJob.pageResults.map((p) => {
+          let bubbles: any[] = [];
+          if (p.bubblesData) {
+            try {
+              const parsed = JSON.parse(p.bubblesData);
+              if (Array.isArray(parsed)) bubbles = parsed;
+            } catch {
+              // ignore invalid json
+            }
+          }
+          return {
+            pageIndex: p.pageIndex,
+            originalUrl: p.originalUrl,
+            finalUrl: p.finalUrl,
+            bubbles,
+          };
+        })
       : [];
 
-  // [V18-GĐ1] Giảm dung lượng SSR HTML: nếu chương chữ đã dịch tiếng Việt thì chỉ truyền 1 bản hiển thị thay vì nhồi cả 2 bản trùng lặp
-  const leanChapter =
-    novel.type === 0 && (chapter as any).isTranslated
-      ? { ...chapter, contentOriginal: undefined }
-      : chapter;
-
+  // [V37-H21] Giữ nguyên contentOriginal để người đọc chuyển về "Gốc (auto)" hiển thị đúng văn bản gốc; dùng ?? để hỗ trợ Chương 0
   return (
     <ChapterReadView 
       key={chapter.id}
       novel={novel}
-      chapter={leanChapter as any}
-      allChapters={allChapters.map(c => ({ id: c.id, title: c.title, orderIndex: (c as any).number || (c as any).orderIndex }))}
+      chapter={chapter as any}
+      allChapters={allChapters.map(c => ({ id: c.id, title: c.title, orderIndex: (c as any).number ?? (c as any).orderIndex ?? 0 }))}
       prevChapter={prevChapter}
       nextChapter={nextChapter}
       translatedPages={translatedPages}

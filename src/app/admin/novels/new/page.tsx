@@ -13,7 +13,9 @@ export default function AdminNewNovelPage() {
     title: '',
     author: '',
     description: '',
+    category: '',
     tags: '',
+    sourceUrl: '',
     type: 0,
     status: 0,
     coverImage: ''
@@ -148,13 +150,35 @@ export default function AdminNewNovelPage() {
           </div>
 
           <div className="space-y-2">
-            <label className={labelCls}>Thể loại (Tags - Cách nhau bởi dấu phẩy)</label>
+            <label className={labelCls}>Thể loại chính (Category - Cách nhau bởi dấu phẩy)</label>
+            <input
+              type="text"
+              value={novel.category}
+              onChange={(e) => setNovel({ ...novel, category: e.target.value })}
+              placeholder="Ví dụ: Hành động, Tiên Hiệp, Huyền Huyễn"
+              className={`${inputCls} !text-[#E91E8C]`}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <label className={labelCls}>Từ khóa tìm kiếm (Tags - Cách nhau bởi dấu phẩy)</label>
             <input
               type="text"
               value={novel.tags}
               onChange={(e) => setNovel({ ...novel, tags: e.target.value })}
-              placeholder="Ví dụ: Action, Adventure, Fantasy, Harem"
-              className={`${inputCls} !text-[#E91E8C]`}
+              placeholder="Ví dụ: Action, Adventure, Fantasy, Overpowered"
+              className={inputCls}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <label className={labelCls}>Tọa độ nguồn (Source URL - tùy chọn)</label>
+            <input
+              type="url"
+              value={novel.sourceUrl}
+              onChange={(e) => setNovel({ ...novel, sourceUrl: e.target.value })}
+              placeholder="https://..."
+              className={`${inputCls} !text-xs`}
             />
           </div>
 

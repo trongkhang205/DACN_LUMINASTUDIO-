@@ -3,11 +3,10 @@
 import { useState, useMemo } from 'react';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
-import { NovelCard } from '@/components/NovelCard';
 import { Trophy, TrendingUp, Star, Heart, Shield, Crown } from 'lucide-react';
 import { Novel } from '@/models/types';
 import Link from 'next/link';
-import { motion } from 'framer-motion';
+import { motion } from "motion/react";
 
 interface RankingViewProps {
   viewRankings: Novel[];
@@ -167,7 +166,7 @@ export function RankingView({ viewRankings, ratingRankings, bookmarkRankings, li
                         <td className="px-8 py-7 text-right">
                           <div className="flex items-center justify-end gap-3">
                             <span className="text-2xl font-black text-[#1A0A14] italic tracking-tight">
-                              {activeTab === 'views'     ? (novel.views || 0).toLocaleString() :
+                              {activeTab === 'views'     ? (novel.views || 0).toLocaleString("vi-VN") :
                                activeTab === 'rating'    ? novel.rating :
                                activeTab === 'bookmarks' ? novel.bookmarkCount || 0 :
                                (novel as any).likeCount || 0}

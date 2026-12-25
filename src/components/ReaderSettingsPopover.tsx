@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "motion/react";
 import { Palette, RotateCcw, Check, X } from "lucide-react";
 
 export type ReaderBgId = "system" | "cream" | "white" | "sage" | "slate" | "oled";

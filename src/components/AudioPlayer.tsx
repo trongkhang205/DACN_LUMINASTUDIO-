@@ -14,9 +14,11 @@ import {
   ChevronUp,
   X,
   ArrowUpRight,
+  Sparkles,
 } from "lucide-react";
 import Link from "next/link";
-import { motion, AnimatePresence, useDragControls } from "framer-motion";
+import { AudioSceneVisualizerModal } from "@/components/studio/AudioSceneVisualizerModal";
+import { motion, AnimatePresence, useDragControls } from "motion/react";
 import { toast } from "sonner";
 import {
   EMOTION_MODES,
@@ -24,7 +26,6 @@ import {
   KOKORO_VI_VOICE_OPTIONS,
   getKokoroViVoiceLabel,
   getVoicePairForLang,
-  splitEmotionAwareChunks,
 } from "@/lib/audio-emotion";
 import {
   normalizeKaraokeToken,
@@ -38,6 +39,12 @@ import {
 } from "@/lib/karaoke-matcher";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { useMediaSession } from "@/hooks/useMediaSession";
+import {
+  claimExclusiveAudioStream,
+  subscribeExclusiveAudioStream,
+} from "@/lib/studio/dubbing";
+
+const GLOBAL_AUDIO_STREAM_SOURCE_ID = "lumina-global-audio-player";
 
 function dataUrlToBlobUrl(dataUrl: string): string {
   if (!dataUrl || !dataUrl.startsWith("data:")) return dataUrl;
@@ -57,6 +64,7 @@ function dataUrlToBlobUrl(dataUrl: string): string {
 }
 
 function detectClientLang(content: string, hintLang?: string): string {
+  if (hintLang?.toLowerCase().split("-")[0] === "ja") return "ja";
   const sample = (content || "").slice(0, 600);
   if (/[\u3040-\u30ff]/.test(sample)) return "ja";
   if (/[\uac00-\ud7af]/.test(sample)) return "ko";
@@ -113,13 +121,44 @@ export function AudioPlayer({
   const [gender, setGender] = useState<"female" | "male">("female");
   const [kokoroViVoice, setKokoroViVoice] = useState<string>("kokoro:ngoc_huyen");
   const [emotionMode, setEmotionMode] = useState<EmotionMode>("auto");
+  const [multiVoice, setMultiVoice] = useState<boolean>(false);
   const [speed, setSpeed] = useState(1.1);
   const [emotion, setEmotion] = useState("Kể chuyện");
   const [activeEngineBadge, setActiveEngineBadge] = useState<string>("STUDIO AI");
   const [pendingPlayOnTranslate, setPendingPlayOnTranslate] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showVisualizerModal, setShowVisualizerModal] = useState(false);
+  const [visualizerExcerpt, setVisualizerExcerpt] = useState("");
   const [settingsChanged, setSettingsChanged] = useState(false);
+
+  const openAudioSceneVisualizer = useCallback(() => {
+    const clean = (content || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    if (clean.length < 15) {
+      toast.error("Chương này chưa có đủ nội dung văn bản để hình dung.");
+      return;
+    }
+    // [V37-M16] Tính vị trí thực trên TOÀN CHƯƠNG (qua Karaoke viewIdx hoặc currentChunk / totalChunks) thay vì chỉ % của 1 đoạn ngắn!
+    const words = tokenizeForKaraoke(clean, latestLangRef.current || language || "vi");
+    let pct = 0;
+    if (lastDispatchedViewIdxRef.current > 0 && words.length > 1) {
+      pct = Math.max(0, Math.min(1, lastDispatchedViewIdxRef.current / words.length));
+    } else {
+      const el = audioRef.current;
+      const dur = el && Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
+      const cur = el && Number.isFinite(el.currentTime) ? el.currentTime : 0;
+      const localPct = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
+      const ci = Number((window as any)._currentPlayingIndex ?? 0);
+      const chunksArr: any[] = Array.isArray((window as any)._allChunks) ? (window as any)._allChunks : [];
+      const totalChunks = Math.max(1, Number(chunksArr[0]?.totalChunks || chunksArr.length || 1));
+      pct = Math.max(0, Math.min(1, (ci + localPct) / totalChunks));
+    }
+    const center = Math.floor(pct * clean.length);
+    const start = Math.max(0, center - 300);
+    const end = Math.min(clean.length, start + 900);
+    setVisualizerExcerpt(clean.slice(start, end).trim());
+    setShowVisualizerModal(true);
+  }, [content, language]);
   const [autoPlay, setAutoPlay] = useState(false);
   // [V18-BgAudio] Tùy chọn giữ sáng màn hình khi đang nghe (mặc định tắt để khóa màn hình nghe nền tiết kiệm pin)
   const [keepScreenAwake, setKeepScreenAwake] = useState(false);
@@ -198,13 +237,19 @@ export function AudioPlayer({
     if (savedEmotion && ["auto", "storyteller", "dramatic", "gentle", "cheerful"].includes(savedEmotion)) {
       setEmotionMode(savedEmotion);
     }
+    const savedMultiVoice = localStorage.getItem("nebula_multi_voice_drama") === "true";
+    setMultiVoice(savedMultiVoice);
   }, []);
   
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const onPrevRef = useRef(onPrev);
   const onNextRef = useRef(onNext);
-  onPrevRef.current = onPrev;
-  onNextRef.current = onNext;
+  const onEndedRef = useRef(onEnded);
+  useEffect(() => {
+    onPrevRef.current = onPrev;
+    onNextRef.current = onNext;
+    onEndedRef.current = onEnded;
+  }, [onPrev, onNext, onEnded]);
   const dragControls = useDragControls();
   const isFirstMount = useRef(true);
   const playSessionIdRef = useRef(0);
@@ -223,6 +268,7 @@ export function AudioPlayer({
   const preloadedChunk0Ref = useRef<{ key: string; chunk: any; blobUrl: string } | null>(null);
   const preloadedPoolRef = useRef<Map<string, { key: string; chunk: any; blobUrl: string }>>(new Map());
   const [readyVoices, setReadyVoices] = useState<Record<string, boolean>>({});
+  const latestMultiVoiceRef = useRef<boolean>(multiVoice);
   const nextPrewarmedRef = useRef<string>("");
   const pendingSeekMsRef = useRef<number | null>(null);
   // [V18-Fix] Theo dõi mục tiêu tua theo đúng viewIdx & chunkIndex (kể cả khi tua lùi/tiến vào chunk chưa tải hoặc trước khi bấm Play!)
@@ -235,9 +281,12 @@ export function AudioPlayer({
   const latestContentRef = useRef(content);
   const latestLangRef = useRef(effectiveLang);
   const latestEmotionRef = useRef(emotionMode);
-  latestContentRef.current = content;
-  latestLangRef.current = effectiveLang;
-  latestEmotionRef.current = emotionMode;
+  useEffect(() => {
+    latestContentRef.current = content;
+    latestLangRef.current = effectiveLang;
+    latestEmotionRef.current = emotionMode;
+    latestMultiVoiceRef.current = multiVoice;
+  }, [content, effectiveLang, emotionMode, multiVoice]);
   const lastDispatchedViewIdxRef = useRef<number>(-1);
   // [V18-Fix2] Khóa chống nháy/tele ngược về đầu chunk trong ~50ms lúc audio.currentTime đang nhảy vị trí seek
   const seekLockUntilRef = useRef<number>(0);
@@ -248,8 +297,13 @@ export function AudioPlayer({
   // [V19-Modular] Thuật toán findChunkStartInViewWords, computeChunkWordRanges, resolveLocalTimeFromMeta
   // đã được tách ra pure module @/lib/karaoke-matcher để giảm độ phức tạp & kiểm thử đơn vị 100%.
 
-  const buildPrewarmKey = (vId: string, eng: string = engine, emo: EmotionMode = emotionMode) =>
-    `${chapterId}|${vId}|${eng}|${emo}|${content.slice(0, 120)}|${content.length}`;
+  const buildPrewarmKey = (
+    vId: string,
+    eng: string = engine,
+    emo: EmotionMode = emotionMode,
+    mv: boolean = multiVoice
+  ) =>
+    `${chapterId}|${vId}|${eng}|${emo}|mv${mv ? 1 : 0}|${content}`;
 
   const currentPrewarmKey = buildPrewarmKey(voice);
 
@@ -412,7 +466,7 @@ export function AudioPlayer({
     setIsLoading(false);
     isPlayingRef.current = false;
     isLoadingRef.current = false;
-  }, [voice, engine, emotionMode, content, isTranslating]);
+  }, [voice, engine, emotionMode, multiVoice, content, isTranslating]);
 
   // ── Pre-Warm ngầm Chunk 0 (+ inline Blob URL RAM -> bấm Play phát liền <15ms!) + Chunk 1 ──
   useEffect(() => {
@@ -434,6 +488,7 @@ export function AudioPlayer({
           engine,
           language,
           emotionMode,
+          multiVoice,
           prewarm: true,
           inline: true,
           text: content,
@@ -474,7 +529,7 @@ export function AudioPlayer({
       clearTimeout(timer);
       ac.abort();
     };
-  }, [chapterId, voice, activeVoiceOption.gender, engine, emotionMode, language, content, isTranslating, isPlaying, isLoading, currentPrewarmKey]);
+  }, [chapterId, voice, activeVoiceOption.gender, engine, emotionMode, multiVoice, language, content, isTranslating, isPlaying, isLoading, currentPrewarmKey]);
 
   // ── Smart Bounded Preload (V15): Trong lúc đang nghe giọng mặc định, tải ngầm Chunk 0 của 2 giọng thay thế gần nhất
   //    (nối tiếp nhau, 0 nghẽn CPU, tự Abort nếu user spam đổi cài đặt!) để mở Cài đặt đổi giọng phát liền < 50ms! ──
@@ -506,6 +561,7 @@ export function AudioPlayer({
               engine,
               language,
               emotionMode,
+              multiVoice,
               prewarm: true,
               inline: true,
               text: content,
@@ -526,7 +582,7 @@ export function AudioPlayer({
       clearTimeout(timer);
       ac.abort();
     };
-  }, [isPlaying, isTranslating, chapterId, voice, gender, engine, emotionMode, language, content, useKokoroViVoices]);
+  }, [isPlaying, isTranslating, chapterId, voice, gender, engine, emotionMode, multiVoice, language, content, useKokoroViVoices]);
 
   // ── Tự phát ngay khi dịch xong nếu người dùng đang nghe hoặc đã bấm Play lúc đang dịch ──
   useEffect(() => {
@@ -556,6 +612,10 @@ export function AudioPlayer({
 
   // ── Cleanup khi chuyển chương hoặc unmount ───────────────────────────────
   useEffect(() => {
+    if (hotSwapDebounceRef.current) {
+      clearTimeout(hotSwapDebounceRef.current);
+      hotSwapDebounceRef.current = null;
+    }
     stopActiveSession(true);
     currentPlayingIndexRef.current = -1;
     chunkStartViewIdxRef.current.clear();
@@ -577,6 +637,10 @@ export function AudioPlayer({
 
     // Cleanup khi unmount component (dọn sạch cả biến global window._* tránh rò rỉ bộ nhớ)
     return () => {
+      if (hotSwapDebounceRef.current) {
+        clearTimeout(hotSwapDebounceRef.current);
+        hotSwapDebounceRef.current = null;
+      }
       stopActiveSession(true);
       try {
         delete (window as any)._allChunks;
@@ -617,6 +681,7 @@ export function AudioPlayer({
 
   // ═══ [V19-Modular] Media Session API & Wake Lock đã tách sang hooks độc lập ═══
   const onMediaPlay = useCallback(() => {
+    claimExclusiveAudioStream(GLOBAL_AUDIO_STREAM_SOURCE_ID);
     ensureUnlockedAudioElement();
     if (audioRef.current?.src && audioRef.current.paused && !audioRef.current.ended) {
       audioRef.current
@@ -704,6 +769,7 @@ export function AudioPlayer({
 
   // ═══ [V20-GlobalAudio] Đồng bộ trạng thái phát lên GlobalAudioContext + tự bắt lại Karaoke khi quay về chương ═══
   const prevPresentationRef = useRef(presentationMode);
+  const presentationSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const hasSession = Boolean(isPlaying || isLoading || audioRef.current?.src);
     onPlaybackChange?.(isPlaying, hasSession);
@@ -712,6 +778,10 @@ export function AudioPlayer({
   useEffect(() => {
     const prevMode = prevPresentationRef.current;
     prevPresentationRef.current = presentationMode;
+    if (presentationSyncTimerRef.current) {
+      clearTimeout(presentationSyncTimerRef.current);
+      presentationSyncTimerRef.current = null;
+    }
     if (prevMode === "mini" && presentationMode === "full") {
       const el = audioRef.current;
       if (!el || el.ended) return;
@@ -727,25 +797,51 @@ export function AudioPlayer({
       const hit = findActiveWordAtTime(chunkMeta, currentMs);
       if (hit && typeof hit.viewIdx === "number") {
         lastDispatchedViewIdxRef.current = hit.viewIdx;
-        window.setTimeout(() => {
+        presentationSyncTimerRef.current = setTimeout(() => {
+          presentationSyncTimerRef.current = null;
           window.dispatchEvent(new CustomEvent("nebula-word-sync", { detail: { index: hit.viewIdx } }));
           document.getElementById(`word-${hit.viewIdx}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
         }, 140);
       }
     }
+    return () => {
+      if (presentationSyncTimerRef.current) {
+        clearTimeout(presentationSyncTimerRef.current);
+        presentationSyncTimerRef.current = null;
+      }
+    };
   }, [presentationMode]);
 
   const handleStopAndDismiss = useCallback(() => {
-    stopActiveSession(false);
+    stopActiveSession(true);
     setIsPlaying(false);
     isPlayingRef.current = false;
+    setIsLoading(false);
+    isLoadingRef.current = false;
     onPlaybackChange?.(false, false);
     onDismiss?.();
   }, [onDismiss, onPlaybackChange]);
 
+  const stopActiveSessionOnExclusiveRef = useRef(stopActiveSession);
+  useEffect(() => {
+    stopActiveSessionOnExclusiveRef.current = stopActiveSession;
+  });
+
+  useEffect(() => {
+    return subscribeExclusiveAudioStream(GLOBAL_AUDIO_STREAM_SOURCE_ID, () => {
+      stopActiveSessionOnExclusiveRef.current(false);
+      setIsPlaying(false);
+      isPlayingRef.current = false;
+      setIsLoading(false);
+      isLoadingRef.current = false;
+    });
+  }, []);
+
   // Lắng nghe sự kiện force-play từ ChapterReadView (sau khi auto-translate xong hoặc chuyển chương tự động)
   useEffect(() => {
     const forcePlay = () => {
+      const txt = (latestContentRef.current || "").trim();
+      if (!txt || txt.startsWith("Đang tải bản dịch")) return;
       if (!isPlayingRef.current && !isLoadingRef.current) {
          void handlePlayRef.current();
       }
@@ -780,8 +876,8 @@ export function AudioPlayer({
           ? (window as any)._allChunks
           : [];
 
-        // 1. Tính phạm vi từ [startWord, endWord) chuẩn xác của mọi chunk 0..N-1
-        const ranges = computeChunkWordRanges(curContent, curLang, curEmo);
+        // 1. Tính phạm vi từ [startWord, endWord) chuẩn xác của mọi chunk 0..N-1 (đồng bộ cả chế độ Radio Drama multiVoice!)
+        const ranges = computeChunkWordRanges(curContent, curLang, curEmo, latestMultiVoiceRef.current);
         let targetChunkIndex: number | null = hintChunkIndex;
         let ratioInChunk = 0;
 
@@ -921,6 +1017,7 @@ export function AudioPlayer({
     }
 
     if (!isHotSwap && audioRef.current?.src && !audioRef.current.ended && !settingsChanged) {
+      claimExclusiveAudioStream(GLOBAL_AUDIO_STREAM_SOURCE_ID);
       audioRef.current.play().then(() => {
         setIsPlaying(true);
         isPlayingRef.current = true;
@@ -929,11 +1026,13 @@ export function AudioPlayer({
     }
 
     // Luôn ngắt hoàn toàn phiên phát / stream cũ trước khi mở phiên mới!
+    claimExclusiveAudioStream(GLOBAL_AUDIO_STREAM_SOURCE_ID);
     stopActiveSession(false);
     activeLoadSigRef.current = loadSig;
     const sessionId = playSessionIdRef.current;
 
     let spinnerTimer: ReturnType<typeof setTimeout> | null = null;
+    let streamFinished = false;
     try {
       setSettingsChanged(false);
 
@@ -944,7 +1043,6 @@ export function AudioPlayer({
       const allChunks: any[] = [];
       let currentPlayingIndex = -1;
       let waitingForChunkIndex = -1;
-      let streamFinished = false;
 
       (window as any).NEBULA_AUDIO_METADATA = [];
 
@@ -1001,7 +1099,7 @@ export function AudioPlayer({
               setIsPlaying(false);
               isLoadingRef.current = false;
               isPlayingRef.current = false;
-              onEnded?.();
+              toast.error("Một số đoạn âm thanh không tải được.");
            } else if (allChunks.some(c => c.chunkIndex === nextIndex)) {
               playChunk(nextIndex);
            } else {
@@ -1041,14 +1139,15 @@ export function AudioPlayer({
           else if (eng.startsWith("gtts:")) setActiveEngineBadge("GTTS");
         }
 
-        // Next-Chapter Lookahead Pre-Warm: chỉ làm nóng Chunk 0 chương kế tiếp khi đang ở ĐOẠN CUỐI chương (không giành CPU khi đang đọc giữa chương hay đổi giọng!)
+        // Next-Chapter Lookahead Pre-Warm (gắn key kèm giọng/engine/multiVoice để đổi cài đặt vẫn prewarm lại chuẩn!)
+        const prewarmKey = `${nextChapterId}|${voice}|${engine}|${multiVoice}`;
         if (
           nextChapterId &&
           targetChunk.totalChunks > 0 &&
           index >= targetChunk.totalChunks - 1 &&
-          nextPrewarmedRef.current !== nextChapterId
+          nextPrewarmedRef.current !== prewarmKey
         ) {
-          nextPrewarmedRef.current = nextChapterId;
+          nextPrewarmedRef.current = prewarmKey;
           setTimeout(() => {
             if (sessionId !== playSessionIdRef.current) return;
             fetch(`/api/translation/audio/${nextChapterId}?prewarm=1`, {
@@ -1061,6 +1160,7 @@ export function AudioPlayer({
                 engine,
                 language,
                 emotionMode,
+                multiVoice,
                 prewarm: true,
               }),
             }).catch(() => {});
@@ -1148,7 +1248,7 @@ export function AudioPlayer({
             setIsPlaying(false);
             isLoadingRef.current = false;
             isPlayingRef.current = false;
-            onEnded?.();
+            toast.error("Lỗi phát đoạn âm thanh, vui lòng bấm Play lại.");
           } else {
             waitingForChunkIndex = nextIndex;
             setIsLoading(true);
@@ -1167,7 +1267,7 @@ export function AudioPlayer({
             setIsPlaying(false);
             isLoadingRef.current = false;
             isPlayingRef.current = false;
-            onEnded?.();
+            onEndedRef.current?.();
           } else {
             waitingForChunkIndex = nextIndex;
             setIsLoading(true);
@@ -1178,21 +1278,22 @@ export function AudioPlayer({
         // [V18-BgAudio] KHÔNG gọi audio.load() khi nối đoạn nền -> giữ nguyên phiên phát nền của Safari iOS / Android Chrome khi khóa màn hình!
         audio.src = targetChunk.audio;
         if (startTimeSec <= 0) {
-          // Với nối đoạn tự nhiên (onended -> chunk kế tiếp), gọi play() ngay trong cùng tick để OS không hạ phiên phát nền!
+          // [V37-H11] Đặt started = true đồng bộ TRƯỚC audio.play() để oncanplay/onloadeddata không gọi play() 2 lần gây race condition!
+          started = true;
           audio.playbackRate = speedRef.current;
           audio.volume = typeof targetChunk.clientVolume === "number"
             ? Math.max(0.75, Math.min(1.0, targetChunk.clientVolume))
             : 0.96;
           audio.play().then(() => {
             if (sessionId !== playSessionIdRef.current) return;
-            started = true;
             audio.oncanplay = null;
             audio.onloadeddata = null;
             setIsPlaying(true);
             isPlayingRef.current = true;
             updateMediaSessionPosition();
           }).catch(() => {
-            // Nếu blob đang parse, onloadeddata / oncanplay -> startPlayback() sẽ tự tiếp quản!
+            // Nếu blob đang parse, nhả cờ để onloadeddata / oncanplay -> startPlayback() tự tiếp quản!
+            started = false;
           });
         } else if (audio.readyState >= 2) {
           startPlayback();
@@ -1205,16 +1306,26 @@ export function AudioPlayer({
       // ── GẮN KARAOKE LISTENER ──
       if ((window as any)._karaokeRafId) {
         cancelAnimationFrame((window as any)._karaokeRafId);
+        (window as any)._karaokeRafId = 0;
       }
 
-      // ═══ [V18-GĐ2] O(1) Map Index cho Karaoke rAF (xóa bỏ .filter() 60 FPS) + giảm ghi localStorage còn mỗi 4 giây ═══
+      // ═══ [V18-GĐ2 + V37-H11] O(1) Map Index cho Karaoke rAF & TỰ DỪNG rAF KHI PAUSE (0% CPU rỗi khi tạm dừng!) ═══
       let cachedMetaLen = 0;
       const metaByChunk = new Map<number, any[]>();
       const chunkByIndex = new Map<number, any>();
 
-      const karaokeLoop = () => {
+      const scheduleKaraokeRaf = () => {
         if (sessionId !== playSessionIdRef.current) return;
-        // [V18-Fix2] Không phát tín hiệu karaoke khi audio đang seek hoặc chưa nhảy tới đúng targetSec (triệt tiêu 100% lỗi tele ngược về đầu chunk!)
+        if ((window as any)._karaokeRafId) return;
+        (window as any)._karaokeRafId = requestAnimationFrame(karaokeLoop);
+      };
+
+      const karaokeLoop = () => {
+        (window as any)._karaokeRafId = 0;
+        if (sessionId !== playSessionIdRef.current) return;
+        // Dừng ngay vòng rAF khi đang tạm dừng hoặc kết thúc -> tiết kiệm pin & CPU!
+        if (audio.paused || audio.ended) return;
+
         const isSettlingSeek =
           audio.seeking ||
           pendingSeekTargetRef.current !== null ||
@@ -1229,7 +1340,7 @@ export function AudioPlayer({
         ) {
           seekTargetSecRef.current = null;
         }
-        if (!audio.paused && !audio.ended && !isSettlingSeek) {
+        if (!isSettlingSeek) {
           const metadata = (window as any).NEBULA_AUDIO_METADATA;
           if (metadata && metadata.length > 0) {
             if (metadata.length !== cachedMetaLen) {
@@ -1280,7 +1391,14 @@ export function AudioPlayer({
         }
         (window as any)._karaokeRafId = requestAnimationFrame(karaokeLoop);
       };
-      (window as any)._karaokeRafId = requestAnimationFrame(karaokeLoop);
+      if ((audio as any)._karaokePlayHandler) {
+        audio.removeEventListener("play", (audio as any)._karaokePlayHandler);
+      }
+      (audio as any)._karaokePlayHandler = scheduleKaraokeRaf;
+      audio.addEventListener("play", scheduleKaraokeRaf);
+      if (!audio.paused && !audio.ended) {
+        scheduleKaraokeRaf();
+      }
 
       let lastProgressSaveTs = 0;
       let lastMediaPosTs = 0;
@@ -1309,10 +1427,10 @@ export function AudioPlayer({
       (audio as any)._progressHandler = progressHandler;
       audio.addEventListener("timeupdate", progressHandler);
 
-      // Tách sẵn danh sách từ trên giao diện bằng bộ tách dùng chung (hỗ trợ đủ 11 ngôn ngữ kể cả JA/ZH/TH!)
+      // Tách sẵn danh sách từ trên giao diện bằng bộ tách dùng chung (hỗ trợ đủ 11 ngôn ngữ & Radio Drama multiVoice!)
       const viewWords = tokenizeForKaraoke(content, effectiveLang);
       const normalizedViewWords = viewWords.map((w) => normalizeKaraokeToken(w));
-      const plannedRanges = computeChunkWordRanges(content, effectiveLang, emotionMode);
+      const plannedRanges = computeChunkWordRanges(content, effectiveLang, emotionMode, multiVoice);
 
       // Khi Hot-Swap / nhảy tới chunk k -> khôi phục đúng vị trí chữ Karaoke của chunk k (kể cả khi nhảy thẳng sang chunk chưa tải!)
       if (isHotSwap) {
@@ -1464,6 +1582,7 @@ export function AudioPlayer({
           engine,
           language,
           emotionMode,
+          multiVoice,
           startFromChunk,
           text: content,
         }),
@@ -1572,7 +1691,7 @@ export function AudioPlayer({
               setIsPlaying(false);
               isLoadingRef.current = false;
               isPlayingRef.current = false;
-              onEnded?.();
+              onEndedRef.current?.();
            }
            break;
         }
@@ -1595,6 +1714,7 @@ export function AudioPlayer({
       }
 
     } catch (error: any) {
+      streamFinished = true;
       if (error?.name === "AbortError" || sessionId !== playSessionIdRef.current) {
         return;
       }
@@ -1728,6 +1848,21 @@ export function AudioPlayer({
                 Nghe chương này
               </button>
             )}
+
+            {/* Nút Hình dung cảnh đang nghe thành Truyện Tranh (Mini-Player) */}
+            <button
+              type="button"
+              onClick={openAudioSceneVisualizer}
+              aria-label="Hình dung cảnh đang nghe thành truyện tranh"
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-all border cursor-pointer ${
+                isDark
+                  ? "bg-pink-500/15 border-pink-500/30 text-pink-300 hover:bg-pink-500 hover:text-white"
+                  : "bg-pink-50 border-pink-200 text-[#E91E8C] hover:bg-[#E91E8C] hover:text-white"
+              }`}
+              title="Hình dung đúng đoạn đang nghe thành tranh truyện tranh (~5 giây)"
+            >
+              <Sparkles size={15} />
+            </button>
 
             {/* Play / Pause */}
             <button
@@ -1932,6 +2067,22 @@ export function AudioPlayer({
               </div>
             )}
 
+            {/* Nút Hình dung cảnh đang nghe thành Truyện Tranh */}
+            <button
+              type="button"
+              onClick={openAudioSceneVisualizer}
+              aria-label="Hình dung cảnh đang nghe thành truyện tranh"
+              className={`h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl inline-flex items-center gap-1.5 text-xs font-bold transition-all border cursor-pointer ${
+                isDark
+                  ? "bg-pink-500/15 border-[#EC4899]/35 text-pink-300 hover:bg-[#EC4899] hover:text-white"
+                  : "bg-[#FDF2F8] border-pink-200 text-[#E91E8C] hover:bg-[#E91E8C] hover:text-white"
+              }`}
+              title="Hình dung ngay đoạn tiểu thuyết bạn đang nghe thành tranh truyện tranh (~5 giây)"
+            >
+              <Sparkles size={15} />
+              <span className="hidden sm:inline">Hình dung</span>
+            </button>
+
             {/* Settings Popover */}
             <div className="relative">
               <button
@@ -1963,7 +2114,7 @@ export function AudioPlayer({
                     }`}
                   >
                     <p className={`text-[10px] font-black uppercase tracking-widest mb-5 ${isDark ? "text-[#EC4899]" : "text-[#E91E8C]"}`}>
-                      Nebula Tuning
+                      Lumina Tuning
                     </p>
 
                     <div className="space-y-4">
@@ -2068,6 +2219,43 @@ export function AudioPlayer({
                             );
                           })}
                         </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !multiVoice;
+                            setMultiVoice(next);
+                            localStorage.setItem("nebula_multi_voice_drama", String(next));
+                          }}
+                          data-testid="novel-radio-drama-toggle"
+                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[10px] font-bold border transition-all cursor-pointer ${
+                            multiVoice
+                              ? isDark
+                                ? "bg-[#EC4899]/20 border-[#EC4899] text-pink-200"
+                                : "bg-[#FDF2F8] border-[#E91E8C] text-[#E91E8C]"
+                              : isDark
+                              ? "bg-[#020617] border-[#EC4899]/15 text-[#94A3B8] hover:bg-[#EC4899]/10"
+                              : "bg-[#FDF2F8] border-pink-100 text-[#9D5E7B] hover:bg-pink-100/50"
+                          }`}
+                        >
+                          <span className="text-left">
+                            <span className="block font-black uppercase tracking-wider text-[9px]">
+                              Phân vai đa giọng (Radio Drama)
+                            </span>
+                            <span className="block text-[9px] font-medium opacity-80">
+                              Tách giọng Dẫn chuyện / Nhân vật Nam / Nữ
+                            </span>
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase ${
+                              multiVoice ? "bg-[#E91E8C] text-white" : "bg-black/10 dark:bg-white/10"
+                            }`}
+                          >
+                            {multiVoice ? "BẬT" : "TẮT"}
+                          </span>
+                        </button>
                       </div>
 
                       <div className="space-y-2">
@@ -2245,6 +2433,17 @@ export function AudioPlayer({
     </AnimatePresence>
         </>
       )}
+
+      {/* Modal Hình dung cảnh đang nghe thành Truyện Tranh (Audio vẫn phát liên tục!) */}
+      <AudioSceneVisualizerModal
+        isOpen={showVisualizerModal}
+        onClose={() => setShowVisualizerModal(false)}
+        chapterId={chapterId}
+        chapterTitle={title}
+        novelTitle={novelTitle}
+        chapterUrl={chapterUrl}
+        excerpt={visualizerExcerpt}
+      />
     </>
   );
 }

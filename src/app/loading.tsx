@@ -1,11 +1,17 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 
 export default function GlobalLoading() {
   const [dots, setDots] = useState("");
   const [isDark, setIsDark] = useState(false);
+  const [tookTooLong, setTookTooLong] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setTookTooLong(true), 5500);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const checkIsDark = (): boolean => {
@@ -203,6 +209,29 @@ export default function GlobalLoading() {
               }`}
             />
           </div>
+
+          {tookTooLong && (
+            <div className="mt-6 flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => window.location.assign("/")}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-[#E91E8C] text-white hover:bg-[#d1177c] transition-colors cursor-pointer"
+              >
+                Về Trang chủ ngay
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className={`px-4 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                  isDark
+                    ? "bg-slate-900 border-slate-700 text-slate-200 hover:border-pink-500"
+                    : "bg-white border-pink-200 text-[#6B2D50] hover:border-[#E91E8C]"
+                }`}
+              >
+                Tải lại trang
+              </button>
+            </div>
+          )}
         </motion.div>
       </div>
 

@@ -1,9 +1,15 @@
 "use client";
 
+import { readingWindow } from "@/lib/studio/production-timing";
+import { scanReaderPages, type ReaderMangaPage } from "@/lib/reader-manga-session";
 import { Chapter, Novel } from "@/models/types";
-import { useState, useEffect, useRef, useMemo, useDeferredValue } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { ChevronLeft, ChevronRight, Menu, ArrowLeft, Zap, Loader2, ImageIcon, ChevronDown, Search, Sparkles, Languages, Square, RotateCw } from "lucide-react";
+import { useState, useEffect, useEffectEvent, useRef, useMemo, useDeferredValue } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import { ChevronLeft, ChevronRight, Menu, ArrowLeft, Zap, Loader2, ImageIcon, ChevronDown, Search, Sparkles, Languages, Square, RotateCw, Volume2 } from "lucide-react";
+import { StudioDubbingPlayer } from "@/components/studio/StudioDubbingPlayer";
+import { HelpHint } from "@/components/guide/HelpHint";
+import { GuideTour } from "@/components/guide/GuideTour";
+import { extractInternetMangaDubbingLines } from "@/lib/studio/dubbing";
 import { useRouter } from "next/navigation";
 import { ReaderAICompanion } from "@/components/ReaderAICompanion";
 import { useGlobalAudio } from "@/context/GlobalAudioContext";
@@ -16,6 +22,8 @@ import {
   KARAOKE_COLORS,
 } from "@/components/ReaderSettingsPopover";
 import { useReaderSettings } from "@/hooks/useReaderSettings";
+import { useReadingProgressSync } from "@/hooks/useReadingProgressSync";
+import { buildStableMangaPageAnchorId, type RestoreNoticeReason } from "@/lib/reading-progress";
 import { toast } from "sonner";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
@@ -97,7 +105,7 @@ interface ChapterReadViewProps {
   allChapters: { id: string; title: string; orderIndex: number }[];
   prevChapter?: any;
   nextChapter?: any;
-  translatedPages?: { pageIndex: number; originalUrl: string; finalUrl: string | null }[];
+  translatedPages?: { pageIndex: number; originalUrl: string; finalUrl: string | null; bubbles?: any[] }[];
   nextChapterPreviewImages?: string[];
   cachedMangaByLang?: Record<string, Record<number, string>>;
 }
@@ -109,8 +117,6 @@ export default function ChapterReadView({
   prevChapter,
   nextChapter,
   translatedPages = [],
-  nextChapterPreviewImages = [],
-  cachedMangaByLang = {},
 }: ChapterReadViewProps) {
   const router = useRouter();
   const { data: session } = useSession();
@@ -121,7 +127,14 @@ export default function ChapterReadView({
     switchToViewingTrack,
   } = useGlobalAudio();
   const isMounted = useRef(false);
-  const isManga = novel.type === 1;
+  const currentUserId = (session?.user as { id?: string } | undefined)?.id ?? null;
+  const [restoreNotice, setRestoreNotice] = useState<RestoreNoticeReason>(null);
+  const rawChapterImages = Array.isArray((chapter as any)?.images) ? (chapter as any).images : [];
+  const hasTextFallbackInMangaStory =
+    novel.type === 1 &&
+    rawChapterImages.length === 0 &&
+    Boolean(((chapter as any)?.contentOriginal || chapter.content || "").trim());
+  const isManga = novel.type === 1 && !hasTextFallbackInMangaStory;
   const hasPublishedManga = translatedPages.some((p) => Boolean(p.finalUrl));
   const [mangaViewMode, setMangaViewMode] = useState<'translated' | 'original' | 'compare'>(
     hasPublishedManga ? 'translated' : 'original'
@@ -130,13 +143,23 @@ export default function ChapterReadView({
 
   // ── Tự động dịch toàn chương Truyện Tranh (GĐ 2 — Ảnh 3) ───────────────
   const [isAutoTranslatingManga, setIsAutoTranslatingManga] = useState(false);
-  const [autoMangaLang, setAutoMangaLang] = useState<string | null>(null);
-  const [autoTranslatedMap, setAutoTranslatedMap] = useState<Record<number, string>>({});
-  const [chapterCacheByLang, setChapterCacheByLang] = useState<Record<string, Record<number, string>>>(
-    () => cachedMangaByLang || {}
-  );
+  const mangaRevision = (chapter as {contentVersion?:number}).contentVersion;
+  const mangaSource = useMemo(() => ({
+    chapterId:chapter.id, storyId:novel.id, images:chapter.images, currentUserId,
+    revision:mangaRevision,
+  }),[chapter.id,novel.id,chapter.images,currentUserId,mangaRevision]);
+  const [scanSession,setScanSession] = useState<{
+    source:typeof mangaSource; lang:string; style:string; pages:Record<number,ReaderMangaPage>
+  } | null>(null);
+  const activeScan = scanSession?.source === mangaSource ? scanSession : null;
+  const autoMangaLang = activeScan?.lang ?? null;
+  const [showMangaDubbing, setShowMangaDubbing] = useState(false);
+  const autoProgress = {
+    total:rawChapterImages.length,
+    done:Object.values(activeScan?.pages ?? {}).filter(p=>p.url).length,
+    failed:Object.values(activeScan?.pages ?? {}).filter(p=>!p.url).length,
+  };
   const [translatingPageIndices, setTranslatingPageIndices] = useState<number[]>([]);
-  const [autoProgress, setAutoProgress] = useState({ done: 0, total: 0, failed: 0 });
   const autoAbortRef = useRef<AbortController | null>(null);
   // [V19-MobileResume] Ghi nhận phiên dịch Manga bị gián đoạn khi tắt màn hình / chuyển tab trên điện thoại
   const mangaResumeStateRef = useRef<{ lang: string; interruptedAt: number } | null>(null);
@@ -144,39 +167,30 @@ export default function ChapterReadView({
   const isAutoTranslatingMangaRef = useRef(false);
   const autoTranslatedCountRef = useRef(0);
   const autoMangaLangRef = useRef(autoMangaLang);
-  isAutoTranslatingMangaRef.current = isAutoTranslatingManga;
-  autoTranslatedCountRef.current = Object.keys(autoTranslatedMap).length;
-  autoMangaLangRef.current = autoMangaLang;
-  const prewarmAbortRef = useRef<AbortController | null>(null);
-  const prewarmStateRef = useRef<{
-    key: string;
-    indices: number[];
-    controller: AbortController;
-    promise: Promise<Record<number, { finalUrl: string; bubbles?: any[] }>>;
-    settled: boolean;
-    resultMap: Record<number, { finalUrl: string; bubbles?: any[] }>;
-  } | null>(null);
-  const nextChapterPrefetchAbortRef = useRef<AbortController | null>(null);
-  const prefetchedNextKeyRef = useRef<string | null>(null);
-  const hasAutoTranslatedManga = Object.keys(autoTranslatedMap).length > 0;
-  const availableCachedLangs = useMemo(
-    () =>
-      Object.keys(chapterCacheByLang).filter(
-        (langCode) => Object.keys(chapterCacheByLang[langCode] || {}).length > 0
-      ),
-    [chapterCacheByLang]
-  );
-
-  const mergeIntoChapterCache = (langCode: string, pageUpdates: Record<number, string>) => {
-    if (!langCode || langCode === "auto" || Object.keys(pageUpdates).length === 0) return;
-    setChapterCacheByLang((prev) => ({
-      ...prev,
-      [langCode]: {
-        ...(prev[langCode] || {}),
-        ...pageUpdates,
-      },
+  useEffect(() => {
+    isAutoTranslatingMangaRef.current = isAutoTranslatingManga;
+    autoTranslatedCountRef.current = autoProgress.done;
+    autoMangaLangRef.current = autoMangaLang;
+  }, [isAutoTranslatingManga, autoProgress.done, autoMangaLang]);
+  const hasAutoTranslatedManga = autoProgress.done > 0;
+  const mangaDubbingLines = useMemo(() => {
+    if (!isManga) return [];
+    const byPage = new Map<number, any[]>();
+    if (activeScan) {
+      for (const [idx, page] of Object.entries(activeScan.pages)) {
+        if (page.bubbles.length) byPage.set(Number(idx), page.bubbles);
+      }
+    } else {
+      for (const tp of translatedPages) {
+        if (tp.bubbles?.length) byPage.set(tp.pageIndex, tp.bubbles);
+      }
+    }
+    const pagesInput = Array.from(byPage.entries()).map(([pageIndex, bubbles]) => ({
+      pageIndex,
+      bubbles,
     }));
-  };
+    return extractInternetMangaDubbingLines(pagesInput);
+  }, [isManga, translatedPages, activeScan]);
 
   // ── State ──────────────────────────────────────────────────────────────
   const [chaptersList, setChaptersList] = useState(allChapters);
@@ -212,6 +226,15 @@ export default function ChapterReadView({
     setFontSize(readerPrefs.fontSize);
   }, [readerPrefs.fontSize]);
 
+  useReadingProgressSync({
+    userId: currentUserId,
+    novelId: novel.id,
+    chapterId: chapter.id,
+    contentVersion: Number((chapter as { contentVersion?: number }).contentVersion || 0),
+    layoutSignature: `${readerPrefs.fontSize}|${readerPrefs.lineHeight}|${selectedLang}|${mangaViewMode}|${rawChapterImages.length}`,
+    onRestoreNotice: setRestoreNotice,
+  });
+
   const handleUpdateReaderPrefs = (next: ReaderPrefs) => {
     setFontSize(next.fontSize);
     updateReaderPrefs(next);
@@ -246,18 +269,6 @@ export default function ChapterReadView({
         autoAbortRef.current.abort();
         autoAbortRef.current = null;
       }
-      if (prewarmAbortRef.current) {
-        prewarmAbortRef.current.abort();
-        prewarmAbortRef.current = null;
-      }
-      if (prewarmStateRef.current) {
-        prewarmStateRef.current.controller.abort();
-        prewarmStateRef.current = null;
-      }
-      if (nextChapterPrefetchAbortRef.current) {
-        nextChapterPrefetchAbortRef.current.abort();
-        nextChapterPrefetchAbortRef.current = null;
-      }
       if (translateAbortRef.current) {
         translateAbortRef.current.abort();
         translateAbortRef.current = null;
@@ -279,10 +290,14 @@ export default function ChapterReadView({
   const [hasTranslated, setHasTranslated] = useState(false);
   const [failedMangaPages, setFailedMangaPages] = useState<Record<number, boolean>>({});
   const [mangaImgRetrySeed, setMangaImgRetrySeed] = useState<Record<number, number>>({});
+
+  // [V37-M10] Xóa trạng thái ảnh lỗi cũ khi chuyển chế độ xem (Bản dịch AI / Bản gốc / So sánh) hoặc đổi ngôn ngữ
+  useEffect(() => {
+    setFailedMangaPages({});
+  }, [mangaViewMode, autoMangaLang]);
   const previewTranslationsRef = useRef<Record<string, { title: string; content: string }>>({});
   const translateAbortRef = useRef<AbortController | null>(null);
   const translateSeqRef = useRef<number>(0);
-  const singlePageAbortMapRef = useRef<Map<number, AbortController>>(new Map());
   const prevActiveWordIdxRef = useRef<number>(-1);
   const lastTrackedHistoryRef = useRef<string>("");
   const userScrollLockUntilRef = useRef<number>(0);
@@ -296,23 +311,8 @@ export default function ChapterReadView({
       translateAbortRef.current.abort();
       translateAbortRef.current = null;
     }
-    if (autoAbortRef.current) {
-      autoAbortRef.current.abort();
-      autoAbortRef.current = null;
-    }
-    for (const ctrl of singlePageAbortMapRef.current.values()) {
-      ctrl.abort();
-    }
-    singlePageAbortMapRef.current.clear();
-
     setIsTranslating(false);
-    setIsAutoTranslatingManga(false);
-    setTranslatingPageIndices([]);
-    setAutoTranslatedMap({});
-    setChapterCacheByLang(cachedMangaByLang || {});
-    setAutoMangaLang(null);
-    setFailedMangaPages({});
-    setMangaImgRetrySeed({});
+    setRestoreNotice(null);
     setChaptersList(allChapters);
     setShowAllChaptersInList(false);
 
@@ -356,12 +356,17 @@ export default function ChapterReadView({
     }
 
     setCurrentContent(displayedText);
-    setCurrentTitle(chapter.title || "");
+    setCurrentTitle((chapter as {translatedTitle?:string}).translatedTitle || chapter.title || "");
   }, [chapter.id]);
 
   useEffect(() => {
-     const savedTheme = localStorage.getItem("lumina_theme");
-     if (savedTheme) setTheme(savedTheme);
+     const readDomTheme = () => {
+       const root = document.documentElement;
+       if (root.classList.contains("dark") || root.getAttribute("data-theme") === "dark") return "dark";
+       if (root.classList.contains("light") || root.getAttribute("data-theme") === "light") return "light";
+       return localStorage.getItem("lumina_theme") || "light";
+     };
+     setTheme(readDomTheme());
      const savedFontSize = localStorage.getItem("lumina_fontsize");
      if (savedFontSize) setFontSize(parseInt(savedFontSize));
 
@@ -369,17 +374,13 @@ export default function ChapterReadView({
        const detail = (e as CustomEvent).detail;
        const t = detail?.activeTheme || detail?.theme || "";
        if (t === "dark" || t === "light") setTheme(t);
-       else {
-         const docTheme = document.documentElement.getAttribute("data-theme");
-         if (docTheme === "dark" || docTheme === "light") setTheme(docTheme);
-       }
+       else setTheme(readDomTheme());
      };
      window.addEventListener("lumina-theme-change", handler);
      const obs = new MutationObserver(() => {
-       const dt = document.documentElement.getAttribute("data-theme");
-       if (dt === "dark" || dt === "light") setTheme(dt);
+       setTheme(readDomTheme());
      });
-     obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+     obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
      return () => { window.removeEventListener("lumina-theme-change", handler); obs.disconnect(); };
   }, []);
 
@@ -474,8 +475,10 @@ export default function ChapterReadView({
 
       if (scannedImages.length === 0) {
         toast.dismiss(toastId);
-        toast.warning("Không tìm thấy hình ảnh nào trong chương này.");
-        router.push(`/studio/${chapter.id}`);
+        toast.success("Đang mở Đạo diễn Truyện tranh AI cho chương tiểu thuyết này...");
+        router.push(
+          `/studio?mode=novel&storyId=${encodeURIComponent(novel.id)}&chapterId=${encodeURIComponent(chapter.id)}`
+        );
         return;
       }
 
@@ -630,20 +633,9 @@ export default function ChapterReadView({
     };
   }, [chapter.id, isManga]);
 
-  // ── Smart Resume ────────────────────────────────────────────────────────
+  // ── Smart Resume (đã hợp nhất qua useReadingProgressSync với neo ID + độ lệch tương đối an toàn cho cả Khách & Độc giả) ──
   useEffect(() => {
-    if (!isMounted.current) {
-      const key = `nebula_progress_${novel.id}_${chapter.id}`;
-      const saved = localStorage.getItem(key);
-      if (saved !== null) {
-        const idx = parseInt(saved);
-        setActiveParagraphIndex(idx);
-        setTimeout(() => {
-          document.getElementById(`p-${idx}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-        }, 800);
-      }
-      isMounted.current = true;
-    }
+    isMounted.current = true;
   }, [novel.id, chapter.id]);
 
   // ── Save Progress ───────────────────────────────────────────────────────
@@ -694,689 +686,137 @@ export default function ChapterReadView({
     };
   }, [chapter.id]);
 
-  // ── [V21-MangaPreTranslate] Tự động nạp bản dịch sẵn trên ổ đĩa (0ms, 0 tốn API):
-  //    Nếu độc giả mới chưa chọn ngôn ngữ (savedLang === "") mà Admin đã dịch sẵn Tiếng Việt ("vi") -> hiện bản dịch Việt NGAY LẬP TỨC 0ms!
-  //    Nếu người đọc đã chủ động chọn "auto" (Bản gốc) -> giữ nguyên bản gốc theo ý người đọc.
+  // The old chapter index contains URLs only. Resolve translations through the
+  // version-aware batch endpoint, including retries and changes to text layout.
   useEffect(() => {
-    if (!isManga || hasPublishedManga) return;
-    let savedLang = "";
-    try {
-      savedLang = localStorage.getItem("lumina_manga_last_lang") || "";
-    } catch {}
-    if (savedLang === "auto") return;
-    const targetLang =
-      savedLang ||
-      (cachedMangaByLang?.["vi"] && Object.keys(cachedMangaByLang["vi"]).length > 0 ? "vi" : "");
-    if (!targetLang) return;
-    const cachedForLang = cachedMangaByLang?.[targetLang];
-    if (!cachedForLang || Object.keys(cachedForLang).length === 0) return;
-
-    setAutoTranslatedMap({ ...cachedForLang });
-    setAutoMangaLang(targetLang);
-    setSelectedLang(targetLang);
-    setMangaViewMode("translated");
-  }, [chapter.id, isManga, hasPublishedManga]);
-
-  // ── Pre-Warm ngầm 4 trang đầu đúng theo ngôn ngữ bạn hay đọc (tái sử dụng thẳng khi bấm "Tự động dịch" -> 0.05-1.5s hiện ngay!) ──
-  useEffect(() => {
-    if (!isManga || !session?.user || mangaImages.length === 0) return;
-    const warmPages = mangaImages
-      .slice(0, 2)
-      .map((rawImg, idx) => {
-        const rawUrl = rawImg?.url ? rawImg.url : String(rawImg || "");
-        return rawUrl ? { pageIdx: idx, imageUrl: rawUrl } : null;
-      })
-      .filter(Boolean) as Array<{ pageIdx: number; imageUrl: string }>;
-    if (warmPages.length === 0) return;
-
-    const ac = new AbortController();
-    prewarmAbortRef.current = ac;
-    const timer = setTimeout(() => {
-      if (isAutoTranslatingManga || autoAbortRef.current) return;
-      let savedMangaLang = "";
-      try {
-        savedMangaLang = localStorage.getItem("lumina_manga_last_lang") || "";
-      } catch {}
-      const tgt =
-        savedMangaLang && savedMangaLang !== "auto"
-          ? savedMangaLang
-          : selectedLang && selectedLang !== "auto"
-          ? selectedLang
-          : "vi";
-      const existingCachedForTgt = cachedMangaByLang?.[tgt];
-      if (existingCachedForTgt && warmPages.every((p) => Boolean(existingCachedForTgt[p.pageIdx]))) {
-        return;
-      }
-      const style = getMangaTextStyle();
-      const prewarmKey = `${chapter.id}:${tgt}:${JSON.stringify(style)}`;
-      const entry = {
-        key: prewarmKey,
-        indices: warmPages.map((p) => p.pageIdx),
-        controller: ac,
-        settled: false,
-        resultMap: {} as Record<number, { finalUrl: string; bubbles?: any[] }>,
-        promise: Promise.resolve({} as Record<number, { finalUrl: string; bubbles?: any[] }>),
-      };
-      entry.promise = fetch("/api/manga/translate/scan-batch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: ac.signal,
-        body: JSON.stringify({
-          pages: warmPages,
-          sourceLang: "auto",
-          targetLang: tgt,
-          storyId: novel.id,
-          chapterId: chapter.id,
-          qualityMode: "fast",
-          forceRefresh: false,
-          textStyle: style,
-        }),
-      })
-        .then(async (res) => {
-          if (!res.ok) return {};
-          const data = await res.json();
-          const out: Record<number, { finalUrl: string; bubbles?: any[] }> = {};
-          for (const item of (Array.isArray(data?.results) ? data.results : [])) {
-            if (item && item.finalUrl) {
-              out[Number(item.pageIdx)] = { finalUrl: item.finalUrl, bubbles: item.bubbles };
-            }
-          }
-          entry.resultMap = out;
-          const cacheUrls: Record<number, string> = {};
-          for (const [k, v] of Object.entries(out)) {
-            if (v?.finalUrl) cacheUrls[Number(k)] = v.finalUrl;
-          }
-          if (Object.keys(cacheUrls).length > 0) {
-            mergeIntoChapterCache(tgt, cacheUrls);
-          }
-          return out;
-        })
-        .catch(() => ({}))
-        .finally(() => {
-          entry.settled = true;
-        });
-      prewarmStateRef.current = entry;
-    }, 1600);
-
-    return () => {
-      clearTimeout(timer);
-      ac.abort();
-      if (prewarmAbortRef.current === ac) prewarmAbortRef.current = null;
-      if (prewarmStateRef.current?.controller === ac) prewarmStateRef.current = null;
-    };
-  }, [chapter.id, isManga, Boolean(session?.user)]);
-
-  // ── Dịch đón đầu 4 trang đầu Chương tiếp theo khi người đọc cuộn qua 65% chương (0 giây chờ khi sang chương sau!) ──
-  useEffect(() => {
-    if (
-      !isManga ||
-      !session?.user ||
-      !autoMangaLang ||
-      autoMangaLang === "auto" ||
-      isAutoTranslatingManga ||
-      !nextChapter?.id ||
-      !nextChapterPreviewImages ||
-      nextChapterPreviewImages.length === 0
-    ) {
-      return;
-    }
-
-    const prefetchKey = `${nextChapter.id}:${autoMangaLang}`;
-    if (prefetchedNextKeyRef.current === prefetchKey) return;
-
-    const triggerPrefetchIfReady = () => {
-      if (prefetchedNextKeyRef.current === prefetchKey) return;
-      const el = document.documentElement;
-      const scrollable = el.scrollHeight - el.clientHeight;
-      if (scrollable <= 0) return;
-      const ratio = el.scrollTop / scrollable;
-      if (ratio < 0.65) return;
-
-      prefetchedNextKeyRef.current = prefetchKey;
-      if (nextChapterPrefetchAbortRef.current) {
-        nextChapterPrefetchAbortRef.current.abort();
-      }
-      const ac = new AbortController();
-      nextChapterPrefetchAbortRef.current = ac;
-      const payloadPages = nextChapterPreviewImages.slice(0, 5).map((url, idx) => ({
-        pageIdx: idx,
-        imageUrl: url,
-      }));
-      fetch("/api/manga/translate/scan-batch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: ac.signal,
-        body: JSON.stringify({
-          pages: payloadPages,
-          sourceLang: "auto",
-          targetLang: autoMangaLang,
-          storyId: novel.id,
-          chapterId: nextChapter.id,
-          qualityMode: "fast",
-          forceRefresh: false,
-          textStyle: getMangaTextStyle(),
-        }),
-      }).catch(() => {});
-    };
-
-    window.addEventListener("scroll", triggerPrefetchIfReady, { passive: true });
-    triggerPrefetchIfReady();
-    return () => {
-      window.removeEventListener("scroll", triggerPrefetchIfReady);
-    };
-  }, [
-    isManga,
-    Boolean(session?.user),
-    autoMangaLang,
-    isAutoTranslatingManga,
-    nextChapter?.id,
-    nextChapterPreviewImages,
-    novel.id,
-  ]);
-
-  const handleStopAutoTranslateManga = () => {
-    if (autoAbortRef.current) {
-      autoAbortRef.current.abort();
-      autoAbortRef.current = null;
-    }
+    setScanSession(null);
+    setShowMangaDubbing(false);
     setIsAutoTranslatingManga(false);
     setTranslatingPageIndices([]);
-    toast.info("Đã dừng tự động dịch chương truyện tranh.");
+    setFailedMangaPages({});
+    setMangaImgRetrySeed({});
+    setMangaViewMode(hasPublishedManga ? "translated" : "original");
+    mangaResumeStateRef.current = null;
+    if (isManga && !hasPublishedManga) {
+      try {
+        const saved = localStorage.getItem("lumina_manga_last_lang");
+        if (saved && SUPPORTED_LANGUAGES.some(lang => lang.code === saved)) setSelectedLang(saved);
+      } catch {}
+    }
+    return () => {
+      autoAbortRef.current?.abort();
+      autoAbortRef.current = null;
+    };
+  }, [mangaSource,isManga,hasPublishedManga]);
+
+  const handleStopAutoTranslateManga = () => {
+    autoAbortRef.current?.abort();
+    autoAbortRef.current = null;
+    mangaResumeStateRef.current = null;
+    setIsAutoTranslatingManga(false);
+    setTranslatingPageIndices([]);
+    if (isAutoTranslatingManga) toast.info("Đã dừng tự động dịch chương truyện tranh.");
   };
 
-  const handleRetranslateSinglePage = async (pageIdx: number) => {
-    const rawImg = mangaImages[pageIdx];
-    const rawUrl = rawImg?.url ? rawImg.url : String(rawImg || "");
-    if (!rawUrl) return;
-    if (!session?.user) {
-      toast.error("Vui lòng đăng nhập để dùng tính năng dịch truyện tranh AI.");
-      router.push("/login");
-      return;
-    }
-
-    const targetLang = (autoMangaLang && autoMangaLang !== "auto")
-      ? autoMangaLang
-      : (selectedLang && selectedLang !== "auto" ? selectedLang : "vi");
-
-    // [V18-GĐ3] AbortController cho Dịch lại 1 trang (chống ghi đè khi đổi chương/ngôn ngữ/spam click)
-    const prevCtrl = singlePageAbortMapRef.current.get(pageIdx);
-    if (prevCtrl) prevCtrl.abort();
-    const pageAc = new AbortController();
-    singlePageAbortMapRef.current.set(pageIdx, pageAc);
-
-    setTranslatingPageIndices((prev) => (prev.includes(pageIdx) ? prev : [...prev, pageIdx]));
-    setMangaViewMode("translated");
-    setAutoMangaLang(targetLang);
-
-    try {
-      const res = await fetch("/api/manga/translate/scan-page", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: pageAc.signal,
-        body: JSON.stringify({
-          imageUrl: rawUrl,
-          sourceLang: "auto",
-          targetLang,
-          storyId: novel.id,
-          chapterId: chapter.id,
-          pageIdx,
-          qualityMode: "fast",
-          forceRefresh: true,
-          textStyle: getMangaTextStyle(),
-        }),
-      });
-      if (pageAc.signal.aborted) return;
-      if (res.ok) {
-        const data = await res.json();
-        if (pageAc.signal.aborted) return;
-        if (data.finalUrl) {
-          const bustUrl = `${data.finalUrl}${data.finalUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
-          setAutoTranslatedMap((prev) => ({ ...prev, [pageIdx]: bustUrl }));
-          mergeIntoChapterCache(targetLang, { [pageIdx]: data.finalUrl });
-          toast.success(`Đã quét & dịch lại Trang ${pageIdx + 1} (${data.bubbles?.length || 0} bóng thoại)!`);
-        } else {
-          toast.warning(`Trang ${pageIdx + 1} không phát hiện khung thoại mới.`);
-        }
-      } else {
-        const err = await res.json().catch(() => ({}));
-        toast.error(err.message || `Không thể dịch lại Trang ${pageIdx + 1}.`);
-      }
-    } catch (err: any) {
-      if (err?.name === "AbortError" || pageAc.signal.aborted) return;
-      toast.error(`Lỗi kết nối khi dịch lại Trang ${pageIdx + 1}.`);
-    } finally {
-      if (singlePageAbortMapRef.current.get(pageIdx) === pageAc) {
-        singlePageAbortMapRef.current.delete(pageIdx);
-      }
-      setTranslatingPageIndices((prev) => prev.filter((x) => x !== pageIdx));
-    }
-  };
-
-  const handleStartAutoTranslateManga = async (langOverride?: string, forceRestyle = false) => {
+  const handleStartAutoTranslateManga = async (langOverride?: string, forceRestyle = false, retryPage?: number, resume = false) => {
     if (!isManga) return;
     if (!session?.user) {
-      toast.error("Vui lòng đăng nhập để dùng tính năng Tự động dịch truyện tranh!");
+      toast.error("Vui lòng đăng nhập để dùng tính năng dịch truyện tranh AI.");
       return;
     }
-    if (mangaImages.length === 0) {
+    if (!mangaImages.length) {
       toast.warning("Chương này chưa có hình ảnh để dịch.");
       return;
     }
 
-    const targetLang = (langOverride || selectedLang || "vi") === "auto" ? "vi" : (langOverride || selectedLang || "vi");
-    try {
-      localStorage.setItem("lumina_manga_last_lang", targetLang);
-    } catch {}
-    const langLabel = SUPPORTED_LANGUAGES.find((l) => l.code === targetLang)?.name || targetLang.toUpperCase();
-    const activeStyle = getMangaTextStyle();
-
-    // Khóa cứng thứ tự đầu chương: nếu đang ở gần đầu chương (scrollY < 350) -> LUÔN bắt đầu từ Trang 1 (index 0)!
-    // Chỉ dò vị trí giữa chương khi đã cuộn sâu >= 350px VÀ chỉ xét ảnh đã tải đủ chiều cao (>= 150px) để không bao giờ đẩy Trang 1-4 xuống cuối!
-    let startIdx = 0;
-    try {
-      if (window.scrollY >= 350) {
-        const pageEls = Array.from(document.querySelectorAll<HTMLElement>("[data-manga-page-idx]"));
-        for (const el of pageEls) {
-          const rect = el.getBoundingClientRect();
-          if (rect.height >= 150 && rect.bottom >= 140) {
-            startIdx = Number(el.dataset.mangaPageIdx) || 0;
-            break;
-          }
-        }
-      }
-    } catch {}
-
-    // Kiểm tra xem luồng Pre-Warm Trang 1-3 có khớp đúng chương + ngôn ngữ + kiểu chữ không -> TÁI SỬ DỤNG luôn, không hủy bỏ lãng phí!
-    const prewarmKey = `${chapter.id}:${targetLang}:${JSON.stringify(activeStyle)}`;
-    const reusablePrewarm =
-      !forceRestyle &&
-      startIdx === 0 &&
-      prewarmStateRef.current &&
-      prewarmStateRef.current.key === prewarmKey
-        ? prewarmStateRef.current
-        : null;
-
-    if (!reusablePrewarm) {
-      if (prewarmAbortRef.current) {
-        prewarmAbortRef.current.abort();
-        prewarmAbortRef.current = null;
-      }
-      if (prewarmStateRef.current) {
-        prewarmStateRef.current.controller.abort();
-        prewarmStateRef.current = null;
-      }
-    }
-    if (nextChapterPrefetchAbortRef.current) {
-      nextChapterPrefetchAbortRef.current.abort();
-      nextChapterPrefetchAbortRef.current = null;
-    }
-    if (autoAbortRef.current) {
-      autoAbortRef.current.abort();
-    }
+    const selected = langOverride || selectedLang || "vi";
+    const targetLang = selected === "auto" ? "vi" : selected;
+    const textStyle = getMangaTextStyle();
+    const style = JSON.stringify(textStyle);
+    const reuseOtherPages = (retryPage !== undefined || resume) && activeScan?.lang === targetLang && activeScan.style === style;
+    const pages: Record<number,ReaderMangaPage> = reuseOtherPages ? {...activeScan.pages} : {};
     const controller = new AbortController();
+    autoAbortRef.current?.abort();
     autoAbortRef.current = controller;
-
-    // Nếu đổi sang ngôn ngữ khác hoặc áp dụng kiểu chữ mới thì làm mới bản đồ trang đã dịch;
-    // đồng thời tái sử dụng ngay các trang đã có sẵn trong chỉ mục cache của ngôn ngữ mục tiêu (0ms, 0 gọi AI!)
-    const cachedForTarget = !forceRestyle ? chapterCacheByLang[targetLang] || {} : {};
-    const existingMap: Record<number, string> =
-      !forceRestyle && autoMangaLang === targetLang
-        ? { ...cachedForTarget, ...autoTranslatedMap }
-        : { ...cachedForTarget };
-    const prewarmInstantUpdates: Record<number, string> = { ...cachedForTarget };
-    if (reusablePrewarm && reusablePrewarm.settled) {
-      for (const [idxStr, item] of Object.entries(reusablePrewarm.resultMap)) {
-        const pIdx = Number(idxStr);
-        if (item?.finalUrl && !existingMap[pIdx]) {
-          existingMap[pIdx] = item.finalUrl;
-          prewarmInstantUpdates[pIdx] = item.finalUrl;
-        }
-      }
-    }
-    if (forceRestyle || autoMangaLang !== targetLang) {
-      setAutoTranslatedMap(prewarmInstantUpdates);
-    } else if (Object.keys(prewarmInstantUpdates).length > 0) {
-      setAutoTranslatedMap((prev) => ({ ...prewarmInstantUpdates, ...prev }));
-    }
-    setAutoMangaLang(targetLang);
+    const current = () => !controller.signal.aborted && autoAbortRef.current === controller;
+    mangaResumeStateRef.current = null;
+    try { localStorage.setItem("lumina_manga_last_lang", targetLang); } catch {}
+    if (retryPage !== undefined) delete pages[retryPage];
+    const publish = () => setScanSession({source:mangaSource,lang:targetLang,style,pages:{...pages}});
+    publish();
+    setFailedMangaPages({});
+    setMangaImgRetrySeed({});
+    setShowMangaDubbing(false);
     setSelectedLang(targetLang);
-    setIsAutoTranslatingManga(true);
     setMangaViewMode("translated");
+    setIsAutoTranslatingManga(true);
 
-    const orderedIndices: number[] = [];
-    for (let i = startIdx; i < mangaImages.length; i++) orderedIndices.push(i);
-    for (let i = 0; i < startIdx; i++) orderedIndices.push(i);
-
-    const pendingIndices = orderedIndices.filter((i) => !existingMap[i]);
-    const alreadyDone = mangaImages.length - pendingIndices.length;
-    setAutoProgress({ done: alreadyDone, total: mangaImages.length, failed: 0 });
-
-    if (pendingIndices.length === 0) {
-      setIsAutoTranslatingManga(false);
-      toast.success(`Toàn bộ ${mangaImages.length} trang đã sẵn sàng bằng ${langLabel}!`);
-      return;
-    }
-
-    toast.info(
-      forceRestyle
-        ? `Đang áp dụng kiểu chữ mới cho ${pendingIndices.length} trang (${langLabel})...`
-        : startIdx === 0
-        ? `Đang tự động dịch ${pendingIndices.length} trang sang ${langLabel} (ưu tiên từ Trang 1)...`
-        : `Đang tự động dịch ${pendingIndices.length} trang sang ${langLabel} (ưu tiên từ Trang ${startIdx + 1})...`
-    );
-
-    let doneCount = alreadyDone;
-    let failCount = 0;
-    const failedIndices: number[] = [];
-    let rollingContext = "";
-
-    const scanOnce = async (rawUrl: string, forceRefresh: boolean, pageIdx?: number) => {
-      const res = await fetch("/api/manga/translate/scan-page", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          imageUrl: rawUrl,
-          sourceLang: "auto",
-          targetLang,
-          storyId: novel.id,
-          chapterId: chapter.id,
-          pageIdx,
-          qualityMode: "fast",
-          prevContext: rollingContext,
-          forceRefresh,
-          textStyle: activeStyle,
-        }),
-      });
-      if (!res.ok) return null;
-      return await res.json();
-    };
-
-    const waitMs = (ms: number) =>
-      new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, ms);
-        controller.signal.addEventListener("abort", () => {
-          clearTimeout(t);
-          resolve();
-        }, { once: true });
-      });
-
-    const processSinglePage = async (pageIdx: number) => {
-      const rawImg = mangaImages[pageIdx];
-      const rawUrl = rawImg?.url ? rawImg.url : String(rawImg || "");
-      if (!rawUrl) return;
-
-      setTranslatingPageIndices((prev) => (prev.includes(pageIdx) ? prev : [...prev, pageIdx]));
-      try {
-        // Lần 1 dùng cache thông minh; nếu finalUrl bị null -> chờ 1.2s tránh nghẽn 503 rồi Auto-Retry với forceRefresh: true!
-        let data = await scanOnce(rawUrl, false, pageIdx);
-        if (!controller.signal.aborted && (!data || !data.finalUrl)) {
-          await waitMs(1200);
-          if (!controller.signal.aborted) {
-            data = await scanOnce(rawUrl, true, pageIdx);
-          }
-        }
-
-        if (data && data.finalUrl) {
-          const finalUrlOut = forceRestyle
-            ? `${data.finalUrl}${data.finalUrl.includes("?") ? "&" : "?"}t=${Date.now()}`
-            : data.finalUrl;
-          setAutoTranslatedMap((prev) => ({ ...prev, [pageIdx]: finalUrlOut }));
-          if (!forceRestyle) {
-            mergeIntoChapterCache(targetLang, { [pageIdx]: data.finalUrl });
-          }
-          if (Array.isArray(data.bubbles) && data.bubbles.length > 0) {
-            const lines = data.bubbles
-              .map((b: any) => b.translatedText)
-              .filter(Boolean)
-              .slice(-3)
-              .join(" | ");
-            if (lines) rollingContext = lines;
-          }
-          doneCount++;
-        } else {
-          failCount++;
-          failedIndices.push(pageIdx);
-        }
-      } catch (err: any) {
-        if (err?.name === "AbortError") return;
-        failCount++;
-        failedIndices.push(pageIdx);
-      } finally {
-        setTranslatingPageIndices((prev) => prev.filter((x) => x !== pageIdx));
-        setAutoProgress({ done: doneCount, total: mangaImages.length, failed: failCount });
+    const firstVisible = window.scrollY >= 350
+      ? Array.from(document.querySelectorAll<HTMLElement>("[data-manga-page-idx]"))
+        .find(el => el.getBoundingClientRect().height >= 150 && el.getBoundingClientRect().bottom >= 140)
+      : null;
+    const start = Number(firstVisible?.dataset.mangaPageIdx) || 0;
+    const indices = retryPage !== undefined && (!activeScan || reuseOtherPages)
+      ? [retryPage] : mangaImages.map((_,i) => (start+i) % mangaImages.length).filter(i=>!pages[i]?.url);
+    let context = retryPage !== undefined && reuseOtherPages ? activeScan.pages[retryPage]?.context ?? "" : "";
+    if (forceRestyle) toast.info("Đang kiểm tra ảnh gốc và dàn lại chữ...");
+    const scan = async (batch: number[], prevContext: string) => {
+      setTranslatingPageIndices(batch);
+      const result = await scanReaderPages({
+        storyId:novel.id, chapterId:chapter.id, targetLang, textStyle, prevContext,
+        pages:batch.map(pageIdx=>({pageIdx,imageUrl:mangaImages[pageIdx]?.url || String(mangaImages[pageIdx] || "")})),
+      },controller.signal);
+      if (!current() || !result) return;
+      Object.assign(pages,result);
+      publish();
+      for (const index of batch) {
+        const lines = result[index]?.bubbles.map(b => b?.translatedText).filter(Boolean).slice(-3);
+        if (lines?.length) context = lines.join(" | ");
       }
     };
-
-    const processBatchPages = async (batchIndices: number[]) => {
-      const payloadPages = batchIndices
-        .map((pageIdx) => {
-          const rawImg = mangaImages[pageIdx];
-          const rawUrl = rawImg?.url ? rawImg.url : String(rawImg || "");
-          return rawUrl ? { pageIdx, imageUrl: rawUrl } : null;
-        })
-        .filter(Boolean) as Array<{ pageIdx: number; imageUrl: string }>;
-
-      if (payloadPages.length === 0) return;
-
-      const idxList = payloadPages.map((p) => p.pageIdx);
-      setTranslatingPageIndices((prev) => Array.from(new Set([...prev, ...idxList])));
-      try {
-        const res = await fetch("/api/manga/translate/scan-batch", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: controller.signal,
-          body: JSON.stringify({
-            pages: payloadPages,
-            sourceLang: "auto",
-            targetLang,
-            storyId: novel.id,
-            chapterId: chapter.id,
-            qualityMode: "fast",
-            prevContext: rollingContext,
-            forceRefresh: false,
-            textStyle: activeStyle,
-          }),
-        });
-
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const batchData = await res.json();
-        const resList: any[] = Array.isArray(batchData?.results) ? batchData.results : [];
-        const byPage = new Map<number, any>(resList.map((r) => [Number(r.pageIdx), r]));
-
-        const updates: Record<number, string> = {};
-        const cleanCacheUpdates: Record<number, string> = {};
-        for (const pIdx of idxList) {
-          const item = byPage.get(pIdx);
-          if (item && item.finalUrl) {
-            updates[pIdx] = forceRestyle
-              ? `${item.finalUrl}${item.finalUrl.includes("?") ? "&" : "?"}t=${Date.now()}`
-              : item.finalUrl;
-            if (!forceRestyle) {
-              cleanCacheUpdates[pIdx] = item.finalUrl;
-            }
-            if (Array.isArray(item.bubbles) && item.bubbles.length > 0) {
-              const lines = item.bubbles
-                .map((b: any) => b.translatedText)
-                .filter(Boolean)
-                .slice(-3)
-                .join(" | ");
-              if (lines) rollingContext = lines;
-            }
-            doneCount++;
-          } else {
-            failCount++;
-            failedIndices.push(pIdx);
-          }
-        }
-        if (Object.keys(updates).length > 0) {
-          setAutoTranslatedMap((prev) => ({ ...prev, ...updates }));
-        }
-        if (Object.keys(cleanCacheUpdates).length > 0) {
-          mergeIntoChapterCache(targetLang, cleanCacheUpdates);
-        }
-      } catch (err: any) {
-        if (err?.name === "AbortError") return;
-        // Fallback an toàn từng trang nếu gọi batch gặp sự cố
-        for (const pIdx of idxList) {
-          if (controller.signal.aborted) break;
-          await processSinglePage(pIdx);
-        }
-      } finally {
-        setTranslatingPageIndices((prev) => prev.filter((x) => !idxList.includes(x)));
-        setAutoProgress({ done: doneCount, total: mangaImages.length, failed: failCount });
+    // One batch at a time. The first two visible pages have priority.
+    while (indices.length && current()) {
+      const prior = activeScan?.lang === targetLang ? activeScan.pages : undefined;
+      const before = prior?.[indices[0]]?.context ?? context;
+      const limit = indices.length === mangaImages.length ? 2 : 4;
+      const batch = [indices.shift()!];
+      // Restyling and retries must preserve the original per-page translation context.
+      while (indices.length && batch.length < limit && (prior?.[indices[0]]?.context ?? context) === before) {
+        batch.push(indices.shift()!);
       }
-    };
-
-    // V13 Native CUDA 1-Wave 5-Pool (< 10 giây trọn 24-30 trang) + Ưu tiên 5 ảnh đầu hiện ngay (~2.5-3.5s):
-    // - Nếu Pre-Warm 5 ảnh đầu đang bay về -> nhận thẳng kết quả đó đồng thời bắn song song 5 luồng cho các trang còn lại.
-    // - Nếu dịch mới / đổi ngôn ngữ -> Lô #1 gồm ĐÚNG 5 ảnh đầu (Trang 1-5) chạy trước 120ms trên bể Gemini nhanh nhất (~2.5-3.5s đọc ngay dù xem bìa hay lướt qua bìa!),
-    //   4 luồng còn lại bắn ĐỒNG THỜI (5-6 ảnh/lưới 3x2) trên 4 bể Gemini độc lập -> trọn 24-30 trang xong trong ĐÚNG 1 ĐỢT duy nhất (< 10s, 0% lỗi 429)!
-    const inFlightPrewarmIndices =
-      reusablePrewarm && !reusablePrewarm.settled
-        ? reusablePrewarm.indices.filter((idx) => pendingIndices.includes(idx))
-        : [];
-    const inFlightSet = new Set<number>(inFlightPrewarmIndices);
-    const workerPendingIndices = pendingIndices.filter((idx) => !inFlightSet.has(idx));
-
-    const hasTopAlreadyHandled =
-      inFlightPrewarmIndices.length > 0 || Object.keys(prewarmInstantUpdates).length > 0;
-
-    let wCursor = 0;
-    // V14.2 Instant Lead Wave: Lô #1 gọn ĐÚNG 2 ảnh đầu đang hiện trên màn hình (Trang 1-2 -> hiện tức thì chỉ ~2.0-2.8s, 0 cảm giác delay!),
-    // đồng thời 5 luồng nền (mỗi lô 4-5 trang) bắn ngay sau 80ms trên 10 bể Gemini siêu tốc -> kéo trọn cả khúc chương về liền mạch!
-    const firstBatch: number[] =
-      !hasTopAlreadyHandled && workerPendingIndices.length > 0
-        ? workerPendingIndices.slice(0, 2)
-        : [];
-    wCursor += firstBatch.length;
-
-    const restCount = workerPendingIndices.length - wCursor;
-    const restBatchSize = restCount > 24 ? 5 : 4;
-    const remainingBatches: number[][] = [];
-    while (wCursor < workerPendingIndices.length) {
-      remainingBatches.push(workerPendingIndices.slice(wCursor, wCursor + restBatchSize));
-      wCursor += restBatchSize;
-    }
-
-    let batchCursor = 0;
-    const batchWorker = async () => {
-      while (!controller.signal.aborted) {
-        const bPos = batchCursor++;
-        if (bPos >= remainingBatches.length) break;
-        await processBatchPages(remainingBatches[bPos]);
-      }
-    };
-
-    const parallelTasks: Promise<void>[] = [];
-
-    if (reusablePrewarm && inFlightPrewarmIndices.length > 0 && !controller.signal.aborted) {
-      setTranslatingPageIndices((prev) => Array.from(new Set([...prev, ...inFlightPrewarmIndices])));
-      parallelTasks.push(
-        (async () => {
-          try {
-            const resMap = await reusablePrewarm.promise;
-            if (controller.signal.aborted) return;
-            const updates: Record<number, string> = {};
-            const missed: number[] = [];
-            for (const pIdx of inFlightPrewarmIndices) {
-              const item = resMap[pIdx];
-              if (item && item.finalUrl) {
-                updates[pIdx] = item.finalUrl;
-                if (Array.isArray(item.bubbles) && item.bubbles.length > 0) {
-                  const lines = item.bubbles
-                    .map((b: any) => b.translatedText)
-                    .filter(Boolean)
-                    .slice(-3)
-                    .join(" | ");
-                  if (lines) rollingContext = lines;
-                }
-                doneCount++;
-              } else {
-                missed.push(pIdx);
-              }
-            }
-            if (Object.keys(updates).length > 0) {
-              setAutoTranslatedMap((prev) => ({ ...prev, ...updates }));
-            }
-            setAutoProgress({ done: doneCount, total: mangaImages.length, failed: failCount });
-            for (const mIdx of missed) {
-              if (controller.signal.aborted) break;
-              await processSinglePage(mIdx);
-            }
-          } finally {
-            setTranslatingPageIndices((prev) => prev.filter((x) => !inFlightSet.has(x)));
-          }
-        })()
-      );
-    }
-
-    // [V23-LongChapterSmooth] Ưu tiên tuyệt đối Trang 1-2 (firstBatch) độc chiếm GPU & AI (~2.5-4s hiện ngay),
-    // sau đó mới thả tối đa 2-3 luồng nền (không bắn dồn 6 luồng cùng lúc làm nghẽn LaMa GPU 34s và 429 Groq!)
-    if (firstBatch.length > 0 && !controller.signal.aborted) {
-      await processBatchPages(firstBatch);
-    }
-
-    const maxBgWorkers = restCount > 24 ? 2 : 3;
-    const workerCount = Math.min(maxBgWorkers, remainingBatches.length);
-    for (let w = 0; w < workerCount; w++) {
-      parallelTasks.push(
-        (async () => {
-          if (w > 0 && !controller.signal.aborted) {
-            await waitMs(w * 250);
-          }
-          await batchWorker();
-        })()
-      );
-    }
-
-    if (parallelTasks.length > 0 && !controller.signal.aborted) {
-      await Promise.all(parallelTasks);
-    }
-
-    // Lượt quét vét cuối chương (End-of-Chapter Sweep): tự thử lại tuần tự 1-1 cho mọi trang lỡ sót (đưa 85-90% lên 100%!)
-    if (!controller.signal.aborted && failedIndices.length > 0) {
-      await waitMs(1400);
-      for (const pageIdx of failedIndices) {
-        if (controller.signal.aborted) break;
-        const rawImg = mangaImages[pageIdx];
-        const rawUrl = rawImg?.url ? rawImg.url : String(rawImg || "");
-        if (!rawUrl) continue;
-        setTranslatingPageIndices((prev) => (prev.includes(pageIdx) ? prev : [...prev, pageIdx]));
-        try {
-          const data = await scanOnce(rawUrl, true);
-          if (data && data.finalUrl) {
-            setAutoTranslatedMap((prev) => ({ ...prev, [pageIdx]: data.finalUrl }));
-            doneCount++;
-            failCount = Math.max(0, failCount - 1);
-          }
-        } catch {
-          // giữ failCount
-        } finally {
-          setTranslatingPageIndices((prev) => prev.filter((x) => x !== pageIdx));
-          setAutoProgress({ done: doneCount, total: mangaImages.length, failed: failCount });
-        }
+      await scan(batch,before);
+      if (!current()) return;
+      const missing = batch.filter(i => pages[i]?.status === "FAILED");
+      if (missing.length && retryPage === undefined && navigator.onLine) {
+        await new Promise(resolve => setTimeout(resolve,1200));
+        if (!current()) return;
+        await scan(missing,before);
       }
     }
-
-    if (!controller.signal.aborted) {
-      setIsAutoTranslatingManga(false);
-      setTranslatingPageIndices([]);
-      if (failCount === 0) {
-        mangaResumeStateRef.current = null;
-        toast.success(`Hoàn tất tự động dịch ${doneCount}/${mangaImages.length} trang sang ${langLabel}!`);
-      } else {
-        toast.warning(`Đã dịch xong ${doneCount}/${mangaImages.length} trang (${failCount} trang lỗi nhẹ — bạn có thể bấm Dịch lại ngay trên trang đó).`);
-      }
+    if (!current()) return;
+    autoAbortRef.current = null;
+    setIsAutoTranslatingManga(false);
+    setTranslatingPageIndices([]);
+    const done = Object.values(pages).filter(p => p.url).length;
+    if (done === mangaImages.length) {
+      toast.success(`Đã xử lý ${done}/${mangaImages.length} trang. Hãy đối chiếu chữ và số với bản gốc.`);
+    } else if (retryPage !== undefined && pages[retryPage]?.url) {
+      toast.success(`Đã xử lý trang ${retryPage + 1}.`);
+    } else {
+      toast.warning(`Đã xử lý ${done}/${mangaImages.length} trang. Các trang chưa xong giữ bản gốc để bạn thử lại.`);
     }
   };
+
+  const handleRetranslateSinglePage = (pageIdx:number) =>
+    handleStartAutoTranslateManga(autoMangaLang || selectedLang,false,pageIdx);
+
+  const resumeManga = useEffectEvent((lang:string) => handleStartAutoTranslateManga(lang,false,undefined,true));
 
   // [V19-MobileResume] Tự nối lại tiến độ dịch Manga khi mở lại màn hình điện thoại (không dịch lại trang đã xong)
   useEffect(() => {
     if (!isManga || mangaImages.length === 0) return;
 
+    let resumeTimer:number | undefined;
     const tryResumeInterruptedManga = () => {
       const pending = mangaResumeStateRef.current;
       if (!pending || isResumingMangaRef.current) return;
@@ -1388,7 +828,7 @@ export default function ChapterReadView({
       }
       mangaResumeStateRef.current = null;
       isResumingMangaRef.current = true;
-      window.setTimeout(async () => {
+      resumeTimer = window.setTimeout(async () => {
         try {
           if (
             document.visibilityState !== "visible" ||
@@ -1397,9 +837,8 @@ export default function ChapterReadView({
           ) {
             return;
           }
-          const doneNow = autoTranslatedCountRef.current;
-          toast.info(`Đã kết nối lại — tiếp tục dịch từ trang ${doneNow + 1}/${mangaImages.length}...`);
-          await handleStartAutoTranslateManga(pending.lang, false);
+          toast.info("Đã kết nối lại, đang xử lý các trang còn thiếu.");
+          await resumeManga(pending.lang);
         } finally {
           isResumingMangaRef.current = false;
         }
@@ -1421,8 +860,10 @@ export default function ChapterReadView({
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", tryResumeInterruptedManga);
+      window.clearTimeout(resumeTimer);
+      isResumingMangaRef.current = false;
     };
-  }, [isManga, mangaImages.length, chapter.id]);
+  }, [isManga, mangaImages.length, mangaSource, autoMangaLang, readerPrefs, currentUserId]);
 
   const handleSelectLanguage = async (targetLang: string) => {
     setIsLangDropdownOpen(false);
@@ -1435,38 +876,17 @@ export default function ChapterReadView({
           localStorage.setItem("lumina_manga_last_lang", "auto");
         } catch {}
         handleStopAutoTranslateManga();
+        setScanSession(null);
+        setShowMangaDubbing(false);
         setMangaViewMode("original");
         toast.info("Đã chuyển về bản gốc của truyện tranh.");
       } else {
-        const cachedFull = chapterCacheByLang[targetLang];
-        if (
-          cachedFull &&
-          mangaImages.length > 0 &&
-          Object.keys(cachedFull).length >= mangaImages.length
-        ) {
-          if (autoAbortRef.current) {
-            autoAbortRef.current.abort();
-            autoAbortRef.current = null;
-          }
-          try {
-            localStorage.setItem("lumina_manga_last_lang", targetLang);
-          } catch {}
-          setIsAutoTranslatingManga(false);
-          setTranslatingPageIndices([]);
-          setAutoTranslatedMap({ ...cachedFull });
-          setAutoMangaLang(targetLang);
-          setSelectedLang(targetLang);
-          setMangaViewMode("translated");
-          const label = SUPPORTED_LANGUAGES.find((l) => l.code === targetLang)?.name || targetLang.toUpperCase();
-          toast.success(`Đã mở tức thì bản dịch ${label} (0s)!`);
-        } else {
-          await handleStartAutoTranslateManga(targetLang);
-        }
+        await handleStartAutoTranslateManga(targetLang);
       }
       return;
     }
 
-    if (targetLang === selectedLang && (targetLang === 'auto' || (hasTranslated && Boolean(translationsCache.current[targetLang]))) && !isTranslating) {
+    if (targetLang === selectedLang && targetLang === 'auto' && !isTranslating) {
       return;
     }
 
@@ -1494,19 +914,6 @@ export default function ChapterReadView({
       return;
     }
 
-    if (translationsCache.current[targetLang]) {
-      setIsTranslating(false);
-      const cached = translationsCache.current[targetLang];
-      setSelectedLang(targetLang);
-      setCurrentContent(cached.content);
-      setCurrentTitle(cached.title);
-      setChaptersList(prev => prev.map(c => 
-        c.id === chapter.id ? { ...c, title: cached.title } : c
-      ));
-      setHasTranslated(true);
-      return;
-    }
-
     await handleTranslate(targetLang);
   };
 
@@ -1519,23 +926,15 @@ export default function ChapterReadView({
     const ac = new AbortController();
     translateAbortRef.current = ac;
 
-    // Lưu backup nội dung hiện tại để khôi phục nếu dịch lỗi
-    const contentBackup = currentContent;
-    const titleBackup = currentTitle;
+    // Lưu backup nội dung hiện tại & ngôn ngữ đang chọn để khôi phục nếu dịch lỗi
+    const contentBackup = originalContentRef.current;
+    const titleBackup = originalTitleRef.current;
+    const langBackup = 'auto';
     
     try {
       setIsTranslating(true);
       setSelectedLang(targetLang);
-      // Nếu đã dịch ngầm sẵn đoạn mở đầu -> hiển thị ngay tức thì trong lúc phần còn lại stream ngầm phía sau!
-      const preview = previewTranslationsRef.current[targetLang];
-      if (preview && preview.content) {
-        setCurrentTitle(preview.title);
-        setCurrentContent(preview.content + "\n\n...");
-        setHasTranslated(true);
-      } else if (!hasTranslated) {
-        setCurrentContent("Đang tải bản dịch...");
-      }
-      
+      if (!hasTranslated) setCurrentContent("Đang tải bản dịch...");
       console.log(`Nebula: Initiating translation for chapter ${chapter.id} to ${targetLang}`);
       const response = await fetch(`/api/translation/translate/${chapter.id}`, {
         method: "POST",
@@ -1544,7 +943,7 @@ export default function ChapterReadView({
         body: JSON.stringify({
           targetLang,
           mode: useAiContext ? "ai" : "nmt",
-          force: useAiContext,
+          force: false,
           t: Date.now(),
         }),
       });
@@ -1576,7 +975,8 @@ export default function ChapterReadView({
       const decoder = new TextDecoder();
       let fullTranslation = "";
       let streamError = "";
-      let latestTitle = currentTitle;
+      let confirmed=false;
+      let translationProvider = "";
 
       // ═══ [V18-GĐ2] Carry-over NDJSON streamBuffer chống rớt dòng/đoạn văn khi TCP phân mảnh gói tin ═══
       if (reader) {
@@ -1592,7 +992,7 @@ export default function ChapterReadView({
               return;
             }
             if (data.status === "title_translated") {
-              latestTitle = data.title;
+              if (data.cached) translationProvider = "bộ nhớ đệm " + (data.mode === "ai" ? "AI" : "NMT");
               setCurrentTitle(data.title);
               setChaptersList((prev) =>
                 prev.map((c) => (c.id === chapter.id ? { ...c, title: data.title } : c))
@@ -1604,13 +1004,15 @@ export default function ChapterReadView({
               streamError = data.error;
               return;
             }
+            if(data.done===true && data.progress===100) confirmed=true;
+            if (data.done && data.mode && !data.cached) translationProvider = data.mode.toUpperCase();
             if (data.chunk) {
               if (!hasTranslated) setHasTranslated(true);
               fullTranslation += data.chunk;
               setCurrentContent(fullTranslation);
             }
           } catch {
-            console.warn("Nebula: Skipping invalid line", line.slice(0, 80));
+            streamError='Dữ liệu dịch bị gián đoạn.';
           }
         };
 
@@ -1641,12 +1043,17 @@ export default function ChapterReadView({
 
       if (reqId !== translateSeqRef.current || ac.signal.aborted) return;
 
+      if (!confirmed || !fullTranslation.trim()) streamError ||= 'Chưa nhận đủ bản dịch.';
+      if (streamError) {
+        setChaptersList(prev => prev.map(c => c.id === chapter.id ? {...c,title:titleBackup} : c));
+        setHasTranslated(false);
+        setCurrentContent(contentBackup);
+        setCurrentTitle(titleBackup);
+        setSelectedLang(langBackup);
+        toast.error(streamError+' Đang hiển thị bản gốc. Chọn lại ngôn ngữ để thử lại.');
+        return;
+      }
       if (fullTranslation.length > 0) {
-        translationsCache.current[targetLang] = {
-          title: latestTitle,
-          content: fullTranslation
-        };
-
         // Clear cached audio so the new translated text is fetched for playback
         try {
           Object.keys(sessionStorage).forEach(key => {
@@ -1656,16 +1063,12 @@ export default function ChapterReadView({
           });
         } catch {}
         const langName = SUPPORTED_LANGUAGES.find(l => l.code === targetLang)?.name || targetLang;
-        toast.success(`Đã dịch sang ${langName} thành công!`);
-      } else if (streamError) {
-        // Có lỗi và không có data → khôi phục nội dung cũ
-        setCurrentContent(contentBackup);
-        setCurrentTitle(titleBackup);
-        toast.error(`Dịch thất bại: ${streamError}`);
+        toast.success(`Đã dịch sang ${langName}${translationProvider ? " · " + translationProvider : ""}`);
       } else {
         // Không có lỗi nhưng cũng không có data
         setCurrentContent(contentBackup);
         setCurrentTitle(titleBackup);
+        setSelectedLang(langBackup);
         toast.error("Dữ liệu nhận được từ AI đang trống. Vui lòng thử lại.");
       }
     } catch (error: any) {
@@ -1673,10 +1076,13 @@ export default function ChapterReadView({
         return;
       }
       console.error("Nebula Critical Failure:", error);
-      toast.error("Lỗi AI: " + error.message);
-      // Khôi phục nội dung cũ khi dịch lỗi
+      toast.error('Đang hiển thị bản gốc. Chọn lại ngôn ngữ để thử lại.');
+      setHasTranslated(false);
+      setChaptersList(prev=>prev.map(c=>c.id===chapter.id ? {...c,title:titleBackup}:c));
+      // Khôi phục nội dung & ngôn ngữ cũ khi dịch lỗi
       setCurrentContent(contentBackup); 
       setCurrentTitle(titleBackup);
+      setSelectedLang(langBackup);
     } finally {
       if (reqId === translateSeqRef.current) {
         setIsTranslating(false);
@@ -1790,7 +1196,7 @@ export default function ChapterReadView({
   const effectiveSurfaceDark = readerPrefs.bgTheme === "system" ? isDark : activeBgTheme.isDarkSurface;
   const effectivePageBg =
     readerPrefs.bgTheme === "system"
-      ? (isDark ? "#0B0D17" : "var(--bg-page)")
+      ? "var(--bg-page)"
       : activeBgTheme.bg;
 
   // [V18-Fix] Đồng nhất mã ngôn ngữ tách từ giữa ChapterReadView và AudioPlayer (tránh lệch chỉ số viewIdx ở ZH/JA/TH khi selectedLang="auto")
@@ -1816,9 +1222,7 @@ export default function ChapterReadView({
   const colorDefault =
     readerPrefs.textColor ||
     (readerPrefs.bgTheme === "system"
-      ? isDark
-        ? "rgba(255,240,247,0.88)"
-        : "rgba(26,10,20,0.82)"
+      ? "var(--text-main)"
       : activeBgTheme.text);
 
   const handleDelegatedTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -1873,6 +1277,7 @@ export default function ChapterReadView({
         <p
           key={pIndex}
           id={`p-${pIndex}`}
+          data-progress-anchor={`p:${pIndex}`}
           onClick={() => setActiveParagraphIndex(pIndex)}
           className="mb-10 cursor-pointer"
         >
@@ -1901,7 +1306,9 @@ export default function ChapterReadView({
 
   // ═══ [V20-GlobalAudio] Đăng ký chương tiểu thuyết hiện tại vào GlobalAudioContext (giữ sống khi rời trang) ═══
   const triggerAutoNextRef = useRef(triggerAutoNext);
-  triggerAutoNextRef.current = triggerAutoNext;
+  useEffect(() => {
+    triggerAutoNextRef.current = triggerAutoNext;
+  }, [triggerAutoNext]);
   const effectiveAudioLang =
     selectedLang === "auto" && detectedSourceLang !== "auto" ? detectedSourceLang : selectedLang;
 
@@ -1950,6 +1357,7 @@ export default function ChapterReadView({
 
   // ═══ [V22-SlidingPrefetch] Cửa sổ trượt dịch ngầm 3 chương kế tiếp (N+1, N+2, N+3) theo đúng ngôn ngữ đang xem ═══
   // Chỉ kích hoạt sau 4 giây đứng tại chương (tránh bắn thừa khi bấm lướt) và sau khi chương hiện tại đã dịch xong!
+  const prefetchReaderRef=useRef('');
   const lastPrefetchWindowKeyRef = useRef<string>("");
   useEffect(() => {
     if (!nextChapter || isTranslating || isAutoTranslatingManga) return;
@@ -1966,24 +1374,56 @@ export default function ChapterReadView({
     if (isManga && !session?.user) return;
 
     const key = `${novel.id}:${chapter.id}:${activePrefetchLang}`;
-    if (lastPrefetchWindowKeyRef.current === key) return;
+    if (lastPrefetchWindowKeyRef.current === key || !crypto.randomUUID) return;
+    let requestId='';
+    let previousY = window.scrollY;
+    let previousAt = performance.now();
+    let speed = 0;
+    const sampleScroll = () => {
+      const now = performance.now();
+      const distance = window.scrollY - previousY;
+      if (Math.abs(distance) < 12) return;
+      speed = distance * 1000 / (Math.max(80, now - previousAt) * Math.max(1, window.innerHeight));
+      previousY = window.scrollY;
+      previousAt = now;
+      if (speed < 0 && requestId) cancelRequest();
+    };
+    const cancelRequest = () => {
+      if (!requestId) return;
+      void fetch('/api/translation/prefetch-window',{
+        method:'DELETE',headers:{'Content-Type':'application/json'},keepalive:true,
+        body:JSON.stringify({readerId:prefetchReaderRef.current,requestId}),
+      }).catch(()=>{});
+      requestId = '';
+    };
+    window.addEventListener('scroll', sampleScroll, { passive: true });
 
     const timer = window.setTimeout(() => {
       if (document.visibilityState !== "visible") return;
+      const windowSize = readingWindow(performance.now() - previousAt > 1500 ? 0 : speed);
+      if (!windowSize) return;
       lastPrefetchWindowKeyRef.current = key;
+      prefetchReaderRef.current ||= crypto.randomUUID();
+      requestId=crypto.randomUUID();
       fetch("/api/translation/prefetch-window", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           storyId: novel.id,
+          readerId:prefetchReaderRef.current, requestId,
           currentChapterId: chapter.id,
           targetLang: activePrefetchLang,
-          windowSize: 3,
+          windowSize,
         }),
       }).catch(() => {});
     }, 4000);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      lastPrefetchWindowKeyRef.current='';
+      window.removeEventListener('scroll', sampleScroll);
+      cancelRequest();
+    };
   }, [
     novel.id,
     chapter.id,
@@ -2013,10 +1453,16 @@ export default function ChapterReadView({
 
   return (
     <div
-      className="min-h-screen relative transition-colors duration-300"
+      className="min-h-screen relative overflow-x-clip transition-colors duration-300"
       style={{
         backgroundColor: effectivePageBg,
-        color: readerPrefs.textColor || (effectiveSurfaceDark ? "#F1F5F9" : "#1A0A14"),
+        color:
+          readerPrefs.textColor ||
+          (readerPrefs.bgTheme === "system"
+            ? "var(--text-main)"
+            : effectiveSurfaceDark
+            ? "#F1F5F9"
+            : "#1A0A14"),
       }}
     >
       {/* Dreamy cover backdrop — ẩn khi người dùng chọn nền đọc chuyên dụng (Giấy Kem / Xanh Dịu Mắt / OLED) */}
@@ -2102,6 +1548,17 @@ export default function ChapterReadView({
           >
             <Menu size={17} />
           </button>
+          <HelpHint
+            title="Đọc, dịch và nghe truyện"
+            whatItDoes="Hướng dẫn đổi ngôn ngữ dịch, đối chiếu bản gốc và phát âm thanh từng đoạn."
+            whenToUse="Dùng khi OCR thiếu chữ, dịch chậm hoặc muốn giữ vị trí đọc khi quay lại."
+            impact="Mở hướng dẫn ở tab mới, không làm mất tiến độ đọc hay vị trí cuộn hiện tại."
+            articleSlug="doc-dich-nghe"
+            isDark={isDark}
+            align="left"
+            testId="reader-help"
+          />
+          <GuideTour goal="read_translate" isDark={isDark} compact />
           <div className="space-y-0.5 hidden xl:block">
             <p className="text-[9px] font-black text-[#E91E8C] uppercase tracking-widest italic truncate max-w-[180px]">{novel.title}</p>
             <h2 className={`text-xs sm:text-sm font-black uppercase italic truncate max-w-[220px] ${isDark ? "text-[#F1F5F9]" : "text-[#1A0A14]"}`}>{currentTitle}</h2>
@@ -2360,9 +1817,12 @@ export default function ChapterReadView({
           {!isManga && (
             <button
               type="button"
+              disabled={isTranslating}
               onClick={() => setUseAiContext((v) => !v)}
-              title="Bật để dịch mượt theo ngữ cảnh nhân vật & Từ điển truyện (Gemini AI)"
-              className={`hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              aria-pressed={useAiContext}
+              aria-label="AI ngữ cảnh"
+              title="Dịch theo ngữ cảnh nhân vật và từ điển truyện"
+              className={`inline-flex items-center gap-1.5 px-2 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
                 useAiContext
                   ? "bg-[#E91E8C] text-white border-[#E91E8C] shadow-sm"
                   : isDark
@@ -2371,7 +1831,7 @@ export default function ChapterReadView({
               }`}
             >
               <Sparkles size={13} />
-              <span>{useAiContext ? "AI Ngữ cảnh: BẬT" : "AI Ngữ cảnh"}</span>
+              <span className="md:hidden">AI</span><span className="hidden md:inline">{useAiContext ? "AI Ngữ cảnh: BẬT" : "AI Ngữ cảnh"}</span>
             </button>
           )}
 
@@ -2420,8 +1880,6 @@ export default function ChapterReadView({
                 >
                   {SUPPORTED_LANGUAGES.map((lang) => {
                     const isSelected = selectedLang === lang.code;
-                    const cachedCount = isManga ? Object.keys(chapterCacheByLang[lang.code] || {}).length : 0;
-                    const hasCachedLang = isManga && lang.code !== 'auto' && cachedCount > 0;
                     return (
                       <button
                         key={lang.code}
@@ -2442,18 +1900,6 @@ export default function ChapterReadView({
                             : lang.name}
                         </span>
                         <span className="flex items-center gap-1.5">
-                          {hasCachedLang && (
-                            <span
-                              className={`text-[10px] font-black px-1.5 py-0.5 rounded-md ${
-                                isDark
-                                  ? 'bg-emerald-500/20 text-emerald-300'
-                                  : 'bg-emerald-100 text-emerald-700'
-                              }`}
-                              title={`Đã có sẵn ${cachedCount}/${mangaImages.length} trang trên bộ nhớ đệm`}
-                            >
-                              0s
-                            </span>
-                          )}
                           {isSelected && (
                             <span className={`w-1.5 h-1.5 rounded-full ${isDark ? 'bg-[#38BDF8]' : 'bg-[#1967D2]'}`} />
                           )}
@@ -2474,16 +1920,64 @@ export default function ChapterReadView({
           className="mx-auto transition-all duration-200"
           style={{ maxWidth: `${isManga ? readerPrefs.mangaWidth : readerPrefs.maxWidth}px` }}
         >
+          {restoreNotice && (
+            <div
+              role="status"
+              data-testid="reader-restore-notice"
+              className={`mb-4 px-4 py-2.5 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+                isDark
+                  ? "bg-[#0F172A] border-[#EC4899]/30 text-slate-200"
+                  : "bg-[#FDF2F8] border-pink-200 text-[#6B2D50]"
+              }`}
+            >
+              <span>
+                Nội dung chương đã được cập nhật kể từ lần đọc trước — đã đưa bạn tới vị trí gần nhất còn giữ được.
+              </span>
+              <button
+                type="button"
+                onClick={() => setRestoreNotice(null)}
+                aria-label="Đóng thông báo vị trí đọc"
+                className="text-[11px] font-black text-[#E91E8C] hover:underline shrink-0 cursor-pointer"
+              >
+                Đã hiểu
+              </button>
+            </div>
+          )}
 
           {/* MANGA */}
           {isManga ? (
             <div className="space-y-4 flex flex-col items-center">
-              {/* Thanh trạng thái, chọn nhanh ngôn ngữ có sẵn (0s) & chuyển đổi Bản dịch AI / Bản gốc / So sánh */}
-              {(hasPublishedManga || hasAutoTranslatedManga || isAutoTranslatingManga || availableCachedLangs.length > 0) && (
+              {/* Thanh trạng thái, chọn nhanh ngôn ngữ có sẵn (0s) & chuyển đổi Bản dịch AI / Bản gốc / So sánh + Gợi ý Lồng tiếng Manga */}
+              {!(hasPublishedManga || hasAutoTranslatedManga || isAutoTranslatingManga || activeScan) && mangaImages.length > 0 && (
+                <div className={`w-full px-3.5 py-2.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                  isDark ? "bg-[#0F172A] border-slate-800 text-slate-300" : "bg-[#FDF2F8] border-pink-200 text-[#6B2D50]"
+                }`}>
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <Volume2 size={14} className="text-[#E91E8C] shrink-0" />
+                    Truyện tranh hỗ trợ Dịch AI &amp; Lồng tiếng đa giọng trực tiếp từng bóng thoại.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectLanguage(selectedLang === "auto" ? "vi" : selectedLang)}
+                    data-testid="manga-reader-enable-dubbing-hint"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#E91E8C] hover:bg-[#d1177c] text-white cursor-pointer transition-colors"
+                  >
+                    <Sparkles size={13} />
+                    <span>Dịch AI để mở Lồng tiếng</span>
+                  </button>
+                </div>
+              )}
+              {(hasPublishedManga || hasAutoTranslatedManga || isAutoTranslatingManga || activeScan) && (
                 <div className={`w-full space-y-2.5 p-3.5 rounded-2xl border shadow-sm ${
                   isDark ? "bg-[#0F172A] border-[#EC4899]/25" : "bg-[#FDF2F8] border-pink-200"
                 }`}>
-                  {(hasPublishedManga || hasAutoTranslatedManga || isAutoTranslatingManga) && (
+                  {activeScan && (
+                    <p role="status" className="text-xs leading-5">
+                      Nhận dạng tự động có thể nhầm chữ Hàn, chữ dọc và số. Hãy đối chiếu với bản gốc.
+                      {autoProgress.failed > 0 && ` Còn ${autoProgress.failed} trang lỗi. Chọn Thử lại trên từng trang.`}
+                    </p>
+                  )}
+                  {(hasPublishedManga || activeScan || isAutoTranslatingManga) && (
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-black text-[#E91E8C] uppercase tracking-wider flex items-center gap-1.5">
                         {isAutoTranslatingManga ? (
@@ -2493,11 +1987,11 @@ export default function ChapterReadView({
                         )}
                         {isAutoTranslatingManga
                           ? `Đang tự động dịch: ${autoProgress.done}/${autoProgress.total} trang (${(autoMangaLang || selectedLang).toUpperCase()})`
-                          : hasAutoTranslatedManga
-                          ? `Đã tự động dịch ${Object.keys(autoTranslatedMap).length}/${mangaImages.length} trang (${(autoMangaLang || selectedLang).toUpperCase()})`
+                          : activeScan
+                          ? `Đã xử lý ${autoProgress.done}/${mangaImages.length} trang (${activeScan.lang.toUpperCase()})`
                           : "Bản dịch Lumina Studio AI"}
                       </span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {(
                           [
                             { id: 'translated', label: 'Bản dịch AI' },
@@ -2520,46 +2014,47 @@ export default function ChapterReadView({
                             {m.label}
                           </button>
                         ))}
+                        {mangaDubbingLines.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowMangaDubbing((v) => !v)}
+                            data-testid="manga-reader-dubbing-toggle"
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                              showMangaDubbing
+                                ? 'bg-[#E91E8C] text-white shadow-sm'
+                                : isDark
+                                ? 'bg-[#1E293B] text-pink-300 border border-[#EC4899]/40 hover:border-[#EC4899]'
+                                : 'bg-white text-[#E91E8C] border border-pink-300 hover:bg-pink-50'
+                            }`}
+                            title={`Lồng tiếng đa giọng cho ${mangaDubbingLines.length} câu thoại đã dịch`}
+                          >
+                            <Volume2 size={13} />
+                            <span>Lồng tiếng ({mangaDubbingLines.length})</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
-                  {availableCachedLangs.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                      <span className={`text-[11px] font-bold uppercase tracking-wider mr-1 ${
-                        isDark ? "text-slate-400" : "text-[#9D5E7B]"
-                      }`}>
-                        Sẵn sàng (0s):
-                      </span>
-                      {availableCachedLangs.map((langCode) => {
-                        const langMeta = SUPPORTED_LANGUAGES.find((l) => l.code === langCode);
-                        const label = langMeta ? langMeta.name : langCode.toUpperCase();
-                        const count = Object.keys(chapterCacheByLang[langCode] || {}).length;
-                        const isActiveLang = mangaViewMode !== "original" && autoMangaLang === langCode;
-                        return (
-                          <button
-                            key={langCode}
-                            type="button"
-                            onClick={() => handleSelectLanguage(langCode)}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer border ${
-                              isActiveLang
-                                ? "bg-[#E91E8C] text-white border-[#E91E8C] shadow-sm"
-                                : isDark
-                                ? "bg-[#1E293B] text-emerald-300 border-emerald-500/30 hover:border-[#EC4899] hover:text-white"
-                                : "bg-white text-[#6B2D50] border-pink-200 hover:border-[#E91E8C] hover:text-[#E91E8C]"
-                            }`}
-                            title={`Chuyển sang ${label} tức thì (${count}/${mangaImages.length} trang đã lưu đệm)`}
-                          >
-                            {label} ({count}/{mangaImages.length})
-                          </button>
-                        );
-                      })}
+                  {showMangaDubbing && mangaDubbingLines.length > 0 && (
+                    <div className="rounded-xl overflow-hidden border" style={{ borderColor: "var(--border-default)" }}>
+                      <StudioDubbingPlayer
+                        lines={mangaDubbingLines}
+                        language={activeScan?.lang || autoMangaLang || selectedLang}
+                        mode="comic"
+                        onActiveSectionChange={(pageIdx) => {
+                          const targetEl = document.querySelector(`[data-manga-page-idx="${pageIdx}"]`);
+                          if (targetEl) {
+                            targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+                          }
+                        }}
+                      />
                     </div>
                   )}
                   {isAutoTranslatingManga && autoProgress.total > 0 && (
                     <div className="w-full h-1.5 rounded-full bg-pink-100 dark:bg-slate-800 overflow-hidden">
                       <div
                         className="h-full bg-[#E91E8C] transition-all duration-300"
-                        style={{ width: `${Math.min(100, Math.round((autoProgress.done / autoProgress.total) * 100))}%` }}
+                        style={{ width: `${Math.floor((autoProgress.done / autoProgress.total) * 100)}%` }}
                       />
                     </div>
                   )}
@@ -2571,7 +2066,10 @@ export default function ChapterReadView({
                   const rawOrig = img.url ? img.url : (img as string);
                   const refParam = (novel as any)?.sourceUrl ? `&ref=${encodeURIComponent((novel as any).sourceUrl)}` : "";
                   const origSrc = rawOrig.startsWith('/') ? rawOrig : `/api/proxy?url=${encodeURIComponent(rawOrig)}${refParam}`;
-                  const matchedTrans = autoTranslatedMap[i] || translatedPages.find((p) => p.pageIndex === i)?.finalUrl;
+                  const scanned = activeScan?.pages[i];
+                  const matchedTrans = activeScan
+                    ? scanned?.status === "COMPLETE" ? scanned.url : null
+                    : translatedPages.find((p) => p.pageIndex === i)?.finalUrl;
                   const transSrc = matchedTrans
                     ? matchedTrans.startsWith('/') || matchedTrans.startsWith('data:')
                       ? matchedTrans
@@ -2586,8 +2084,18 @@ export default function ChapterReadView({
                       : activeSrc;
                   const isPageFailed = Boolean(failedMangaPages[i]);
 
+                  const pageAnchorId = buildStableMangaPageAnchorId(
+                    typeof img === "object" && img?.id ? String(img.id) : rawOrig,
+                    i
+                  );
+
                   return (
-                    <div key={i} data-manga-page-idx={i} className="w-full relative">
+                    <div
+                      key={pageAnchorId}
+                      data-manga-page-idx={i}
+                      data-progress-anchor={pageAnchorId}
+                      className="w-full relative min-h-[240px]"
+                    >
                       {mangaViewMode === 'compare' && transSrc ? (
                         <MangaCompareSlider originalUrl={origSrc} translatedUrl={transSrc} alt={`Trang ${i + 1}`} />
                       ) : isPageFailed ? (
@@ -2643,22 +2151,32 @@ export default function ChapterReadView({
                             Trang {i + 1} / {mangaImages.length}
                             {isPageTranslating
                               ? " · Đang dịch..."
+                              : scanned?.status === "NO_DIALOGUE"
+                              ? " · Bản gốc · Không có thoại"
+                              : scanned?.status === "PARTIAL"
+                              ? ` · Bản gốc · Thiếu ${scanned.failedBubbleIds.length || "một số"} vùng thoại`
+                              : scanned?.status === "STALE"
+                              ? " · Bản gốc · Ảnh đã thay đổi"
+                              : scanned?.status === "FAILED"
+                              ? " · Bản gốc · Chưa dịch được"
+                              : activeScan && !scanned
+                              ? " · Bản gốc · Chưa xử lý"
                               : transSrc && mangaViewMode === "translated"
                               ? " · Đã dịch"
                               : ""}
                           </span>
                         </div>
-                        {(hasAutoTranslatedManga || hasPublishedManga || isAutoTranslatingManga) && (
+                        {(activeScan || hasPublishedManga || isAutoTranslatingManga) && (
                           <button
                             type="button"
-                            disabled={isPageTranslating}
+                            disabled={isAutoTranslatingManga}
                             onClick={() => handleRetranslateSinglePage(i)}
                             title={`Quét & dịch lại riêng Trang ${i + 1}`}
                             aria-label={`Dịch lại Trang ${i + 1}`}
                             className="px-2.5 py-1.5 bg-white/95 hover:bg-[#E91E8C] text-[#9D5E7B] hover:text-white border border-pink-200 hover:border-[#E91E8C] rounded-lg text-[10px] font-black shadow-sm transition-all flex items-center gap-1 cursor-pointer disabled:opacity-50"
                           >
                             <RotateCw size={11} className={isPageTranslating ? "animate-spin" : ""} />
-                            <span>Dịch lại</span>
+                            <span>{activeScan && !scanned?.url ? "Thử lại" : "Dịch lại"}</span>
                           </button>
                         )}
                       </div>
@@ -2666,9 +2184,34 @@ export default function ChapterReadView({
                   );
                 })
               ) : (
-                <div className="py-40 flex flex-col items-center gap-6 text-[#D4A5C1]">
-                  <ImageIcon size={56} />
-                  <p className="text-[10px] font-black uppercase tracking-[0.5em]">Đang tải hình ảnh...</p>
+                <div className={`w-full max-w-lg my-16 p-8 rounded-3xl border text-center flex flex-col items-center gap-4 shadow-sm ${
+                  isDark ? "bg-[#0F172A]/90 border-[#EC4899]/25 text-slate-200" : "bg-white border-pink-200 text-[#6B2D50]"
+                }`}>
+                  <ImageIcon size={44} className="text-[#E91E8C]/80" />
+                  <h2 className="text-base font-black uppercase tracking-wider text-[#E91E8C]">
+                    Chương này hiện chưa có trang ảnh nào
+                  </h2>
+                  <p className="text-xs opacity-80 leading-relaxed max-w-sm">
+                    Dữ liệu hình ảnh của chương này đang trống hoặc chưa được đồng bộ từ nguồn truyện.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                    <Link
+                      href={`/novel/${novel.id}`}
+                      className="px-5 py-2.5 rounded-xl bg-[#E91E8C] text-white text-xs font-bold hover:bg-[#C01278] transition-all shadow-sm"
+                    >
+                      Quay lại trang truyện
+                    </Link>
+                    {nextChapter && (
+                      <Link
+                        href={`/read/${novel.id}/${nextChapter.id}`}
+                        className={`px-5 py-2.5 rounded-xl text-xs font-bold border transition-all ${
+                          isDark ? "border-slate-700 text-slate-200 hover:border-[#EC4899]" : "border-pink-200 text-[#6B2D50] hover:border-[#E91E8C]"
+                        }`}
+                      >
+                        Sang chương kế tiếp
+                      </Link>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -2689,6 +2232,12 @@ export default function ChapterReadView({
                 <div className="h-0.5 w-16 bg-[#E91E8C] mx-auto rounded-full shadow-[0_0_12px_rgba(233,30,140,0.4)]" />
               </div>
 
+              {isTranslating || hasTranslated ? (
+                <p role="status" className="mb-4 text-sm text-center">
+                  {isTranslating ? "Đang dịch, nội dung chưa đầy đủ." :
+                    "Bản dịch máy có thể sai tên, số liệu hoặc nghĩa câu. Chọn Gốc để đối chiếu."}
+                </p>
+              ) : null}
               {/* Novel content */}
               <div className="novel-content-text px-2 md:px-6">
                 {renderKaraokeContent()}
@@ -2697,28 +2246,28 @@ export default function ChapterReadView({
           )}
 
           {/* Chapter Navigation */}
-          <div className="mt-24 pt-10 border-t border-pink-100 flex items-center justify-between">
-            <div>
+          <div className="mt-24 pt-10 border-t border-pink-100 flex items-center justify-between gap-3">
+            <div className="min-w-0 max-w-[48%]">
               {prevChapter ? (
                 <Link
                   href={`/read/${novel.id}/${prevChapter.id}`}
                   prefetch={false}
-                  className="flex items-center gap-2 px-5 py-3 bg-[#FDF2F8] border border-pink-200 rounded-2xl text-sm font-black text-[#9D5E7B] hover:text-[#E91E8C] hover:border-[#E91E8C]/40 transition-all"
+                  className="inline-flex max-w-full items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-3 bg-[#FDF2F8] border border-pink-200 rounded-2xl text-xs sm:text-sm font-black text-[#9D5E7B] hover:text-[#E91E8C] hover:border-[#E91E8C]/40 transition-all"
                 >
-                  <ChevronLeft size={16} /> <span className="truncate max-w-[160px]">{prevChapter.title}</span>
+                  <ChevronLeft size={16} className="shrink-0" /> <span className="truncate max-w-[115px] sm:max-w-[200px]">{prevChapter.title}</span>
                 </Link>
               ) : (
                 <span className="text-xs text-[#C4A0B8] font-bold">Chương đầu tiên</span>
               )}
             </div>
-            <div>
+            <div className="min-w-0 max-w-[48%] flex justify-end">
               {nextChapter ? (
                 <Link
                   href={`/read/${novel.id}/${nextChapter.id}`}
                   prefetch={false}
-                  className="flex items-center gap-2 px-5 py-3 bg-[#E91E8C] border border-[#E91E8C] rounded-2xl text-sm font-black text-white hover:bg-[#C01278] transition-all shadow-[0_4px_16px_rgba(233,30,140,0.25)]"
+                  className="inline-flex max-w-full items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-3 bg-[#E91E8C] border border-[#E91E8C] rounded-2xl text-xs sm:text-sm font-black text-white hover:bg-[#C01278] transition-all shadow-[0_4px_16px_rgba(233,30,140,0.25)]"
                 >
-                  <span className="truncate max-w-[160px]">{nextChapter.title}</span> <ChevronRight size={16} />
+                  <span className="truncate max-w-[115px] sm:max-w-[200px]">{nextChapter.title}</span> <ChevronRight size={16} className="shrink-0" />
                 </Link>
               ) : (
                 <span className="text-xs text-[#C4A0B8] font-bold">Chương cuối cùng</span>

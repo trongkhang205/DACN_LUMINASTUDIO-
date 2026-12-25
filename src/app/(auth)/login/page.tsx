@@ -15,6 +15,7 @@ import {
   Mail,
 } from "lucide-react";
 import { AuthShell } from "@/components/auth/AuthShell";
+import { resolveSafeAuthCallbackUrl } from "@/lib/vietnamese-search";
 
 function LoginFormContent() {
   const [username, setUsername] = useState("");
@@ -28,6 +29,23 @@ function LoginFormContent() {
 
   const justRegistered = searchParams.get("registered") === "1";
   const justReset = searchParams.get("reset") === "1";
+  const rawCallbackUrl = searchParams.get("callbackUrl") || "";
+  const safeCallbackUrl = resolveSafeAuthCallbackUrl(
+    rawCallbackUrl,
+    typeof window !== "undefined" ? window.location.origin : null
+  );
+  const urlErrorCode = searchParams.get("error");
+  const urlErrorMessage =
+    urlErrorCode === "AccessDenied"
+      ? "Bạn không có quyền truy cập khu vực này. Vui lòng đăng nhập bằng tài khoản phù hợp."
+      : urlErrorCode === "OAuthAccountNotLinked"
+      ? "Email này đã được đăng ký bằng phương thức khác. Vui lòng đăng nhập bằng mật khẩu."
+      : urlErrorCode === "CredentialsSignin"
+      ? "Tên đăng nhập, email hoặc mật khẩu không chính xác."
+      : urlErrorCode
+      ? "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại."
+      : "";
+  const displayedError = error || urlErrorMessage;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,7 +67,7 @@ function LoginFormContent() {
       if (result?.error) {
         setError("Tên đăng nhập, email hoặc mật khẩu không chính xác.");
       } else {
-        router.push("/");
+        router.push(safeCallbackUrl);
         router.refresh();
       }
     } catch {
@@ -61,7 +79,7 @@ function LoginFormContent() {
 
   const handleGoogleSignIn = () => {
     setIsGoogleLoading(true);
-    signIn("google", { callbackUrl: "/" });
+    signIn("google", { callbackUrl: safeCallbackUrl });
   };
 
   return (
@@ -93,13 +111,13 @@ function LoginFormContent() {
         </div>
       )}
 
-      {error && (
+      {displayedError && (
         <div
           role="alert"
           className="flex items-start gap-2.5 p-3.5 rounded-2xl border text-sm bg-rose-500/10 border-rose-500/25 text-rose-600 dark:text-rose-300"
         >
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{error}</span>
+          <span>{displayedError}</span>
         </div>
       )}
 

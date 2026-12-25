@@ -4,11 +4,12 @@ import Link from 'next/link';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 import { NovelCard } from '@/components/NovelCard';
-import { Star, BookOpen, List, ChevronRight, Bookmark, Share2, Eye, Heart, Zap, ArrowLeft, Languages } from 'lucide-react';
-import { Novel, Chapter } from '@/models/types';
+import { StoryCommunityComics } from '@/components/studio/StoryCommunityComics';
+import { Star, BookOpen, List, ChevronRight, Bookmark, Share2, Heart, Zap, ArrowLeft, Languages } from 'lucide-react';
+import { Novel } from '@/models/types';
 import { signIn } from 'next-auth/react';
 import { useState, useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
+import { motion } from "motion/react";
 import { toast } from 'sonner';
 import { cleanNovelContent } from '@/lib/text-preprocessor';
 import {
@@ -30,6 +31,8 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [isLiked, setIsLiked] = useState(false);
   const [userRating, setUserRating] = useState(0);
+  const [liveRating, setLiveRating] = useState<number>(novel.rating || 0);
+  const [liveRatingCount, setLiveRatingCount] = useState<number>(novel.ratingCount || 0);
   const [titleMode, setTitleMode] = useTitleDisplayMode();
   const { primary: displayTitle, secondary: secondaryTitle } = resolveStoryDisplayTitle(
     novel.title,
@@ -89,6 +92,11 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
 
   useEffect(() => {
     setChapterPage(1);
+    setIsBookmarked(false);
+    setIsLiked(false);
+    setUserRating(0);
+    setLiveRating(novel.rating || 0);
+    setLiveRatingCount(novel.ratingCount || 0);
     if (!session || !novel.id) return;
     const ac = new AbortController();
     Promise.all([
@@ -116,8 +124,16 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
     };
   }, []);
 
+  const redirectGuestToLogin = () =>
+    signIn(undefined, {
+      callbackUrl:
+        typeof window !== "undefined"
+          ? `${window.location.pathname}${window.location.search}`
+          : `/novel/${novel.id}`,
+    });
+
   const handleBookmark = async () => {
-    if (!session) return signIn();
+    if (!session) return redirectGuestToLogin();
     if (bookmarkBusyRef.current) return;
     bookmarkBusyRef.current = true;
     try {
@@ -141,7 +157,7 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
   };
 
   const handleLike = async () => {
-    if (!session) return signIn();
+    if (!session) return redirectGuestToLogin();
     if (likeBusyRef.current) return;
     likeBusyRef.current = true;
     try {
@@ -195,6 +211,8 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
       if (seq !== ratingSeqRef.current || ac.signal.aborted) return;
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        if (typeof data.newRating === "number") setLiveRating(data.newRating);
+        if (typeof data.newCount === "number") setLiveRatingCount(data.newCount);
         toast.success(`Đã đánh giá ${rating} sao!`, { icon: "✨" });
       } else {
         toast.error(data.error || "Không thể lưu đánh giá");
@@ -267,9 +285,9 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
             {/* Stats Grid */}
             <div className="grid grid-cols-2 gap-3">
               {[
-                { label: 'Đánh giá', value: novel.rating || '—', icon: '⭐' },
+                { label: liveRatingCount > 0 ? `Đánh giá (${liveRatingCount})` : 'Đánh giá', value: liveRating || '—', icon: '⭐' },
                 { label: 'Chương', value: chapters.length, icon: '📖' },
-                { label: 'Lượt xem', value: (novel.views || 0).toLocaleString(), icon: '👁' },
+                { label: 'Lượt xem', value: (novel.views || 0).toLocaleString("vi-VN"), icon: '👁' },
                 { label: 'Trạng thái', value: novel.status || '—', icon: '🔖' },
               ].map((stat, i) => (
                 <div
@@ -334,27 +352,37 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
 
             {/* Action Buttons */}
             <div className="space-y-3">
-              {chapters.length > 0 && chapters[0]?.id ? (
-                <Link
-                  href={`/read/${novel.id}/${chapters[0].id}`}
-                  prefetch={false}
-                  className="flex items-center justify-center w-full py-5 bg-[#E91E8C] text-white rounded-3xl font-black uppercase tracking-[0.25em] text-[11px] shadow-[0_12px_32px_rgba(233,30,140,0.30)] hover:bg-[#C01278] hover:scale-[1.02] active:scale-95 transition-all"
-                >
-                  <BookOpen size={18} className="mr-3" /> Bắt đầu đọc
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  disabled
-                  className={`flex items-center justify-center w-full py-5 rounded-3xl font-black uppercase tracking-[0.18em] text-[11px] border-2 cursor-not-allowed opacity-70 ${
-                    isDark
-                      ? 'bg-[#0F1322] text-[#94A3B8] border-[#EC4899]/20'
-                      : 'bg-[#FFF5F9] text-[#9D5E7B] border-pink-200'
-                  }`}
-                >
-                  <BookOpen size={18} className="mr-3" /> Đang cập nhật chương đầu tiên
-                </button>
-              )}
+              {(() => {
+                const resumeChapter = lastReadChapterId
+                  ? chapters.find((c) => c.id === lastReadChapterId)
+                  : undefined;
+                const primaryChapter = resumeChapter || chapters[0];
+                if (primaryChapter?.id) {
+                  return (
+                    <Link
+                      href={`/read/${novel.id}/${primaryChapter.id}`}
+                      prefetch={false}
+                      className="flex items-center justify-center w-full py-5 bg-[#E91E8C] text-white rounded-3xl font-black uppercase tracking-[0.25em] text-[11px] shadow-[0_12px_32px_rgba(233,30,140,0.30)] hover:bg-[#C01278] hover:scale-[1.02] active:scale-95 transition-all"
+                    >
+                      <BookOpen size={18} className="mr-3" />
+                      {resumeChapter ? `Đọc tiếp Chương ${resumeChapter.number}` : 'Bắt đầu đọc'}
+                    </Link>
+                  );
+                }
+                return (
+                  <button
+                    type="button"
+                    disabled
+                    className={`flex items-center justify-center w-full py-5 rounded-3xl font-black uppercase tracking-[0.18em] text-[11px] border-2 cursor-not-allowed opacity-70 ${
+                      isDark
+                        ? 'bg-[#0F1322] text-[#94A3B8] border-[#EC4899]/20'
+                        : 'bg-[#FFF5F9] text-[#9D5E7B] border-pink-200'
+                    }`}
+                  >
+                    <BookOpen size={18} className="mr-3" /> Đang cập nhật chương đầu tiên
+                  </button>
+                );
+              })()}
 
               <button
                 onClick={handleBookmark}
@@ -577,6 +605,15 @@ export function NovelDetailView({ novel, chapters, relatedNovels, lastReadChapte
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Góc Sáng Tạo Truyện Tranh & Nhân Vật Độc Giả */}
+        <div className="mt-14">
+          <StoryCommunityComics
+            storyId={novel.id}
+            storyTitle={displayTitle}
+            firstChapterId={chapters[0]?.id}
+          />
         </div>
 
         {/* Related Novels */}

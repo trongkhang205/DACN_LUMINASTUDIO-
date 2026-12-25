@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Novel } from '@/models/types';
-import { Search, Plus, Edit2, Trash2, Eye, LayoutGrid, List as ListIcon, Loader2, CheckCircle, ShieldAlert, Zap, RefreshCw, Languages, Square } from 'lucide-react';
+import { Search, Plus, Edit2, Trash2, EyeOff, LayoutGrid, List as ListIcon, Loader2, CheckCircle, ShieldAlert, Zap, RefreshCw, Languages, Square } from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 
@@ -52,6 +52,10 @@ export default function AdminNovelListView({ initialNovels }: AdminNovelListView
   const [searchTerm, setSearchTerm] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    setNovels(initialNovels);
+  }, [initialNovels]);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [preJobs, setPreJobs] = useState<PreTranslateJobItem[]>([]);
   const [preTargetLang, setPreTargetLang] = useState<string>("vi");
@@ -116,13 +120,17 @@ export default function AdminNovelListView({ initialNovels }: AdminNovelListView
   };
 
   const handleDelete = async (id: string) => {
+    if (isLoading) return;
     if (!confirm('Xác nhận xóa truyện này khỏi hệ thống Nebula?')) return;
     setIsLoading(true);
     try {
       const res = await fetch(`/api/admin/novels/${id}`, { method: 'DELETE' });
       if (res.ok) {
-        setNovels(novels.filter(n => n.id !== id));
+        setNovels((prev) => prev.filter(n => n.id !== id));
         toast.success("Hệ thống đã loại bỏ thực thể thành công");
+      } else {
+        const errorData = await res.json().catch(() => ({}));
+        toast.error(`Không thể xóa truyện: ${errorData.message || res.statusText}`);
       }
     } catch (error) {
        toast.error("Lỗi khi kết nối Nebula Core");
@@ -131,21 +139,27 @@ export default function AdminNovelListView({ initialNovels }: AdminNovelListView
     }
   };
 
-  const handleApprove = async (id: string) => {
+  const handleSetApproval = async (id: string, nextApproved: boolean) => {
+    if (isLoading) return;
     setIsLoading(true);
     try {
       const res = await fetch(`/api/admin/novels/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isApproved: true })
+        body: JSON.stringify({ isApproved: nextApproved })
       });
       
       if (res.ok) {
-        setNovels(novels.map(n => n.id === id ? { ...n, isApproved: true, status: 1 } : n));
-        toast.success("Tín hiệu truyện đã được phê duyệt!", { icon: <Zap size={16} /> });
+        setNovels((prev) => prev.map(n => n.id === id ? { ...n, isApproved: nextApproved } : n));
+        toast.success(
+          nextApproved
+            ? "Tác phẩm đã được phê duyệt hiển thị công khai!"
+            : "Đã ẩn tác phẩm khỏi kệ công khai (giữ nguyên dữ liệu & lịch sử).",
+          { icon: nextApproved ? <Zap size={16} /> : <EyeOff size={16} /> }
+        );
       } else {
         const errorData = await res.json();
-        toast.error(`Lỗi phê duyệt: ${errorData.message || res.statusText}`);
+        toast.error(`Lỗi cập nhật hiển thị: ${errorData.message || res.statusText}`);
       }
     } catch (error: any) {
        toast.error("Không thể kết nối với trung tâm điều phối: " + error.message);
@@ -153,6 +167,8 @@ export default function AdminNovelListView({ initialNovels }: AdminNovelListView
        setIsLoading(false);
     }
   };
+
+  const handleApprove = (id: string) => handleSetApproval(id, true);
 
   const handleSync = async (novel: Novel) => {
     if (!novel.sourceUrl) {
@@ -370,6 +386,18 @@ export default function AdminNovelListView({ initialNovels }: AdminNovelListView
                       </div>
                    </div>
                    <div className="flex items-center gap-2">
+                      {n.isApproved && (
+                        <button
+                          type="button"
+                          onClick={() => handleSetApproval(n.id, false)}
+                          data-testid={`admin-hide-novel-${n.id}`}
+                          title="Ẩn khỏi danh mục công khai (có thể phê duyệt khôi phục bất kỳ lúc nào)"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-500 text-amber-700 hover:text-white border border-amber-200 text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer"
+                        >
+                          <EyeOff size={12} />
+                          <span>Ẩn</span>
+                        </button>
+                      )}
                       {(n as any).type === 1 && (
                         <button
                           type="button"
@@ -429,10 +457,15 @@ export default function AdminNovelListView({ initialNovels }: AdminNovelListView
                       </td>
                       <td className="px-8 py-6 text-right">
                          <div className="flex items-center justify-end space-x-4">
-                            {!n.isApproved && (
-                               <button type="button" onClick={() => handleApprove(n.id)} className="flex items-center space-x-2 px-4 py-2 bg-[#E91E8C] text-white rounded-xl text-[9px] font-black uppercase tracking-widest shadow-[0_4px_16px_rgba(233,30,140,0.3)] hover:scale-105 transition-all">
+                            {!n.isApproved ? (
+                               <button type="button" data-testid={`admin-approve-novel-${n.id}`} onClick={() => handleApprove(n.id)} className="flex items-center space-x-2 px-4 py-2 bg-[#E91E8C] text-white rounded-xl text-[9px] font-black uppercase tracking-widest shadow-[0_4px_16px_rgba(233,30,140,0.3)] hover:scale-105 transition-all cursor-pointer">
                                   <Zap size={12} />
                                   <span>Phê duyệt</span>
+                               </button>
+                            ) : (
+                               <button type="button" data-testid={`admin-hide-list-novel-${n.id}`} onClick={() => handleSetApproval(n.id, false)} className="flex items-center space-x-1.5 px-3.5 py-2 bg-amber-50 hover:bg-amber-500 text-amber-700 hover:text-white border border-amber-200 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all cursor-pointer">
+                                  <EyeOff size={12} />
+                                  <span>Ẩn khỏi kệ</span>
                                </button>
                             )}
                             {(n as any).type === 1 && (

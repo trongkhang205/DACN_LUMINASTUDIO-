@@ -6,8 +6,8 @@ import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import {
   Compass,
-  Languages,
-  Library,
+  FolderHeart,
+  Paintbrush,
   Sparkles,
   User,
 } from "lucide-react";
@@ -15,6 +15,7 @@ import {
 const HIDDEN_PREFIXES = [
   "/read/",
   "/studio",
+  "/create",
   "/login",
   "/register",
   "/forgot-password",
@@ -64,29 +65,29 @@ export function MobileBottomNav() {
   const items = [
     { label: "Khám phá", href: "/", icon: Compass, match: (p: string) => p === "/" },
     {
-      label: "Dịch thuật",
-      href: "/translate",
-      icon: Languages,
-      match: (p: string) => p.startsWith("/translate"),
-    },
-    {
-      label: "Studio",
-      href: "/studio",
+      label: "Sáng tạo",
+      href: "/create",
       icon: Sparkles,
       highlight: true,
-      match: (p: string) => p.startsWith("/studio"),
+      match: (p: string) => p.startsWith("/create"),
     },
     {
-      label: "Thư viện",
-      href: "/library",
-      icon: Library,
-      match: (p: string) => p.startsWith("/library") || p.startsWith("/history"),
+      label: "Kho của tôi",
+      href: "/my-works",
+      icon: FolderHeart,
+      match: (p: string) => p.startsWith("/my-works"),
+    },
+    {
+      label: "Biên tập",
+      href: "/studio",
+      icon: Paintbrush,
+      match: (p: string) => p.startsWith("/studio"),
     },
     {
       label: accountLabel,
       href: accountHref,
       icon: User,
-      match: (p: string) => p.startsWith("/settings"),
+      match: (p: string) => p.startsWith("/settings") || p.startsWith("/library"),
     },
   ];
 

@@ -7,7 +7,7 @@ import { NovelCard } from '@/components/NovelCard';
 import { Filter, SortAsc, ChevronDown, ChevronUp } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { Novel } from '@/models/types';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from "motion/react";
 
 interface GenreViewProps {
   slug: string;
@@ -65,9 +65,10 @@ export function GenreView({ slug, genre, novels, allGenres }: GenreViewProps) {
       return true;
     })
     .sort((a, b) => {
-      if (sortBy === 'views')  return b.views - a.views;
-      if (sortBy === 'rating') return b.rating - a.rating;
-      return b.chapters - a.chapters;
+      if (sortBy === 'views')  return (b.views || 0) - (a.views || 0);
+      if (sortBy === 'rating') return (b.rating || 0) - (a.rating || 0);
+      const timeDiff = new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+      return timeDiff !== 0 ? timeDiff : (b.chapters || 0) - (a.chapters || 0);
     });
 
   return (

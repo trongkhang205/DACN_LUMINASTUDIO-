@@ -23,6 +23,10 @@ import { PronunciationCoach } from "@/components/translate/PronunciationCoach";
 import { SentenceBreakdownCard } from "@/components/translate/SentenceBreakdownCard";
 import { ImageTranslatePanel } from "@/components/translate/ImageTranslatePanel";
 import { VocabNotebookDrawer } from "@/components/translate/VocabNotebookDrawer";
+import { useSession } from "next-auth/react";
+import { PersonalMemory } from "@/components/translate/PersonalMemory";
+import { approvedMatch, bookKey, type Book, type TranslationExample } from "@/lib/translation-examples";
+import { TranslationExamples } from "@/components/translate/TranslationExamples";
 import {
   detectLanguageQuick,
   getLanguageMeta,
@@ -36,7 +40,22 @@ import {
 const VOCAB_STORAGE_KEY = "lumina_translate_vocab_v1";
 const HISTORY_STORAGE_KEY = "lumina_translate_history_v1";
 
-export function TranslateView() {
+export function TranslateView({personalMemory=false}:{personalMemory?:boolean}) {
+  return personalMemory ? <ScopedTranslate /> : <TranslateContent />;
+}
+
+function ScopedTranslate() {
+  const {data,status}=useSession();
+  const id=(data?.user as {id?:string}|undefined)?.id;
+  let scope="";
+  if(status==="unauthenticated") scope=bookKey(null);
+  else if(status==="authenticated" && id) {
+    try { scope=bookKey(id); } catch { /* Unidentified sessions never use guest storage. */ }
+  }
+  return <TranslateContent key={scope} scope={scope} />;
+}
+
+function TranslateContent({scope}:{scope?:string}) {
   const searchParams = useSearchParams();
 
   const [activeTab, setActiveTab] = useState<"text" | "image">("text");
@@ -47,7 +66,14 @@ export function TranslateView() {
   const [tone, setTone] = useState<TranslateTone>("natural");
 
   const [sourceText, setSourceText] = useState<string>("");
-  const [translatedText, setTranslatedText] = useState<string>("");
+  const [translationInfo, setTranslationInfo] = useState("");
+  const [machineText, setTranslatedText] = useState<string>("");
+  const [book,setBook]=useState<Book|null>(null);
+  const [chosen,setChosen]=useState<TranslationExample|null>(null);
+  const suggestion=book && activeTab==="text" ? approvedMatch(book.rows,sourceLang,targetLang,sourceText) : undefined;
+  const usingMemory=!!suggestion && chosen===suggestion;
+  const translatedText=usingMemory ? suggestion.answer : machineText;
+  const autoTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const [translating, setTranslating] = useState<boolean>(false);
   const [breakdown, setBreakdown] = useState<TranslateBreakdownData | null>(null);
   const [breakdownLoading, setBreakdownLoading] = useState<boolean>(false);
@@ -168,6 +194,8 @@ export function TranslateView() {
       const ac = new AbortController();
       translateAbortRef.current = ac;
 
+      setChosen(null);
+      if(scope && autoTimer.current!==null) clearTimeout(autoTimer.current);
       const wantBreakdown = Boolean(opts?.includeBreakdown);
       const effectiveMode = opts?.forceMode ?? mode;
 
@@ -198,6 +226,14 @@ export function TranslateView() {
 
         const det = data.detectedSourceLang || detectLanguageQuick(clean);
         setDetectedSourceLang(det);
+        const details: Record<string,string> = {
+          AI_LENGTH_LIMIT:"Đoạn dài hơn 2.500 ký tự nên dùng dịch nhanh. Chia nhỏ để dùng AI.",
+          AI_UNAVAILABLE:"AI chưa trả kết quả hợp lệ nên đã chuyển sang dịch nhanh.",
+          NMT_UNAVAILABLE:"Dịch nhanh tạm bận nên đã chuyển sang AI.",
+          SAME_LANGUAGE:"Hai ngôn ngữ giống nhau, giữ nguyên văn bản.",
+        };
+        const label = data.mode === "ai" ? data.provider || "AI" : data.provider === "source" ? "Bản gốc" : "Nhanh (NMT)";
+        setTranslationInfo([label,details[data.reason]].filter(Boolean).join(" · "));
         setTranslatedText(data.translatedText || "");
         if (wantBreakdown) {
           setBreakdown(data.breakdown || null);
@@ -217,12 +253,21 @@ export function TranslateView() {
         }
       }
     },
-    [sourceText, sourceLang, targetLang, mode, tone, pushHistory, cancelInFlightTranslation]
+    [sourceText, sourceLang, targetLang, mode, tone, pushHistory, cancelInFlightTranslation, scope]
   );
 
   // Auto-translate nhẹ ở chế độ Fast sau 650ms dừng gõ (tự hủy nếu người dùng xóa sạch hoặc hoán đổi ngôn ngữ)
   useEffect(() => {
-    if (activeTab !== "text") return;
+    cancelInFlightTranslation();
+    setChosen(null);
+    if (activeTab !== "text") {
+      setBook(null);
+      return;
+    }
+    if(!skipNextAutoTranslateRef.current){
+      setTranslatedText("");
+      setBreakdown(null);
+    }
     const clean = sourceText.trim();
     if (!clean) {
       cancelInFlightTranslation();
@@ -239,9 +284,10 @@ export function TranslateView() {
     const timer = setTimeout(() => {
       performTranslate({ forceMode: "fast", includeBreakdown: false });
     }, 650);
-    return () => clearTimeout(timer);
+    autoTimer.current=timer;
+    return () => { clearTimeout(timer); autoTimer.current=null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sourceText, sourceLang, targetLang, mode, activeTab]);
+  }, [sourceText, sourceLang, targetLang, mode, activeTab, tone]);
 
   // Phát âm qua /api/translate/tts + AbortController chống spam chồng âm
   const handleSpeak = useCallback(
@@ -308,6 +354,26 @@ export function TranslateView() {
     []
   );
 
+  useEffect(()=>{
+    if(!scope) return;
+    setCopied(false);
+    if(!ttsAbortRef.current) return;
+    ttsSeqRef.current++;
+    ttsAbortRef.current?.abort();
+    audioRef.current?.pause();
+    window.speechSynthesis?.cancel();
+    setSpeakingKey(null);
+    ttsAbortRef.current=null;
+  },[scope,sourceText,sourceLang,targetLang,activeTab,usingMemory]);
+
+  function chooseReviewed() {
+    if(!suggestion) return;
+    if(autoTimer.current!==null) clearTimeout(autoTimer.current);
+    cancelInFlightTranslation();
+    setBreakdown(null);
+    setChosen(suggestion);
+  }
+
   const handleSwapLanguages = () => {
     cancelInFlightTranslation();
     const nextSource = targetLang;
@@ -317,6 +383,7 @@ export function TranslateView() {
     if (translatedText.trim()) {
       skipNextAutoTranslateRef.current = true;
       setSourceText(translatedText);
+      setTranslationInfo("");
       setTranslatedText(sourceText);
       setBreakdown(null);
     }
@@ -666,6 +733,19 @@ export function TranslateView() {
                   }}
                 >
                   <div className="flex-1 p-4 sm:p-5 min-h-[150px]">
+                    {suggestion && <div data-testid="approved-match" className="mb-3 rounded-xl border p-3 text-sm">
+                      <p className="font-semibold">Bạn đã duyệt</p>
+                      {!usingMemory && <p className="whitespace-pre-wrap break-words">{suggestion.answer}</p>}
+                      {usingMemory ? <button type="button" className="underline py-2"
+                        onClick={()=>{setChosen(null); if(!machineText) void performTranslate();}}>
+                        Xem bản máy
+                      </button> : <button type="button" className="underline py-2" onClick={chooseReviewed}>
+                        Dùng bản đã sửa
+                      </button>}
+                    </div>}
+                    {!usingMemory && !translating && translatedText && translationInfo && (
+                      <p role="status" className="mb-3 text-sm font-medium">{translationInfo} · Đối chiếu tên, số liệu và nghĩa câu với bản gốc.</p>
+                    )}
                     {translating ? (
                       <div className="space-y-2.5 pt-1" aria-busy="true">
                         <div className="h-5 w-4/5 rounded-lg lumina-shimmer" />
@@ -766,6 +846,14 @@ export function TranslateView() {
                       </button>
                     </div>
                   </div>
+                  {scope !== undefined ? (scope && <PersonalMemory
+                    book={book} setBook={setBook} scope={scope} language={sourceLang} source={sourceText} target={targetLang}
+                    translation={!translating && translationInfo ? translatedText : ""}
+                  />) : <TranslationExamples
+                    source={sourceText.trim()}
+                    language={effectiveSourceLang}
+                    translation={targetLang === "vi" && !translating && translationInfo ? translatedText : ""}
+                  />}
                 </div>
               </div>
 
@@ -847,10 +935,13 @@ export function TranslateView() {
               } catch {}
             }}
             onLoadItem={(txt, sLang, tLang) => {
+              cancelInFlightTranslation();
               setActiveTab("text");
               setSourceLang(sLang);
               setTargetLang(tLang);
               setSourceText(txt);
+              setTranslatedText("");
+              setBreakdown(null);
               setPracticeTarget({ text: txt, lang: sLang });
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}

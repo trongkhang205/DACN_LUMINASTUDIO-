@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Bot, Loader2, Send, Sparkles, Trash2, X } from "lucide-react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion } from "motion/react";
 import {
   ChatQuickAction,
   ChatStoryCard,
@@ -22,6 +22,7 @@ interface AdvisorMessage {
 const HIDDEN_GLOBAL_CHAT_PREFIXES = [
   "/read/",
   "/studio",
+  "/create",
   "/login",
   "/register",
   "/forgot-password",

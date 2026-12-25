@@ -2,9 +2,14 @@
 
 import React, { useCallback } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
-import { AudioPlayer } from "@/components/AudioPlayer";
 import { useGlobalAudio } from "@/context/GlobalAudioContext";
+
+const AudioPlayer = dynamic(
+  () => import("@/components/AudioPlayer").then((mod) => mod.AudioPlayer),
+  { ssr: false }
+);
 
 // ═══ [V20-GlobalAudio] Host toàn cục đặt trong layout.tsx — giữ 1 thực thể <AudioPlayer /> duy nhất không bao giờ bị unmount khi chuyển trang ═══
 export function GlobalAudioHost() {

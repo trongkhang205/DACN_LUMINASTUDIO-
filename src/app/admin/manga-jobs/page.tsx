@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Sparkles, RefreshCw, ExternalLink, CheckCircle2, Clock, AlertCircle, Layers } from "lucide-react";
+import { toast } from "sonner";
 
 interface MangaJobRow {
   id: string;
@@ -17,8 +18,8 @@ interface MangaJobRow {
     id: string;
     title: string;
     chapterNumber: number;
-    story?: { id: string; title: string };
-  };
+    story?: { id: string; title: string } | null;
+  } | null;
 }
 
 interface Stats {
@@ -37,12 +38,17 @@ export default function AdminMangaJobsPage() {
   const loadJobs = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/manga-jobs");
-      if (res.ok) {
-        const data = await res.json();
-        setJobs(data.jobs || []);
-        setStats(data.stats || null);
+      const res = await fetch("/api/admin/manga-jobs", { cache: "no-store" });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.message || `Không thể tải danh sách Job (HTTP ${res.status})`);
+        return;
       }
+      const data = await res.json();
+      setJobs(data.jobs || []);
+      setStats(data.stats || null);
+    } catch {
+      toast.error("Lỗi kết nối khi tải danh sách tiến trình dịch Manga.");
     } finally {
       setLoading(false);
     }
@@ -131,7 +137,7 @@ export default function AdminMangaJobsPage() {
                     <tr key={job.id} className="hover:bg-[#FFF5F9]/60">
                       <td className="px-6 py-4">
                         <div className="font-bold text-[#1A0A14]">
-                          {job.chapter?.story?.title || "Truyện tranh"}
+                          {job.chapter?.story?.title || (job.chapter ? "Không tìm thấy truyện" : "Không tìm thấy chương")}
                         </div>
                         <div className="text-xs text-[#9D5E7B]">
                           {job.chapter ? `Chương ${job.chapter.chapterNumber}: ${job.chapter.title}` : job.chapterId}
@@ -164,12 +170,12 @@ export default function AdminMangaJobsPage() {
                         )}
                       </td>
                       <td className="px-6 py-4 text-right">
-                        <Link
+                        {job.chapter?.story ? <Link
                           href={`/studio/${job.chapterId}`}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FDF2F8] text-[#E91E8C] text-xs font-bold hover:bg-[#E91E8C] hover:text-white transition-all"
                         >
                           Mở Studio <ExternalLink size={12} />
-                        </Link>
+                        </Link> : <span className="text-xs">Nguồn không còn khả dụng</span>}
                       </td>
                     </tr>
                   );

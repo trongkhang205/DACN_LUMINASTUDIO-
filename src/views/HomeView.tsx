@@ -8,7 +8,7 @@ import { ScrollReveal } from '@/components/ScrollReveal';
 import { ChevronRight, Clock, Star, TrendingUp, Sparkles, Languages } from 'lucide-react';
 import Link from 'next/link';
 import { useState, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from "motion/react";
 import { Novel } from '@/models/types';
 import {
   TITLE_DISPLAY_OPTIONS,

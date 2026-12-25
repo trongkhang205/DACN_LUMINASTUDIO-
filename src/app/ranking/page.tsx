@@ -3,8 +3,8 @@ import { RankingView } from "@/views/RankingView";
 import { Metadata } from "next";
 import { unstable_cache } from "next/cache";
 
-// ═══ [V18-GĐ1] ISR 5 phút + select cột nhẹ (bỏ NVarChar(Max) description/tags/sourceUrl tránh vượt 2MB unstable_cache) ═══
-export const revalidate = 300;
+// ═══ [V37-Fix] force-dynamic + unstable_cache 5 phút: tránh đóng băng trang rỗng lúc build, runtime vẫn cache nhanh ═══
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Bảng Xếp Hạng | LuminaNovel Galaxy",
@@ -28,21 +28,42 @@ const RANKING_STORY_SELECT = {
 
 const getCachedRankings = unstable_cache(
   async () => {
-    return await Promise.all([
+    const [
+      viewsNovel,
+      viewsManga,
+      ratingNovel,
+      ratingManga,
+      bookmarksNovel,
+      bookmarksManga,
+      likesNovel,
+      likesManga,
+    ] = await Promise.all([
       prisma.story.findMany({
-        where: { isApproved: true },
+        where: { isApproved: true, type: 0 },
         select: RANKING_STORY_SELECT,
         orderBy: { views: 'desc' },
         take: 20,
       }),
       prisma.story.findMany({
-        where: { ratingCount: { gt: 0 }, isApproved: true },
+        where: { isApproved: true, type: 1 },
+        select: RANKING_STORY_SELECT,
+        orderBy: { views: 'desc' },
+        take: 20,
+      }),
+      prisma.story.findMany({
+        where: { ratingCount: { gt: 0 }, isApproved: true, type: 0 },
         select: RANKING_STORY_SELECT,
         orderBy: [{ rating: 'desc' }, { ratingCount: 'desc' }],
         take: 20,
       }),
       prisma.story.findMany({
-        where: { isApproved: true },
+        where: { ratingCount: { gt: 0 }, isApproved: true, type: 1 },
+        select: RANKING_STORY_SELECT,
+        orderBy: [{ rating: 'desc' }, { ratingCount: 'desc' }],
+        take: 20,
+      }),
+      prisma.story.findMany({
+        where: { isApproved: true, type: 0 },
         select: {
           ...RANKING_STORY_SELECT,
           _count: { select: { bookmarks: true } },
@@ -51,7 +72,25 @@ const getCachedRankings = unstable_cache(
         take: 20,
       }),
       prisma.story.findMany({
-        where: { isApproved: true },
+        where: { isApproved: true, type: 1 },
+        select: {
+          ...RANKING_STORY_SELECT,
+          _count: { select: { bookmarks: true } },
+        },
+        orderBy: { bookmarks: { _count: 'desc' } },
+        take: 20,
+      }),
+      prisma.story.findMany({
+        where: { isApproved: true, type: 0 },
+        select: {
+          ...RANKING_STORY_SELECT,
+          _count: { select: { likes: true } },
+        },
+        orderBy: { likes: { _count: 'desc' } },
+        take: 20,
+      }),
+      prisma.story.findMany({
+        where: { isApproved: true, type: 1 },
         select: {
           ...RANKING_STORY_SELECT,
           _count: { select: { likes: true } },
@@ -60,8 +99,15 @@ const getCachedRankings = unstable_cache(
         take: 20,
       }),
     ]);
+
+    return [
+      [...viewsNovel, ...viewsManga],
+      [...ratingNovel, ...ratingManga],
+      [...bookmarksNovel, ...bookmarksManga],
+      [...likesNovel, ...likesManga],
+    ];
   },
-  ["ranking-data-v18"],
+  ["ranking-data-v37"],
   { revalidate: 300, tags: ["rankings"] }
 );
 

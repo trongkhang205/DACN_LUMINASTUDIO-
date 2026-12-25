@@ -2,7 +2,7 @@
 
 import { SessionProvider } from "next-auth/react";
 import { ThemeProvider } from "next-themes";
-import { MotionConfig } from "framer-motion";
+import { MotionConfig } from "motion/react";
 import { GlobalAudioProvider } from "@/context/GlobalAudioContext";
 
 export function Providers({ children }: { children: React.ReactNode }) {

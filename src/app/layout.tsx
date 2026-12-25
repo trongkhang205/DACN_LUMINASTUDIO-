@@ -1,6 +1,6 @@
 import './globals.css';
 import { Providers } from './providers';
-import { Toaster } from 'sonner';
+import { ThemeReactiveToaster } from '@/components/ThemeReactiveToaster';
 import { PageTransitionShell } from '@/components/PageTransitionShell';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { GlobalAIChatbot } from '@/components/GlobalAIChatbot';
@@ -61,7 +61,7 @@ export default function RootLayout({
             <GlobalAIChatbot />
             <MobileBottomNav />
           </div>
-          <Toaster position="top-center" richColors />
+          <ThemeReactiveToaster />
         </Providers>
       </body>
     </html>

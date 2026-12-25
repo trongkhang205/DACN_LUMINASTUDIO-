@@ -3,11 +3,12 @@
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 import { NovelCard } from '@/components/NovelCard';
-import { BookOpen, Clock, Heart, Trash2, Archive } from 'lucide-react';
+import { BookOpen, Clock, Heart, Trash2, Archive, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { Novel } from '@/models/types';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from "motion/react";
+import { toast } from 'sonner';
 
 interface LibraryViewProps {
   initialNovels: Novel[];
@@ -16,7 +17,42 @@ interface LibraryViewProps {
 
 export function LibraryView({ initialNovels = [], initialTab = 'bookmarks' }: LibraryViewProps) {
   const [novels, setNovels] = useState(initialNovels);
-  const [activeTab, setActiveTab] = useState<'bookmarks' | 'history'>(initialTab);
+  const [activeTab] = useState<'bookmarks' | 'history'>(initialTab);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+
+  const handleRemove = async (novelId: string, title: string) => {
+    if (removingId) return;
+    setRemovingId(novelId);
+    try {
+      if (activeTab === 'bookmarks') {
+        const res = await fetch('/api/user/bookmark', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ novelId }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.message || 'Không thể xóa khỏi tủ sách');
+        }
+        setNovels((prev) => prev.filter((item) => item.id !== novelId));
+        toast.success(`Đã gỡ "${title}" khỏi tủ sách`);
+      } else {
+        const res = await fetch(`/api/user/history?storyId=${encodeURIComponent(novelId)}`, {
+          method: 'DELETE',
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.message || 'Không thể xóa khỏi lịch sử đọc');
+        }
+        setNovels((prev) => prev.filter((item) => item.id !== novelId));
+        toast.success(`Đã xóa "${title}" khỏi lịch sử đọc`);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi kết nối');
+    } finally {
+      setRemovingId(null);
+    }
+  };
 
   return (
     <div className="min-h-screen text-[#1A0A14] relative" style={{ backgroundColor: 'var(--bg-page)' }}>
@@ -86,9 +122,20 @@ export function LibraryView({ initialNovels = [], initialTab = 'bookmarks' }: Li
                 >
                   <div className="relative group">
                     <NovelCard novel={n} />
-                    {/* Trash button — luôn visible khi hover */}
-                    <button className="absolute -top-2 -right-2 p-2.5 bg-white rounded-xl text-[#9D5E7B] hover:text-red-500 hover:bg-red-50 border border-pink-200 hover:border-red-200 opacity-0 group-hover:opacity-100 transition-all z-30 shadow-sm">
-                      <Trash2 size={13} />
+                    {/* Trash button — luôn visible khi hover hoặc focus */}
+                    <button
+                      type="button"
+                      disabled={removingId === n.id}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        void handleRemove(n.id, n.title);
+                      }}
+                      aria-label={activeTab === 'bookmarks' ? `Gỡ ${n.title} khỏi tủ sách` : `Xóa ${n.title} khỏi lịch sử đọc`}
+                      title={activeTab === 'bookmarks' ? 'Gỡ khỏi tủ sách' : 'Xóa khỏi lịch sử'}
+                      className="absolute -top-2 -right-2 p-2.5 bg-white dark:bg-[#121627] rounded-xl text-[#9D5E7B] hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/50 border border-pink-200 dark:border-pink-500/30 hover:border-red-200 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-all z-30 shadow-sm cursor-pointer disabled:opacity-60"
+                    >
+                      {removingId === n.id ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
                     </button>
                   </div>
                 </motion.div>

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 /* ─── Lumina Novel — White-Pink Design System ─────────────────────────────── */
 :root {
@@ -47,11 +48,18 @@
   --glass-elite-bg: rgba(255, 255, 255, 0.92);
 }
 
-/* ─── Base Styles ────────────────────────────────────────────────────────── */
-body {
-  background-color: var(--bg-page);
-  color: var(--text-main);
-  font-family: 'Plus Jakarta Sans', sans-serif;
+/* ─── Base Styles (Layered so Tailwind v4 utilities like text-white always win) ─ */
+@layer base {
+  body {
+    background-color: var(--bg-page);
+    color: var(--text-main);
+    font-family: 'Plus Jakarta Sans', sans-serif;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
 }
 
 /* Xóa bỏ Light Mode invert trick — trang đã là light mặc định */
@@ -69,12 +77,6 @@ html[data-theme='light'] video,
 html[data-theme='light'] .no-invert,
 html[data-theme='light'] [style*="background-image"] {
   filter: none;
-}
-
-/* ─── Links ─────────────────────────────────────────────────────────────── */
-a {
-  color: inherit;
-  text-decoration: none;
 }
 
 /* ─── Layouts ────────────────────────────────────────────────────────────── */
@@ -375,23 +377,25 @@ a {
   box-shadow: 0 0 8px rgba(233, 30, 140, 0.5);
 }
 
-/* ─── Novel Content Text (Light Mode Reader) ─────────────────────────────── */
+/* ─── Novel Content Text (Inherits Reader Theme, Font & Line-Height) ─────── */
 .novel-content-text {
-  color: rgba(26, 10, 20, 0.85);
+  color: inherit;
+  font-family: inherit;
+  line-height: inherit;
 }
 
 .novel-content-text p {
-  margin-bottom: 2rem;
-  line-height: 2.4;
+  margin-bottom: 1.65em;
+  line-height: inherit;
   font-size: inherit;
+  font-family: inherit;
   font-weight: 500;
-  color: rgba(26, 10, 20, 0.85);
+  color: inherit;
   letter-spacing: 0.01em;
 }
 
 .novel-content-text span {
-  /* Karaoke spans — dùng font hỗ trợ đầy đủ dấu Tiếng Việt mở rộng (tránh lỗi tách dấu của Georgia trên Windows) */
-  font-family: 'Times New Roman', 'Noto Serif', var(--font-plus-jakarta), serif;
+  font-family: inherit;
 }
 
 /* ─── Lumina Novel — Dark Theme Overrides (Midnight Dark Navy #0B0D17) ───── */
@@ -653,7 +657,7 @@ a {
 }
 
 .karaoke-word-active {
-  background-color: #E91E8C;
+  background-color: var(--color-primary, #E91E8C);
   color: #FFFFFF !important;
   font-weight: 700;
   box-shadow: 0 2px 10px rgba(233, 30, 140, 0.35);

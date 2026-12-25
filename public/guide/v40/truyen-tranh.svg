@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="420" viewBox="0 0 960 420" role="img">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B0D17"/>
+      <stop offset="100%" stop-color="#1E1024"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="420" rx="20" fill="url(#g)"/>
+  <rect x="24" y="24" width="912" height="372" rx="14" fill="none" stroke="#E91E8C" stroke-opacity="0.35" stroke-width="2"/>
+  <rect x="48" y="52" width="176" height="30" rx="15" fill="#E91E8C" fill-opacity="0.18" stroke="#E91E8C" stroke-opacity="0.6"/>
+  <text x="136" y="72" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="13" font-weight="700" fill="#F9A8D4">LUMINA GUIDE · V40</text>
+  <text x="48" y="152" font-family="Segoe UI,Arial,sans-serif" font-size="36" font-weight="800" fill="#FFFFFF">3 Phong cách &amp; 15 trang</text>
+  <text x="48" y="198" font-family="Segoe UI,Arial,sans-serif" font-size="20" fill="#CBD5E1">Webtoon · Manga · Comic · 1 trang ghép nhiều khung</text>
+  <rect x="48" y="244" width="264" height="116" rx="12" fill="#151829" stroke="#334155"/>
+  <text x="68" y="284" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="700" fill="#F472B6">Bước 1</text>
+  <text x="68" y="314" font-family="Segoe UI,Arial,sans-serif" font-size="13" fill="#E2E8F0">Mở đúng khu vực &amp; kiểm tra đích</text>
+  <rect x="348" y="244" width="264" height="116" rx="12" fill="#151829" stroke="#334155"/>
+  <text x="368" y="284" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="700" fill="#38BDF8">Bước 2</text>
+  <text x="368" y="314" font-family="Segoe UI,Arial,sans-serif" font-size="13" fill="#E2E8F0">Thao tác theo tên nút thật</text>
+  <rect x="648" y="244" width="264" height="116" rx="12" fill="#151829" stroke="#334155"/>
+  <text x="668" y="284" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="700" fill="#34D399">Bước 3</text>
+  <text x="668" y="314" font-family="Segoe UI,Arial,sans-serif" font-size="13" fill="#E2E8F0">Kiểm tra kết quả &amp; khôi phục lỗi</text>
+</svg>

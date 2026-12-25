@@ -15,7 +15,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { toast } from "sonner";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "motion/react";
 
 interface Story {
   id: string;
@@ -49,6 +49,7 @@ export function AdminDiscoveryView() {
   const [pendingStories, setPendingStories] = useState<Story[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingStory, setEditingStory] = useState<Story | null>(null);
+  const [processingId, setProcessingId] = useState<string | null>(null);
 
   useEffect(() => {
     fetchPending();
@@ -91,6 +92,8 @@ export function AdminDiscoveryView() {
   };
 
   const handleApprove = async (storyId: string, action: "approve" | "reject", updateData?: any) => {
+    if (processingId) return;
+    setProcessingId(storyId);
     try {
       const res = await fetch("/api/admin/story/approve", {
         method: "POST",
@@ -107,6 +110,8 @@ export function AdminDiscoveryView() {
       }
     } catch {
       toast.error("Lỗi hệ thống");
+    } finally {
+      setProcessingId(null);
     }
   };
 
@@ -238,10 +243,11 @@ export function AdminDiscoveryView() {
                     </button>
                     <button
                       type="button"
+                      disabled={processingId === story.id}
                       onClick={() => handleApprove(story.id, "approve")}
-                      className="flex items-center justify-center space-x-2 py-3 bg-[#E91E8C] hover:bg-[#D1167C] text-white rounded-xl font-black text-[10px] uppercase tracking-widest shadow-[0_4px_14px_rgba(233,30,140,0.3)] transition-all active:scale-95"
+                      className="flex items-center justify-center space-x-2 py-3 bg-[#E91E8C] hover:bg-[#D1167C] text-white rounded-xl font-black text-[10px] uppercase tracking-widest shadow-[0_4px_14px_rgba(233,30,140,0.3)] transition-all active:scale-95 disabled:opacity-50"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {processingId === story.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                       <span>Duyệt Ngay</span>
                     </button>
                   </div>
@@ -353,7 +359,11 @@ export function AdminDiscoveryView() {
                 <div className="mt-8 flex justify-end space-x-3">
                   <button
                     type="button"
-                    onClick={() => handleApprove(editingStory.id, "reject")}
+                    onClick={() => {
+                      if (window.confirm(`Xác nhận từ chối và xóa vĩnh viễn "${editingStory.title}" cùng toàn bộ chương?`)) {
+                        handleApprove(editingStory.id, "reject");
+                      }
+                    }}
                     className="px-6 py-3 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all"
                   >
                     Từ chối &amp; Xóa

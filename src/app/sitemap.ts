@@ -23,6 +23,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Novel pages
   try {
     const stories = await prisma.story.findMany({
+      where: { isApproved: true },
       select: { id: true, createdAt: true },
     });
 
