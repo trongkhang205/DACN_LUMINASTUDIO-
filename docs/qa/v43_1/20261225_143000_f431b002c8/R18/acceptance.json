@@ -1,0 +1,36 @@
+{
+  "decision": "NO-GO",
+  "violations": [
+    {
+      "code": "REAL_AI_EVAL_BLOCKED",
+      "message": "All code wiring (R01-R13), 100-item Scanner restart/retry on QA DB (R04), real GPU enter/exit telemetry (R15), clean-portrait Hard Probes (5/6 first-pass, 13.83s/accepted), real authenticated Studio API 3-chapter comic + offline viewer (R16), and 16/16 authenticated Chromium journeys (R17) PASSED; remaining blockers for GO: (1) human blind review for R06/R10/R15 (PENDING_HUMAN_REVIEW), (2) 29/30 external licensed manga pages for R08 (9 JA + 10 ZH + 10 KO), (3) 60-minute continuous browser audio soak (R10), (4) 3-person wide-shot headcount 2/4 < 95% target (R15), (5) full 45-page / 90-unique-panel chapter scale run (R16)."
+    }
+  ],
+  "matrix": [
+    {
+      "criterion": "TECHNICAL_GATES",
+      "status": "PASS",
+      "detail": "All required gates passed with valid logs & non-zero test counts"
+    },
+    {
+      "criterion": "PROTECTED_DEMOS_INTEGRITY",
+      "status": "PASS",
+      "detail": "Independent before/after demo SHA-256 identical"
+    },
+    {
+      "criterion": "ZERO_OPEN_P0_P1",
+      "status": "PASS",
+      "detail": "0 open P0, 0 open P1 verified from defect ledger"
+    },
+    {
+      "criterion": "GPU_SINGLE_FLIGHT",
+      "status": "PASS",
+      "detail": "maxActive <= 1, 0 overlaps, 0 OOM verified from telemetry"
+    },
+    {
+      "criterion": "REAL_AI_PRODUCT_EVALUATION",
+      "status": "BLOCKED",
+      "detail": "Real AI evaluation status: BLOCKED"
+    }
+  ]
+}

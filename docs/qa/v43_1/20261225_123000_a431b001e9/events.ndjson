@@ -1,0 +1,7 @@
+{"runId":"20261225_123000_a431b001e9","stage":"R06","status":"OK","termHitA":0.334,"termHitB":0.924}
+{"runId":"20261225_123000_a431b001e9","stage":"R08","status":"PARTIAL","executed":5}
+{"runId":"20261225_123000_a431b001e9","stage":"R10","status":"OK_SHORT","avgRtf":0.208}
+{"runId":"20261225_123000_a431b001e9","stage":"R14","status":"OK","warmBeforeMs":16690,"warmAfterMs":11291}
+{"runId":"20261225_123000_a431b001e9","stage":"R15","status":"OK","totalFrames":62}
+{"runId":"20261225_123000_a431b001e9","stage":"R16","status":"OK","chapters":3}
+{"runId":"20261225_123000_a431b001e9","stage":"R17","status":"OK","checks":22,"pageErrors":0}

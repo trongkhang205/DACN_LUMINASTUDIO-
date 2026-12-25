@@ -1,0 +1,8 @@
+[D1-WORKER pid=25528] Started. Already completed pages: []
+[D1-WORKER pid=25528] Rendered P1#1 (d1_ch1_ev1) | wall=17908ms | url=/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/panel_1798214877414_327d6ca5.jpg | resolved=["1c665ec9-e6f7-4d43-8f4a-fcbdb8e2e4aa"]
+[D1-WORKER pid=25528] Rendered P1#2 (d1_ch1_ev2) | wall=19806ms | url=/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/panel_1798214897427_1f2c4e96.jpg | resolved=[]
+[D1-WORKER pid=25528] Committed Page 1 -> pageId=8206f5ea-618a-49a8-a1a9-950775dd4e78 composed=/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/comic_page_1798214897981_64583813.jpg
+[D1-WORKER pid=25528] Rendered P2#3 (d1_ch1_ev2) | wall=22154ms | url=/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/panel_1798214921018_8caab5c3.jpg | resolved=["1c665ec9-e6f7-4d43-8f4a-fcbdb8e2e4aa"]
+[D1-WORKER pid=25528] Rendered P2#4 (d1_ch1_ev3) | wall=19989ms | url=/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/panel_1798214941304_18a99ef0.jpg | resolved=["c10a5c82-3d0f-4b44-b450-480126407ce0"]
+[D1-WORKER pid=25528] Committed Page 2 -> pageId=f15a6035-148e-414d-898c-892f80f0ef71 composed=/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/comic_page_1798214941819_3e9c65a6.jpg
+[D1-WORKER pid=25528] Reached --stopAfterPage=2, parking for parent kill test...

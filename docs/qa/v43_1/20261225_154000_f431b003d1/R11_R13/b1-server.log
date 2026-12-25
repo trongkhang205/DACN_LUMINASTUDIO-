@@ -1,0 +1,58 @@
+▲ Next.js 16.5.1
+- Local:         http://127.0.0.1:3098
+- Network:       http://127.0.0.1:3098
+✓ Ready in 146ms
+✓ Running next.config.ts took 27ms
+prisma:warn Trusting the server certificate without validation.
+prisma:warn Turning TLS off after a login. All traffic from here on is not encrypted.
+prisma:warn Trusting the server certificate without validation.
+prisma:warn Trusting the server certificate without validation.
+prisma:warn Trusting the server certificate without validation.
+prisma:warn Trusting the server certificate without validation.
+prisma:warn Trusting the server certificate without validation.
+prisma:warn Trusting the server certificate without validation.
+prisma:warn Trusting the server certificate without validation.
+prisma:warn Trusting the server certificate without validation.
+prisma:warn Trusting the server certificate without validation.
+prisma:warn Turning TLS off after a login. All traffic from here on is not encrypted.
+prisma:warn Turning TLS off after a login. All traffic from here on is not encrypted.
+prisma:warn Turning TLS off after a login. All traffic from here on is not encrypted.
+prisma:warn Turning TLS off after a login. All traffic from here on is not encrypted.
+prisma:warn Turning TLS off after a login. All traffic from here on is not encrypted.
+prisma:warn Turning TLS off after a login. All traffic from here on is not encrypted.
+prisma:warn Turning TLS off after a login. All traffic from here on is not encrypted.
+prisma:warn Turning TLS off after a login. All traffic from here on is not encrypted.
+prisma:warn Turning TLS off after a login. All traffic from here on is not encrypted.
+[API Studio Render Panel] Error: Error: Unknown eventId: panel_1
+    at d (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:29763)
+    at x (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:23750)
+    at async r5.renderToResponse (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\compiled\next-server\app-route.runtime.prod.js:5:17069)
+    at async r5.executeRequest (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\compiled\next-server\app-route.runtime.prod.js:5:20226)
+    at async _ (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:9887)
+    at async r5.handleResponse (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\compiled\next-server\app-route.runtime.prod.js:1:130376)
+    at async D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:11050
+    at async D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:11015
+    at async NextNodeServer.renderToResponseWithComponentsImpl (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\server\base-server.js:1778:9)
+    at async NextNodeServer.renderPageComponent (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\server\base-server.js:1837:24)
+[API Studio Render Panel] Error: Error: Unknown eventId: panel_1
+    at d (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:29763)
+    at x (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:23750)
+    at async r5.renderToResponse (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\compiled\next-server\app-route.runtime.prod.js:5:17069)
+    at async r5.executeRequest (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\compiled\next-server\app-route.runtime.prod.js:5:20226)
+    at async _ (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:9887)
+    at async r5.handleResponse (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\compiled\next-server\app-route.runtime.prod.js:1:130376)
+    at async D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:11050
+    at async D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:11015
+    at async NextNodeServer.renderToResponseWithComponentsImpl (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\server\base-server.js:1778:9)
+    at async NextNodeServer.renderPageComponent (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\server\base-server.js:1837:24)
+[API Studio Render Panel] Error: Error: Unknown eventId: panel_1
+    at d (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:29763)
+    at x (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:23750)
+    at async r5.renderToResponse (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\compiled\next-server\app-route.runtime.prod.js:5:17069)
+    at async r5.executeRequest (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\compiled\next-server\app-route.runtime.prod.js:5:20226)
+    at async _ (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:9887)
+    at async r5.handleResponse (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\compiled\next-server\app-route.runtime.prod.js:1:130376)
+    at async D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:11050
+    at async D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\backups\v43_20261225_112054_0b2133e58e\web\.next\server\app\api\studio\novel-to-comic\render-panel\route.js:1:11015
+    at async NextNodeServer.renderToResponseWithComponentsImpl (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\server\base-server.js:1778:9)
+    at async NextNodeServer.renderPageComponent (D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src\node_modules\next\dist\server\base-server.js:1837:24)

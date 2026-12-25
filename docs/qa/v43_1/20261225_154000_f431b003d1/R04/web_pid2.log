@@ -1,0 +1,13 @@
+▲ Next.js 16.5.1
+- Local:         http://127.0.0.1:3098
+- Network:       http://127.0.0.1:3098
+✓ Ready in 149ms
+✓ Running next.config.ts took 25ms
+prisma:warn Trusting the server certificate without validation.
+prisma:warn Turning TLS off after a login. All traffic from here on is not encrypted.
+prisma:warn Trusting the server certificate without validation.
+prisma:warn Turning TLS off after a login. All traffic from here on is not encrypted.
+prisma:warn Trusting the server certificate without validation.
+prisma:warn Turning TLS off after a login. All traffic from here on is not encrypted.
+[story-ai-enricher] Gemini enrich skipped: Chế độ AI_LOCAL_ONLY=1 đang bật nhưng Ollama Local chưa phản hồi hợp lệ.
+[story-ai-enricher] Gemini enrich skipped: Chế độ AI_LOCAL_ONLY=1 đang bật nhưng Ollama Local chưa phản hồi hợp lệ.

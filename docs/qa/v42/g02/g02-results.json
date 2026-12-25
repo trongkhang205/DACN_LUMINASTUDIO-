@@ -1,0 +1,228 @@
+[
+  {
+    "sceneId": "scene_04",
+    "pageNumber": 4,
+    "title": "An cầm vé đồng dưới mưa",
+    "seed": 401714,
+    "elapsedMs": 33528,
+    "trace": {
+      "requested": {
+        "width": 640,
+        "height": 896,
+        "alignedWidth": 640,
+        "alignedHeight": 896,
+        "alignedPixels": 573440,
+        "quality": "fast",
+        "steps": "unknown",
+        "seed": 401714,
+        "sceneCategory": "character",
+        "referenceCount": 1,
+        "ipAdapterScale": 0.42,
+        "enableFaceDetailer": true,
+        "promptHash": "f8c005023065da38"
+      },
+      "effective": {
+        "model": "animagine-xl-4.0-dpm16",
+        "steps": 16,
+        "cfgScale": "unknown",
+        "usedIpAdapter": true,
+        "usedRegionalMask": false,
+        "facesDetected": 1,
+        "facesRefined": 0,
+        "cacheHit": "unknown",
+        "gpuTempC": 56,
+        "latencyMs": 33528,
+        "error": null
+      },
+      "warnings": [
+        "face_detailer_requested_but_zero_refined"
+      ]
+    },
+    "hw": {
+      "gpuTempC": 48,
+      "gpuUtilPct": 0,
+      "vramUsedMiB": 6557,
+      "usedRamMiB": 12277
+    }
+  },
+  {
+    "sceneId": "scene_08",
+    "pageNumber": 8,
+    "title": "Đồng hồ ga dừng 00:17",
+    "seed": 401718,
+    "elapsedMs": 10483,
+    "trace": {
+      "requested": {
+        "width": 640,
+        "height": 896,
+        "alignedWidth": 640,
+        "alignedHeight": 896,
+        "alignedPixels": 573440,
+        "quality": "fast",
+        "steps": "unknown",
+        "seed": 401718,
+        "sceneCategory": "landscape",
+        "referenceCount": 0,
+        "ipAdapterScale": 0,
+        "enableFaceDetailer": false,
+        "promptHash": "dd56c46e3c6202bc"
+      },
+      "effective": {
+        "model": "animagine-xl-4.0-dpm16",
+        "steps": 16,
+        "cfgScale": "unknown",
+        "usedIpAdapter": false,
+        "usedRegionalMask": false,
+        "facesDetected": 1,
+        "facesRefined": 0,
+        "cacheHit": "unknown",
+        "gpuTempC": 49,
+        "latencyMs": 10483,
+        "error": null
+      },
+      "warnings": []
+    },
+    "hw": {
+      "gpuTempC": 49,
+      "gpuUtilPct": 0,
+      "vramUsedMiB": 6557,
+      "usedRamMiB": 11689
+    }
+  },
+  {
+    "sceneId": "scene_22",
+    "pageNumber": 22,
+    "title": "An đưa vé đồng tới khe tiếp điện",
+    "seed": 401772,
+    "elapsedMs": 10139,
+    "trace": {
+      "requested": {
+        "width": 640,
+        "height": 896,
+        "alignedWidth": 640,
+        "alignedHeight": 896,
+        "alignedPixels": 573440,
+        "quality": "fast",
+        "steps": "unknown",
+        "seed": 401772,
+        "sceneCategory": "character",
+        "referenceCount": 1,
+        "ipAdapterScale": 0.42,
+        "enableFaceDetailer": true,
+        "promptHash": "0bbe12609b110ac8"
+      },
+      "effective": {
+        "model": "animagine-xl-4.0-dpm16",
+        "steps": 16,
+        "cfgScale": "unknown",
+        "usedIpAdapter": true,
+        "usedRegionalMask": false,
+        "facesDetected": 1,
+        "facesRefined": 0,
+        "cacheHit": "unknown",
+        "gpuTempC": 60,
+        "latencyMs": 10139,
+        "error": null
+      },
+      "warnings": [
+        "face_detailer_requested_but_zero_refined"
+      ]
+    },
+    "hw": {
+      "gpuTempC": 60,
+      "gpuUtilPct": 33,
+      "vramUsedMiB": 6556,
+      "usedRamMiB": 11750
+    }
+  },
+  {
+    "sceneId": "scene_31",
+    "pageNumber": 31,
+    "title": "Đầu tàu dừng sát mép cầu gãy",
+    "seed": 401821,
+    "elapsedMs": 9827,
+    "trace": {
+      "requested": {
+        "width": 640,
+        "height": 896,
+        "alignedWidth": 640,
+        "alignedHeight": 896,
+        "alignedPixels": 573440,
+        "quality": "fast",
+        "steps": "unknown",
+        "seed": 401821,
+        "sceneCategory": "landscape",
+        "referenceCount": 0,
+        "ipAdapterScale": 0,
+        "enableFaceDetailer": false,
+        "promptHash": "c3e823ad5cc17cab"
+      },
+      "effective": {
+        "model": "animagine-xl-4.0-dpm16",
+        "steps": 16,
+        "cfgScale": "unknown",
+        "usedIpAdapter": false,
+        "usedRegionalMask": false,
+        "facesDetected": 0,
+        "facesRefined": 0,
+        "cacheHit": "unknown",
+        "gpuTempC": 55,
+        "latencyMs": 9827,
+        "error": null
+      },
+      "warnings": []
+    },
+    "hw": {
+      "gpuTempC": 55,
+      "gpuUtilPct": 16,
+      "vramUsedMiB": 6595,
+      "usedRamMiB": 11864
+    }
+  },
+  {
+    "sceneId": "scene_33",
+    "pageNumber": 33,
+    "title": "An và Minh ôm nhau trên sân ga lúc rạng sáng",
+    "seed": 401823,
+    "elapsedMs": 18152,
+    "trace": {
+      "requested": {
+        "width": 768,
+        "height": 1024,
+        "alignedWidth": 768,
+        "alignedHeight": 1024,
+        "alignedPixels": 786432,
+        "quality": "fast",
+        "steps": "unknown",
+        "seed": 401823,
+        "sceneCategory": "character",
+        "referenceCount": 2,
+        "ipAdapterScale": 0.36,
+        "enableFaceDetailer": true,
+        "promptHash": "894482c57748a1cc"
+      },
+      "effective": {
+        "model": "animagine-xl-4.0-dpm16",
+        "steps": 16,
+        "cfgScale": "unknown",
+        "usedIpAdapter": true,
+        "usedRegionalMask": true,
+        "facesDetected": 1,
+        "facesRefined": 0,
+        "cacheHit": "unknown",
+        "gpuTempC": 62,
+        "latencyMs": 18152,
+        "error": null
+      },
+      "warnings": [
+        "face_detailer_requested_but_zero_refined"
+      ]
+    },
+    "hw": {
+      "gpuTempC": 51,
+      "gpuUtilPct": 46,
+      "vramUsedMiB": 6483,
+      "usedRamMiB": 11881
+    }
+  }
+]

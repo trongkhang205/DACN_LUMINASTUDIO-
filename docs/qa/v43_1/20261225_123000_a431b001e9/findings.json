@@ -1,0 +1,28 @@
+{
+  "openP0": 0,
+  "openP1": 0,
+  "openP2": 3,
+  "findings": [
+    {
+      "id": "V43_1-F01",
+      "severity": "P2",
+      "status": "OPEN",
+      "package": "R08",
+      "summary": "Authorized local manga corpus has 5/30 real pages (25 JA/ZH/KO pages require user-supplied authorized manga corpus)."
+    },
+    {
+      "id": "V43_1-F02",
+      "severity": "P2",
+      "status": "OPEN",
+      "package": "R10",
+      "summary": "Real Kokoro-VI + Chromium playback verified on 8 clips across 3 chapters (28.98s, RTF=0.208), but continuous 60-minute wall-clock soak and human listening grade remain pending."
+    },
+    {
+      "id": "V43_1-F03",
+      "severity": "P2",
+      "status": "OPEN",
+      "package": "R06/R15",
+      "summary": "Blind bilingual translation sheet (R06) and visual galleries (R14/R15) are generated and ready, awaiting human scoring (humanGraded=false)."
+    }
+  ]
+}

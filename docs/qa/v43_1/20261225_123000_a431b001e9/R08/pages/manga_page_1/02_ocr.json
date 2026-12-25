@@ -1,0 +1,125 @@
+{
+  "status": "SUCCESS",
+  "bubbles": [
+    {
+      "id": "bubble_3",
+      "x": 454,
+      "y": 128,
+      "width": 258,
+      "height": 42,
+      "confidence": 0.889,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            454,
+            128
+          ],
+          [
+            712,
+            128
+          ],
+          [
+            712,
+            170
+          ],
+          [
+            454,
+            170
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": true,
+      "bubbleBox": [
+        418,
+        56,
+        753,
+        253
+      ],
+      "center_x": 583,
+      "center_y": 149,
+      "readingOrder": 1
+    },
+    {
+      "id": "bubble_1",
+      "x": 90,
+      "y": 338,
+      "width": 216,
+      "height": 77,
+      "confidence": 0.928,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            90,
+            338
+          ],
+          [
+            306,
+            338
+          ],
+          [
+            306,
+            415
+          ],
+          [
+            90,
+            415
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": true,
+      "bubbleBox": [
+        58,
+        266,
+        412,
+        472
+      ],
+      "center_x": 198,
+      "center_y": 376.5,
+      "readingOrder": 2
+    },
+    {
+      "id": "bubble_2",
+      "x": 421,
+      "y": 678,
+      "width": 235,
+      "height": 74,
+      "confidence": 0.926,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            421,
+            678
+          ],
+          [
+            656,
+            678
+          ],
+          [
+            656,
+            752
+          ],
+          [
+            421,
+            752
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": true,
+      "bubbleBox": [
+        377,
+        596,
+        743,
+        813
+      ],
+      "center_x": 538.5,
+      "center_y": 715,
+      "readingOrder": 3
+    }
+  ]
+}

@@ -1,0 +1,470 @@
+[
+  {
+    "id": "crawl_my36zyt9_94e294",
+    "url": "http://127.0.0.1:54525/book/r04-100",
+    "title": "QA Scanner 100 Real 2PID 20261225_154000_f431b003d1",
+    "storyId": "7335867e-0178-4484-958d-7a7516b0593e",
+    "storyType": 0,
+    "crawlEngine": "html_turbo",
+    "resolvedEngine": "Web HTML Turbo (curl_cffi)",
+    "requireApproval": false,
+    "status": "COMPLETED",
+    "totalChapters": 100,
+    "doneChapters": 100,
+    "skippedChapters": 0,
+    "failedChapters": [],
+    "createdAt": 1798215363837,
+    "updatedAt": 1798215377305,
+    "logs": [
+      {
+        "time": "23:16:03",
+        "message": "📥 Đã thêm vào hàng đợi cào nền. Bạn có thể rời trang hoặc xếp thêm bộ truyện khác!",
+        "type": "AI"
+      },
+      {
+        "time": "23:16:03",
+        "message": "🚀 [Web HTML Turbo] Bắt đầu cào nền đa luồng (8 luồng/bộ)",
+        "type": "AI"
+      },
+      {
+        "time": "23:16:03",
+        "message": "📖 Nhận diện truyện: \"QA Scanner 100 Real 2PID 20261225_154000_f431b003d1\" — Tác giả: Đang cập nhật",
+        "type": "SUCCESS"
+      },
+      {
+        "time": "23:16:03",
+        "message": "Ghi đè từng chương sau khi tải thành công. Giữ các chương còn lại.",
+        "type": "WARN"
+      },
+      {
+        "time": "23:16:03",
+        "message": "📋 Tổng 100 chương (100 chương cần cào). Bắt đầu tải song song 8 luồng...",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:04",
+        "message": "📡 Tiến độ: 5/100 (✅ 5 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:04",
+        "message": "📡 Tiến độ: 10/100 (✅ 10 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:05",
+        "message": "📡 Tiến độ: 15/100 (✅ 15 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:05",
+        "message": "📡 Tiến độ: 20/100 (✅ 20 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:06",
+        "message": "📡 Tiến độ: 25/100 (✅ 25 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:06",
+        "message": "📡 Tiến độ: 30/100 (✅ 30 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:07",
+        "message": "📡 Tiến độ: 35/100 (✅ 35 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:07",
+        "message": "📡 Tiến độ: 40/100 (✅ 40 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:08",
+        "message": "📡 Tiến độ: 45/100 (✅ 45 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:08",
+        "message": "📡 Tiến độ: 50/100 (✅ 50 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:09",
+        "message": "📡 Tiến độ: 55/100 (✅ 55 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:09",
+        "message": "📡 Tiến độ: 60/100 (✅ 60 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:10",
+        "message": "📡 Tiến độ: 65/100 (✅ 65 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:11",
+        "message": "📡 Tiến độ: 70/100 (✅ 70 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:11",
+        "message": "📡 Tiến độ: 75/100 (✅ 75 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:15",
+        "message": "📡 Tiến độ: 80/100 (✅ 80 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:15",
+        "message": "📡 Tiến độ: 85/100 (✅ 85 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:16",
+        "message": "📡 Tiến độ: 90/100 (✅ 90 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:16",
+        "message": "📡 Tiến độ: 95/100 (✅ 95 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:17",
+        "message": "📡 Tiến độ: 100/100 (✅ 100 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:17",
+        "message": "✅ Hoàn tất & công khai \"QA Scanner 100 Real 2PID 20261225_154000_f431b003d1\" (100/100 chương)!",
+        "type": "SUCCESS"
+      }
+    ]
+  },
+  {
+    "id": "crawl_my36zyd5_646fcb",
+    "url": "http://127.0.0.1:54525/book/r04-100",
+    "title": "QA Scanner 100 Real 2PID 20261225_154000_f431b003d1",
+    "storyId": "7335867e-0178-4484-958d-7a7516b0593e",
+    "storyType": 0,
+    "crawlEngine": "html_turbo",
+    "resolvedEngine": "Web HTML Turbo (curl_cffi)",
+    "requireApproval": false,
+    "status": "COMPLETED",
+    "totalChapters": 100,
+    "doneChapters": 100,
+    "skippedChapters": 0,
+    "failedChapters": [],
+    "createdAt": 1798215363257,
+    "updatedAt": 1798215363324,
+    "logs": [
+      {
+        "time": "23:16:03",
+        "message": "📥 Đã thêm vào hàng đợi cào nền. Bạn có thể rời trang hoặc xếp thêm bộ truyện khác!",
+        "type": "AI"
+      },
+      {
+        "time": "23:16:03",
+        "message": "🚀 [Web HTML Turbo] Bắt đầu cào nền đa luồng (8 luồng/bộ)",
+        "type": "AI"
+      },
+      {
+        "time": "23:16:03",
+        "message": "📖 Nhận diện truyện: \"QA Scanner 100 Real 2PID 20261225_154000_f431b003d1\" — Tác giả: Đang cập nhật",
+        "type": "SUCCESS"
+      },
+      {
+        "time": "23:16:03",
+        "message": "♻️ Tiếp tục từ 100 chương đã lưu.",
+        "type": "AI"
+      },
+      {
+        "time": "23:16:03",
+        "message": "📋 Tổng 100 chương (0 chương cần cào). Bắt đầu tải song song 8 luồng...",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:03",
+        "message": "✅ Hoàn tất & công khai \"QA Scanner 100 Real 2PID 20261225_154000_f431b003d1\" (100/100 chương)!",
+        "type": "SUCCESS"
+      }
+    ]
+  },
+  {
+    "id": "crawl_my36zxv2_a18f9f",
+    "url": "http://127.0.0.1:54525/book/r04-100",
+    "title": "QA Scanner 100 Real 2PID 20261225_154000_f431b003d1",
+    "storyId": "7335867e-0178-4484-958d-7a7516b0593e",
+    "storyType": 0,
+    "crawlEngine": "html_turbo",
+    "resolvedEngine": "Web HTML Turbo (curl_cffi)",
+    "requireApproval": false,
+    "status": "COMPLETED",
+    "totalChapters": 100,
+    "doneChapters": 100,
+    "skippedChapters": 0,
+    "failedChapters": [],
+    "createdAt": 1798215362606,
+    "updatedAt": 1798215363018,
+    "logs": [
+      {
+        "time": "23:16:02",
+        "message": "📥 Đã thêm vào hàng đợi cào nền. Bạn có thể rời trang hoặc xếp thêm bộ truyện khác!",
+        "type": "AI"
+      },
+      {
+        "time": "23:16:02",
+        "message": "🚀 [Web HTML Turbo] Bắt đầu cào nền đa luồng (8 luồng/bộ)",
+        "type": "AI"
+      },
+      {
+        "time": "23:16:02",
+        "message": "📖 Nhận diện truyện: \"QA Scanner 100 Real 2PID 20261225_154000_f431b003d1\" — Tác giả: Đang cập nhật",
+        "type": "SUCCESS"
+      },
+      {
+        "time": "23:16:02",
+        "message": "♻️ Tiếp tục từ 98 chương đã lưu.",
+        "type": "AI"
+      },
+      {
+        "time": "23:16:02",
+        "message": "📋 Tổng 100 chương (2 chương cần cào). Bắt đầu tải song song 8 luồng...",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:02",
+        "message": "📡 Tiến độ: 100/100 (✅ 100 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:16:02",
+        "message": "🤖 AI đang dịch tên truyện, phân loại thể loại & tóm tắt nội dung cho \"QA Scanner 100 Real 2PID 20261225_154000_f431b003d1\"...",
+        "type": "AI"
+      },
+      {
+        "time": "23:16:03",
+        "message": "✅ Hoàn tất & công khai \"QA Scanner 100 Real 2PID 20261225_154000_f431b003d1\" (100/100 chương)!",
+        "type": "SUCCESS"
+      }
+    ]
+  },
+  {
+    "id": "crawl_my36zq07_c87fd4",
+    "url": "http://127.0.0.1:54525/book/r04-100",
+    "title": "QA Scanner 100 Real 2PID 20261225_154000_f431b003d1",
+    "storyId": "7335867e-0178-4484-958d-7a7516b0593e",
+    "storyType": 0,
+    "crawlEngine": "html_turbo",
+    "resolvedEngine": "Web HTML Turbo (curl_cffi)",
+    "requireApproval": false,
+    "status": "PARTIAL",
+    "totalChapters": 100,
+    "doneChapters": 98,
+    "skippedChapters": 2,
+    "failedChapters": [
+      55,
+      78
+    ],
+    "createdAt": 1798215352424,
+    "updatedAt": 1798215359920,
+    "logs": [
+      {
+        "time": "23:15:52",
+        "message": "📥 Đã thêm vào hàng đợi cào nền. Bạn có thể rời trang hoặc xếp thêm bộ truyện khác!",
+        "type": "AI"
+      },
+      {
+        "time": "23:15:52",
+        "message": "🚀 [Web HTML Turbo] Bắt đầu cào nền đa luồng (8 luồng/bộ)",
+        "type": "AI"
+      },
+      {
+        "time": "23:15:52",
+        "message": "📖 Nhận diện truyện: \"QA Scanner 100 Real 2PID 20261225_154000_f431b003d1\" — Tác giả: Đang cập nhật",
+        "type": "SUCCESS"
+      },
+      {
+        "time": "23:15:52",
+        "message": "♻️ Tiếp tục từ 40 chương đã lưu.",
+        "type": "AI"
+      },
+      {
+        "time": "23:15:52",
+        "message": "📋 Tổng 100 chương (60 chương cần cào). Bắt đầu tải song song 8 luồng...",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:53",
+        "message": "📡 Tiến độ: 45/100 (✅ 45 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:53",
+        "message": "📡 Tiến độ: 50/100 (✅ 50 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:54",
+        "message": "📡 Tiến độ: 55/100 (✅ 55 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:55",
+        "message": "📡 Tiến độ: 60/100 (✅ 60 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:55",
+        "message": "⚠️ Bỏ qua chương 55 (Chương 55: Ký ức sân ga số 4): Request failed with status code 503",
+        "type": "WARN"
+      },
+      {
+        "time": "23:15:55",
+        "message": "📡 Tiến độ: 66/100 (✅ 65 xong | ⚠️ 1 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:56",
+        "message": "📡 Tiến độ: 71/100 (✅ 70 xong | ⚠️ 1 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:56",
+        "message": "📡 Tiến độ: 76/100 (✅ 75 xong | ⚠️ 1 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:57",
+        "message": "📡 Tiến độ: 81/100 (✅ 80 xong | ⚠️ 1 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:58",
+        "message": "⚠️ Bỏ qua chương 78 (Chương 78: Ký ức sân ga số 4): Request failed with status code 503",
+        "type": "WARN"
+      },
+      {
+        "time": "23:15:58",
+        "message": "📡 Tiến độ: 87/100 (✅ 85 xong | ⚠️ 2 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:59",
+        "message": "📡 Tiến độ: 92/100 (✅ 90 xong | ⚠️ 2 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:59",
+        "message": "📡 Tiến độ: 97/100 (✅ 95 xong | ⚠️ 2 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:59",
+        "message": "📡 Tiến độ: 100/100 (✅ 98 xong | ⚠️ 2 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:59",
+        "message": "🤖 AI đang dịch tên truyện, phân loại thể loại & tóm tắt nội dung cho \"QA Scanner 100 Real 2PID 20261225_154000_f431b003d1\"...",
+        "type": "AI"
+      },
+      {
+        "time": "23:15:59",
+        "message": "⚠️ Nhập thiếu \"QA Scanner 100 Real 2PID 20261225_154000_f431b003d1\" (98/100 chương, thiếu/bỏ qua 2 chương) — giữ ở trạng thái chờ duyệt để thử lại phần lỗi.",
+        "type": "WARN"
+      }
+    ]
+  },
+  {
+    "id": "crawl_my36zfj3_a330ef",
+    "url": "http://127.0.0.1:54525/book/r04-100",
+    "title": "QA Scanner 100 Real 2PID 20261225_154000_f431b003d1",
+    "storyId": "7335867e-0178-4484-958d-7a7516b0593e",
+    "storyType": 0,
+    "crawlEngine": "html_turbo",
+    "resolvedEngine": "Web HTML Turbo (curl_cffi)",
+    "requireApproval": false,
+    "status": "PARTIAL",
+    "totalChapters": 100,
+    "doneChapters": 40,
+    "skippedChapters": 0,
+    "failedChapters": [],
+    "createdAt": 1798215338847,
+    "updatedAt": 1798215343492,
+    "logs": [
+      {
+        "time": "23:15:38",
+        "message": "📥 Đã thêm vào hàng đợi cào nền. Bạn có thể rời trang hoặc xếp thêm bộ truyện khác!",
+        "type": "AI"
+      },
+      {
+        "time": "23:15:38",
+        "message": "🚀 [Web HTML Turbo] Bắt đầu cào nền đa luồng (8 luồng/bộ)",
+        "type": "AI"
+      },
+      {
+        "time": "23:15:38",
+        "message": "📖 Nhận diện truyện: \"QA Scanner 100 Real 2PID 20261225_154000_f431b003d1\" — Tác giả: Đang cập nhật",
+        "type": "SUCCESS"
+      },
+      {
+        "time": "23:15:39",
+        "message": "📋 Tổng 100 chương (100 chương cần cào). Bắt đầu tải song song 8 luồng...",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:39",
+        "message": "📡 Tiến độ: 5/100 (✅ 5 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:40",
+        "message": "📡 Tiến độ: 10/100 (✅ 10 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:40",
+        "message": "📡 Tiến độ: 15/100 (✅ 15 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:41",
+        "message": "📡 Tiến độ: 20/100 (✅ 20 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:41",
+        "message": "📡 Tiến độ: 25/100 (✅ 25 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:42",
+        "message": "📡 Tiến độ: 30/100 (✅ 30 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:42",
+        "message": "📡 Tiến độ: 35/100 (✅ 35 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:43",
+        "message": "📡 Tiến độ: 40/100 (✅ 40 xong | ⚠️ 0 bỏ qua)",
+        "type": "INFO"
+      },
+      {
+        "time": "23:15:50",
+        "message": "♻️ Khôi phục sau restart (40/100 chương đã lưu). Bấm \"Thử lại mục thiếu\" để chạy tiếp.",
+        "type": "WARN"
+      }
+    ]
+  }
+]

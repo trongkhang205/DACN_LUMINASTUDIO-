@@ -1,0 +1,12 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G04",
+  "completedAtUtc": "2026-12-25T11:43:00Z",
+  "sourceDemosIntact": true,
+  "gpuAfter": { "gpuUtilPct": 0, "gpuPeakMiB": 253, "gpuTempC": 45 },
+  "liveOcrInpaintStatus": "NOT_RUN_DEFERRED_TO_G12_VISUAL_BENCH",
+  "gates": [
+    { "name": "tsc", "command": "npx.cmd tsc --noEmit", "exitCode": 0 },
+    { "name": "vitest_g04", "command": "npx.cmd vitest run src/__tests__/v43-g04.test.ts", "exitCode": 0, "passed": 3, "failed": 0 }
+  ]
+}

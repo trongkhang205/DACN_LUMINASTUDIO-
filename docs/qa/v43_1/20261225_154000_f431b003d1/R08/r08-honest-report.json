@@ -1,0 +1,20 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "completedAt": "2026-12-25T16:26:05.405Z",
+  "translateBubblesStale409Verified": true,
+  "partial3of5Retry2UnitAndIntegrationVerified": true,
+  "licensedMangaCorpusStatus": {
+    "validLicensedPagesFound": 1,
+    "breakdown": {
+      "ja": "1/10 (Wikipe-tan CC-BY-SA)",
+      "zh": "0/10",
+      "ko": "0/10"
+    },
+    "missingToReach30": {
+      "ja": 9,
+      "zh": 10,
+      "ko": 10
+    },
+    "verdict": "BLOCKED_MISSING_29_LICENSED_PAGES_NO_WEB_OR_BLANK_SUBSTITUTION"
+  }
+}

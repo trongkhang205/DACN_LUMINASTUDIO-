@@ -1,0 +1,10 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G08",
+  "completedAtUtc": "2026-12-25T11:46:00Z",
+  "sourceDemosIntact": true,
+  "gpuAfter": { "gpuUtilPct": 0, "gpuPeakMiB": 253, "gpuTempC": 45 },
+  "gates": [
+    { "name": "vitest_g08", "command": "npx.cmd vitest run src/__tests__/v43-g08.test.ts", "exitCode": 0, "passed": 2, "failed": 0 }
+  ]
+}

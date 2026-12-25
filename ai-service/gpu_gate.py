@@ -120,8 +120,14 @@ def gpu_slot(kind):
                             raise RuntimeError("Renderer unload not confirmed")
                         warm.unlink(missing_ok=True)
                     except ConnectionRefusedError:
-                        # Only a stopped process may be treated as unloaded.
-                        raise RuntimeError("Renderer not reachable, check its process before resuming")
+                        # [V43.1-R08] Neu :8002 da tat (ConnectionRefused) VA nvidia-smi xac nhan VRAM < 2000 MiB
+                        # (Animagine XL 4.0 chiem >5000 MiB khi nap), day la tep renderer.warm ton dong tu phien cu -> don an toan!
+                        used_mib = _memory()
+                        if used_mib is not None and used_mib < 2000:
+                            warm.unlink(missing_ok=True)
+                            _event("stale_renderer_warm_cleared", memory_mib=used_mib)
+                        else:
+                            raise RuntimeError("Renderer not reachable, check its process before resuming")
                     finally:
                         conn.close()
                 yield

@@ -1,0 +1,12 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G05",
+  "completedAtUtc": "2026-12-25T11:43:30Z",
+  "sourceDemosIntact": true,
+  "gpuAfter": { "gpuUtilPct": 0, "gpuPeakMiB": 253, "gpuTempC": 45 },
+  "sixtyMinRealPlaybackStatus": "NOT_RUN_REAL_HUMAN_LISTENING_REQUIRED_IN_G13",
+  "gates": [
+    { "name": "tsc", "command": "npx.cmd tsc --noEmit", "exitCode": 0 },
+    { "name": "vitest_g05", "command": "npx.cmd vitest run src/__tests__/v43-g05.test.ts", "exitCode": 0, "passed": 2, "failed": 0 }
+  ]
+}

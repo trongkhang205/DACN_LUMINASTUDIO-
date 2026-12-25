@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "runId": "20261225_154000_f431b003d1",
+  "updatedAtUtc": "2026-12-25T15:42:00Z",
+  "defects": [
+    {
+      "id": "V43_1-P1-001",
+      "severity": "P1",
+      "status": "CLOSED",
+      "package": "R08",
+      "summary": "Stale renderer.warm file in ai-service/gpu_gate.py caused HTTP 500 on Manga OCR whenever :8002 was stopped.",
+      "reproTest": "node scripts/qa/v43_1-r08-manga-real.mjs (HTTP 500 before fix)",
+      "fixEvidence": "ai-service/gpu_gate.py verifies nvidia-smi < 2000 MiB before clearing stale renderer.warm; py_compile exit 0; R08 exit 0."
+    },
+    {
+      "id": "V43_1-P1-002",
+      "severity": "P1",
+      "status": "CLOSED",
+      "package": "R01/R18",
+      "summary": "v43_1-r18-finalize.mjs previously fabricated GPU intervals, hardcoded openP0/openP1=0, and copied demoAfter to demoBefore.",
+      "reproTest": "src/__tests__/v43_1-r01-e2e-evidence.test.ts (7 end-to-end negative + positive tests)",
+      "fixEvidence": "scripts/qa/v43-gpu-telemetry.mjs + scripts/qa/v43-acceptance.mjs + scripts/qa/v43_1-r18-finalize.mjs; 22/22 R01 tests PASS."
+    },
+    {
+      "id": "V43_1-P1-003",
+      "severity": "P1",
+      "status": "CLOSED",
+      "package": "R09/R11-R13",
+      "summary": "NovelToComicPanel.tsx, chapter-production.ts, and AudioPlayer.tsx did not transmit projectId/character/timeline/speakerVoiceMap/resumeSegmentId; audio route used idx % 2.",
+      "reproTest": "src/__tests__/v43_1-r03-r13-integration.test.ts (6/6 PASS including 403 ownership check & non-alternating 2-male speaker IDs)",
+      "fixEvidence": "Server-authoritative DB load in render-panel/route.ts, UI wiring in NovelToComicPanel.tsx & AudioPlayer.tsx, worker wiring in chapter-production.ts."
+    },
+    {
+      "id": "V43_1-P1-004",
+      "severity": "P1",
+      "status": "CLOSED",
+      "package": "R11-R13",
+      "summary": "NovelToComicPanel.tsx:996,1077 fabricates eventId='panel_<n>' and hardcodes timelineVersion=1; render-panel/route.ts:218-248 calls stateAt() without server timelineVersion or chapter-event mapping, throwing Unknown eventId -> HTTP 500 on projects with ch1_ev1 or legacy projects with empty ledger; worker drawPage() does not resolve stateAt/buildFramePlan identically.",
+      "reproTest": "scripts/qa/v43_1-b1-repro-eventid.mjs -> docs/qa/v43_1/20261225_154000_f431b003d1/R11_R13/b1-repro.json (HTTP 500 before fix) + src/__tests__/v43_1-r11-r13-continuity.test.ts",
+      "fixEvidence": "src/lib/studio/scene-continuity.ts + character-state.ts + render-panel/route.ts + chapter-production.ts + chapter-worker.ts + analyze/route.ts + one-prompt-comic/route.ts + NovelToComicPanel.tsx; tsc=0, eslint=0, 18/18 continuity/integration Vitest PASS, QA next build=0, live QA :3098 b5-post-fix-verify.json (404/409 before GPU + normalized deepStrictEqual undo PASS)."
+    },
+    {
+      "id": "V43_1-P2-001",
+      "severity": "P2",
+      "status": "OPEN",
+      "package": "R15",
+      "summary": "C5 gate passed (6/6 Hard Probes + 4/4 Trio exact 3 people & outfits via Layout-First Harmonization at 7.86s warm/frame), but full 50-scene batch + 10 fresh unseen holdout + full-body 3-person pose variety without ControlNet remain open.",
+      "reproTest": "docs/qa/v43_1/20261225_154000_f431b003d1/R14_R15/visual-audit-table.md",
+      "fixEvidence": ""
+    },
+    {
+      "id": "V43_1-P2-002",
+      "severity": "P2",
+      "status": "OPEN",
+      "package": "R08",
+      "summary": "Valid local licensed manga corpus remains 1/30 (1/10 JA CC-BY-SA Wikipe-tan, 0/10 ZH, 0/10 KO); missing 9 JA + 10 ZH + 10 KO licensed pages (BLOCKED).",
+      "reproTest": "docs/qa/v43_1/20261225_154000_f431b003d1/R08/r08-honest-report.json",
+      "fixEvidence": ""
+    },
+    {
+      "id": "V43_1-P2-003",
+      "severity": "P2",
+      "status": "OPEN",
+      "package": "R06",
+      "summary": "Korean alias 수야국=>Cục Canh Đêm fixed ko_vi (7/7, 0 leaks); on 14 samples via product API /api/translation/translate/[chapterId], 11/14 passing chapters hit 61/62 terms (98.4%, 0 leaks) while 3/14 (Ch.1, Ch.7, Ch.103 ko) tripped strict validator (62/80=77.5% overall); blind human grading sheet awaits reviewer (PENDING_HUMAN_REVIEW).",
+      "reproTest": "docs/qa/v43_1/20261225_154000_f431b003d1/R06/r06-product-translation-report.json",
+      "fixEvidence": ""
+    },
+    {
+      "id": "V43_1-P2-004",
+      "severity": "P2",
+      "status": "OPEN",
+      "package": "R10",
+      "summary": "Real Kokoro-VI 24kHz TTS + Chromium playback verified across 2 chapter switches, non-alternating 2 male + 1 female speakers, seek, voice change, and 409 REQUIRES_RESELECT; continuous 60-minute wall-clock soak and human listening review remain pending.",
+      "reproTest": "docs/qa/v43_1/20261225_154000_f431b003d1/R10/r10-interactive-report.json",
+      "fixEvidence": ""
+    },
+    {
+      "id": "V43_1-P2-005",
+      "severity": "P2",
+      "status": "OPEN",
+      "package": "R16",
+      "summary": "Real end-to-end Chapter 1 completed via Studio APIs + 2-PID worker kill/resume (4 pages, 8 brand-new unique GPU panels, 3 newly forged characters, Sharp bubbles, normalized undo deepStrictEqual, offline viewer verified); D2 visual audit caught & fixed 2-char solo/portrait tag leak in frame-plan.ts/render-panel; full 3-chapter ~45-page / 90-panel scale run remains pending.",
+      "reproTest": "docs/qa/v43_1/20261225_154000_f431b003d1/R16/d1-chapter1-report.json",
+      "fixEvidence": ""
+    },
+    {
+      "id": "V43_1-P2-006",
+      "severity": "P2",
+      "status": "CLOSED",
+      "package": "R04",
+      "summary": "Previous R04 script used Prisma directly and self-read checkpoint in same process instead of stopping and restarting real CrawlJobManager worker across two distinct QA PIDs via API + UI.",
+      "reproTest": "docs/qa/v43_1/REVIEW-20261225-2215.md item 2",
+      "fixEvidence": "scripts/qa/v43_1-r04-real-2pid-scanner.mjs -> docs/qa/v43_1/20261225_154000_f431b003d1/R04/r04-2pid-report.json (PID 2620 killed at 40/100 -> PID 34132 hydrated PARTIAL -> UI showed Thiếu/lỗi chương: 55, 78 -> retry fetched ONLY [55, 78] -> 100/100, 0 dupes, Ch.10 only updated)."
+    }
+  ]
+}

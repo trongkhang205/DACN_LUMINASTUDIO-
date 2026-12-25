@@ -1,0 +1,176 @@
+(node:37732) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+[1m[46m RUN [49m[22m [36mv3.2.4 [39m[90mD:/ĐỒ ÁN CHUYÊN NGÀNH/Sản Phẩm/LuminaNovel1_src[39m
+
+[90mstdout[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2muses fine-tuned lumina-story:4b as Priority #1 and strips leading header tags without touching Cloud APIs
+[22m[39m[askGemini→LocalPrimary] Thành công với lumina-story:4b (0đ / 0 token)
+
+[90mstdout[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2moverflows immediately to Cloud fallback when local concurrency slots are full (anti-contention)
+[22m[39m[askOllama→Overflow] Local GPU đủ 1/1 luồng -> nhường luồng dự phòng sang Cloud API (0ms delay)
+
+[90mstdout[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2moverflows immediately to Cloud fallback when local concurrency slots are full (anti-contention)
+[22m[39m[askGemini→Groq] Thành công với llama-3.3-70b-versatile
+
+[90mstdout[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2moverflows immediately to Cloud fallback when local concurrency slots are full (anti-contention)
+[22m[39m[askGemini→LocalPrimary] Thành công với lumina-story:4b (0đ / 0 token)
+
+ [32m✓[39m src/__tests__/v43-g00.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 78[2mms[22m[39m
+[90mstdout[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2mfalls back to Groq Cloud seamlessly when Ollama local is offline
+[22m[39m[askGemini→Groq] Thành công với llama-3.3-70b-versatile
+
+[90mstderr[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2msupports cloud_first mode falling back from Groq 429 to Ollama Local
+[22m[39m[askGroqText] llama-3.3-70b-versatile HTTP 429: Rate limit exceeded
+
+[90mstderr[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2msupports cloud_first mode falling back from Groq 429 to Ollama Local
+[22m[39m[askGroqText] openai/gpt-oss-120b HTTP 429: Rate limit exceeded
+
+[90mstderr[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2msupports cloud_first mode falling back from Groq 429 to Ollama Local
+[22m[39m[askGroqText] openai/gpt-oss-20b HTTP 429: Rate limit exceeded
+
+[90mstderr[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2msupports cloud_first mode falling back from Groq 429 to Ollama Local
+[22m[39m[askGroqText] qwen/qwen3-32b HTTP 429: Rate limit exceeded
+
+[90mstdout[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2msupports cloud_first mode falling back from Groq 429 to Ollama Local
+[22m[39m[askGemini→LocalPrimary] Thành công với lumina-story:4b (0đ / 0 token)
+
+ [32m✓[39m src/__tests__/v43-g08.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 35[2mms[22m[39m
+[90mstderr[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2mcascades multimodal image requests through Groq Vision -> Ollama Vision
+[22m[39m[askGroqVision] meta-llama/llama-4-scout-17b-16e-instruct HTTP 503: Service unavailable
+
+[90mstdout[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2mcascades multimodal image requests through Groq Vision -> Ollama Vision
+[22m[39m[askGemini→LocalPrimary] Thành công với gemma3:4b (0đ / 0 token)
+
+[90mstdout[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2mrecovers JSON trapped in Ollama message.thinking when content is empty and sends think:false
+[22m[39m[askGemini→LocalPrimary] Thành công với lumina-story:4b (0đ / 0 token)
+
+[90mstdout[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2mblocks Hanzi-leaked local Vietnamese output via QualityGate and falls over to clean backup
+[22m[39m[askGemini→LocalPrimary] Thành công với lumina-story:4b (0đ / 0 token)
+
+[90mstderr[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2mblocks Hanzi-leaked local Vietnamese output via QualityGate and falls over to clean backup
+[22m[39m[QualityGate] lumina-local để sót chữ Hán khi dịch sang 'vi' -> chuyển tầng sạch
+
+[90mstdout[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2mblocks Hanzi-leaked local Vietnamese output via QualityGate and falls over to clean backup
+[22m[39m[askGemini→Groq] Thành công với llama-3.3-70b-versatile
+
+ [32m✓[39m src/__tests__/karaoke-matcher.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+[90mstdout[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2mpasses AbortSignal to Ollama fetch and retries locally once under AI_LOCAL_ONLY=1 without calling Cloud
+[22m[39m[askGemini→LocalPrimary] Thành công với lumina-story:4b (0đ / 0 token)
+
+ [32m✓[39m src/__tests__/v28-accuracy-dubbing.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+[90mstderr[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2mpasses AbortSignal to Ollama fetch and retries locally once under AI_LOCAL_ONLY=1 without calling Cloud
+[22m[39m[QualityGate] lumina-local để sót chữ Hán khi dịch sang 'vi' -> chuyển tầng sạch
+
+ [32m✓[39m src/__tests__/v40-g12.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 39[2mms[22m[39m
+[90mstdout[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2mpasses AbortSignal to Ollama fetch and retries locally once under AI_LOCAL_ONLY=1 without calling Cloud
+[22m[39m[askGemini→LocalPrimary] Thành công với lumina-story:4b (0đ / 0 token)
+
+[90mstdout[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2mpasses AbortSignal to Ollama fetch and retries locally once under AI_LOCAL_ONLY=true without calling Cloud
+[22m[39m[askGemini→LocalPrimary] Thành công với lumina-story:4b (0đ / 0 token)
+
+[90mstderr[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2mpasses AbortSignal to Ollama fetch and retries locally once under AI_LOCAL_ONLY=true without calling Cloud
+[22m[39m[QualityGate] lumina-local để sót chữ Hán khi dịch sang 'vi' -> chuyển tầng sạch
+
+[90mstdout[2m | src/__tests__/hybrid-ai-fallback.test.ts[2m > [22m[2m[V24-LuminaFirst] Local-First AI Priority (lumina-story:4b -> Gemini -> Groq) + Overflow Guard[2m > [22m[2mpasses AbortSignal to Ollama fetch and retries locally once under AI_LOCAL_ONLY=true without calling Cloud
+[22m[39m[askGemini→LocalPrimary] Thành công với lumina-story:4b (0đ / 0 token)
+
+ [32m✓[39m src/__tests__/hybrid-ai-fallback.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 39[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g04.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 24[2mms[22m[39m
+ [32m✓[39m src/__tests__/v33-multipage-cast-logic.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 32[2mms[22m[39m
+ [32m✓[39m src/__tests__/v39-catalog.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m src/__tests__/v39-translation.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+ [32m✓[39m src/__tests__/v35-mangaka-engine.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 30[2mms[22m[39m
+ [32m✓[39m src/__tests__/dubbing-languages.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43_1-r01.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 303[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43_1-r01-e2e-evidence.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 410[2mms[22m[39m
+ [32m✓[39m src/__tests__/v39-panel-cast.test.ts [2m([22m[2m19 tests[22m[2m)[22m[32m 48[2mms[22m[39m
+ [32m✓[39m src/__tests__/v37-translation-dubbing.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g06-prefetch.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 183[2mms[22m[39m
+ [32m✓[39m src/__tests__/v39-project-list.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g10.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m src/__tests__/studio-comic-engine.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 492[2mms[22m[39m
+   [33m[2m✓[22m[39m Lumina Creative Comic Studio Engine[2m > [22mcomposes multi-panel comic pages with sharp and returns normalized panel bounds [33m 442[2mms[22m[39m
+ [32m✓[39m src/__tests__/security-guards.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 30[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g07.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 52[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g04-script.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 22[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g00.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m src/__tests__/v34-security-and-logic.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m src/__tests__/v42-g00.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g06-text.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m src/__tests__/v29-phenomenon-dialogue-waf.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 24[2mms[22m[39m
+ [32m✓[39m src/__tests__/v38-chapter-production.test.ts [2m([22m[2m22 tests[22m[2m)[22m[32m 61[2mms[22m[39m
+[90mstderr[2m | src/__tests__/nmt-translator.test.ts[2m > [22m[2mSmartFreeTranslator (V18-Fix3 429 Circuit Breaker)[2m > [22m[2mfails over immediately from GTX 429 to clients5 mirror and skips GTX on subsequent call
+[22m[39m[SmartFreeTranslator] Google GTX lỗi, chuyển sang clients5 mirror: Google Translate HTTP error 429
+
+ [32m✓[39m src/__tests__/nmt-translator.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m src/__tests__/v37-studio-engines.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 25[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g07.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m src/__tests__/v39-recovery.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 24[2mms[22m[39m
+[90mstderr[2m | src/__tests__/v43_1-r03-r13-integration.test.ts[2m > [22m[2mV43.1 R03..R13 Real Runtime Integration Proofs[2m > [22m[2mR03 + R07: /api/studio/translate-bubbles rejects stale revision (409) and marks 3/5 partial without faking COMPLETE
+[22m[39m[API Studio Translate Bubbles] NMT fallback failed: NMT unavailable
+
+ [32m✓[39m src/__tests__/v40-g07-visibility.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g03.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/__tests__/v39-progress.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m src/__tests__/audio-emotion.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g01.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m src/__tests__/v39-chapter-guards.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 39[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g01.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g09.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m src/__tests__/v39-content.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 32[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g02.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m src/__tests__/v32-arc-focus-offload.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+ [32m✓[39m src/__tests__/v39-job-cancel.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g10.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g14.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g07-jobs.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g02.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 805[2mms[22m[39m
+   [33m[2m✓[22m[39m composes six real slots in RTL without exchanging frame identity [33m 768[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g05.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g15.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/__tests__/v42-g02.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/__tests__/v42-g04.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g04.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/__tests__/v36-fast-accurate-engine.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m src/__tests__/v39-hardening.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/__tests__/v30-sync-and-limits.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/__tests__/v42-g03.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/__tests__/v39-playback.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g05.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g06-manga.test.ts [2m([22m[2m20 tests[22m[2m)[22m[33m 1423[2mms[22m[39m
+   [33m[2m✓[22m[39m changing only the font reuses text, other revisions isolate results [33m 306[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g11.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/__tests__/manga-contrast-and-concurrency.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/__tests__/title-and-cache.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g09.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/__tests__/translation-examples.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g06.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g11.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/__tests__/v31-versioning-and-safety.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/__tests__/global-audio.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/__tests__/v41-memory.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/__tests__/v37-chapters-merge.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g12.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g13.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/__tests__/v42-g01.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g08.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/__tests__/v42-g07.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g16.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43-g17.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/__tests__/v42-g06.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43_1-r03-r13-integration.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 1664[2mms[22m[39m
+   [33m[2m✓[22m[39m V43.1 R03..R13 Real Runtime Integration Proofs[2m > [22mR04: CrawlJobManager persists sanitized disk checkpoints (0 cookies) and recovers interrupted RUNNING job as PARTIAL after restart [33m 1596[2mms[22m[39m
+ [32m✓[39m src/__tests__/pretranslate-turbo.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/__tests__/sliding-prefetch.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/__tests__/v43_1-r11-r13-continuity.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 3082[2mms[22m[39m
+   [33m[2m✓[22m[39m V43.1 R11-R13 Continuity & EventId Regression (B2 + B4)[2m > [22mensures UI -> API (render-panel) and Background Worker (drawPage) resolve the EXACT same character state for Ch3 present vs flashback [33m 3025[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g03.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 7168[2mms[22m[39m
+   [33m[2m✓[22m[39m V40 G03 — Chapter batch append, checkpoint v2, and fault recovery[2m > [22mexecutes 15 -> 20 -> 30 -> 33 across all 3 styles with interruptions, staged deduplication, and atomic concurrent chapter pageNumbers [33m 7108[2mms[22m[39m
+ [32m✓[39m src/__tests__/v40-g02-composition.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 10210[2mms[22m[39m
+   [33m[2m✓[22m[39m exports each layout with matching frame order and dialogue away from the centre face [33m 10209[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m86 passed[39m[22m[90m (86)[39m
+[2m      Tests [22m [1m[32m475 passed[39m[22m[90m (475)[39m
+[2m   Start at [22m 23:29:49
+[2m   Duration [22m 11.92s[2m (transform 8.19s, setup 0ms, collect 38.22s, tests 27.04s, environment 22ms, prepare 18.08s)[22m
+

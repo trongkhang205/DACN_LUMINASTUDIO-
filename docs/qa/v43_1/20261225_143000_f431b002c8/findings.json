@@ -1,0 +1,82 @@
+{
+  "runId": "20261225_143000_f431b002c8",
+  "ledgerStatus": "OK",
+  "openP0": 0,
+  "openP1": 0,
+  "openP2": 5,
+  "unverifiedClosed": [],
+  "findings": [
+    {
+      "id": "V43_1-P1-001",
+      "severity": "P1",
+      "status": "CLOSED",
+      "package": "R08",
+      "summary": "Stale renderer.warm file in ai-service/gpu_gate.py caused HTTP 500 on Manga OCR whenever :8002 was stopped.",
+      "reproTest": "node scripts/qa/v43_1-r08-manga-real.mjs (HTTP 500 before fix)",
+      "fixEvidence": "ai-service/gpu_gate.py verifies nvidia-smi < 2000 MiB before clearing stale renderer.warm; py_compile exit 0; R08 exit 0."
+    },
+    {
+      "id": "V43_1-P1-002",
+      "severity": "P1",
+      "status": "CLOSED",
+      "package": "R01/R18",
+      "summary": "v43_1-r18-finalize.mjs previously fabricated GPU intervals, hardcoded openP0/openP1=0, and copied demoAfter to demoBefore.",
+      "reproTest": "src/__tests__/v43_1-r01-e2e-evidence.test.ts (7 end-to-end negative + positive tests)",
+      "fixEvidence": "scripts/qa/v43-gpu-telemetry.mjs + scripts/qa/v43-acceptance.mjs + scripts/qa/v43_1-r18-finalize.mjs; 22/22 R01 tests PASS."
+    },
+    {
+      "id": "V43_1-P1-003",
+      "severity": "P1",
+      "status": "CLOSED",
+      "package": "R09/R11-R13",
+      "summary": "NovelToComicPanel.tsx, chapter-production.ts, and AudioPlayer.tsx did not transmit projectId/character/timeline/speakerVoiceMap/resumeSegmentId; audio route used idx % 2.",
+      "reproTest": "src/__tests__/v43_1-r03-r13-integration.test.ts (6/6 PASS including 403 ownership check & non-alternating 2-male speaker IDs)",
+      "fixEvidence": "Server-authoritative DB load in render-panel/route.ts, UI wiring in NovelToComicPanel.tsx & AudioPlayer.tsx, worker wiring in chapter-production.ts."
+    },
+    {
+      "id": "V43_1-P2-001",
+      "severity": "P2",
+      "status": "OPEN",
+      "package": "R15",
+      "summary": "Single-pass SDXL 3-person wide shots (seeds 4333..4336) reached 2/4 exact 3-person headcount (up from 1/4) with color bleed on s4333 and strip split on s4336; probe_clean_04 showed heterochromia eye-bleed across 46-54% regional feathering.",
+      "reproTest": "node scripts/qa/v43_1-r15-trio-ab-and-probes.mjs",
+      "fixEvidence": ""
+    },
+    {
+      "id": "V43_1-P2-002",
+      "severity": "P2",
+      "status": "OPEN",
+      "package": "R08",
+      "summary": "After strictly filtering out web screenshot, car photo, and 2 blank demo PNGs, valid local licensed manga corpus is 1/30 (1/10 JA CC-BY-SA Wikipe-tan, 0/10 ZH, 0/10 KO); detect-ocr returned empty originalText and LaMa left 3 edge chars + solid black title fill.",
+      "reproTest": "Visual audit of docs/qa/v43_1/20261225_123000_a431b001e9/R08/pages/",
+      "fixEvidence": ""
+    },
+    {
+      "id": "V43_1-P2-003",
+      "severity": "P2",
+      "status": "OPEN",
+      "package": "R06",
+      "summary": "ko_vi sample B leaked 2 Hangul chars (Số야국) due to missing Korean glossary alias 수야국; blind human grading sheet awaits human reviewer (PENDING_HUMAN_REVIEW).",
+      "reproTest": "docs/qa/v43_1/20261225_123000_a431b001e9/R06/ab-results.json",
+      "fixEvidence": ""
+    },
+    {
+      "id": "V43_1-P2-004",
+      "severity": "P2",
+      "status": "OPEN",
+      "package": "R10",
+      "summary": "Real Kokoro-VI + Chromium playback verified on 8 clips (28.98s, RTF=0.208, 2 chapter switches); continuous 60-minute wall-clock browser playback soak and human listening review remain pending.",
+      "reproTest": "docs/qa/v43_1/20261225_123000_a431b001e9/R10/report.json",
+      "fixEvidence": ""
+    },
+    {
+      "id": "V43_1-P2-005",
+      "severity": "P2",
+      "status": "OPEN",
+      "package": "R16",
+      "summary": "Real authenticated Studio API comic created 3 chapters, 6 pages, 12 unique GPU frames, 5 locked characters, edit+server undo+offline viewer; full 45-page / 90-unique-panel scale run (~18 min GPU) remains pending.",
+      "reproTest": "scripts/qa/v43_1-r16-r17-real-business.mjs",
+      "fixEvidence": ""
+    }
+  ]
+}

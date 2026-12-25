@@ -1,0 +1,16 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G06",
+  "utc": "2026-12-25T11:45:00Z",
+  "head": "7a42f192035e5b4218bea35675126e08dff6946a",
+  "requestedProvider": "local_qa_studio_audit+session_log_7b9c2626+v42_g02",
+  "effectiveProvider": "local_qa_studio_audit+session_log_7b9c2626+v42_g02",
+  "model": "animagine-xl-4.0+ip-adapter-plus-sdxl+onnx-face-refine",
+  "modelHash": null,
+  "effectiveParams": { "scenes": 50, "devScenes": 40, "holdoutScenes": 10, "hardProbes": 6, "seeds": [4301, 4302, 4303] },
+  "flags": { "V42_DIRECTION": "off", "V42_LAYOUT": "off", "V42_QUALITY": "off", "V42_REVIEW": "off" },
+  "language": "vi+en",
+  "seed": 4301,
+  "fixtureHash": "synthetic-deterministic-seed-v43-g06-dev",
+  "iterations": 1
+}

@@ -1,0 +1,77 @@
+GEMINI NEON HIGH — TIẾP TỤC LUMINA V43.1 TỪ HẬU KIỂM 22:15
+
+Hãy mở dự án D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src và trực tiếp sửa, chạy thử, xem sản phẩm rồi sửa lại cho đến khi đủ bằng chứng nghiệm thu hoặc gặp trở ngại thực sự. Trả lời bằng tiếng Việt. Dùng prompt này cả khi tiếp quản sau gián đoạn.
+
+Tôi muốn tự mở Studio, chọn một chương tiểu thuyết, duyệt nhân vật và storyboard, tạo truyện rồi đọc được một chương có hình ảnh đúng người, đúng hành động và đúng diễn biến. Hãy chứng minh hành trình này bằng sản phẩm thực tế. Không tạo phiên bản kế hoạch mới. Không dừng ở phân tích, test xanh hay báo cáo.
+
+A. BẮT ĐẦU VÀ TIẾP QUẢN
+
+Đọc AGENTS.md. Sau đó đọc các tệp dưới docs/ theo thứ tự:
+1. qa/v43_1/REVIEW-20261225-2215.md — phát hiện mới nhất tại thời điểm giao việc.
+2. TIEN_DO_LUMINA_V43_1.md, NHAT_KY_BAN_GIAO_LUMINA_V43_1.md và checkpoint gần nhất.
+3. KE_HOACH_HOAN_THIEN_LUMINA_V43_1.md, MA_TRAN_TICH_HOP_THUC_TE_V43_1.md, BAO_CAO_NGHIEM_THU_LUMINA_V43_1.md và qa/v43_1/RELEASE.md.
+4. PROMPT_MASTER_V43_1.txt và PROMPT_GEMINI_SUA_V43_1.txt để tra phạm vi, an toàn, tiêu chí và các cổng kiểm chứng.
+
+Giữ mã R00–R18. Đây là chỉ dẫn mới về thứ tự xử lý phần còn thiếu. Các prompt cũ là tài liệu tham khảo, không khởi động lại từ R00. Nếu có run mới hơn 20261225_143000_f431b002c8 thì đối chiếu trước. Không tin dấu [x] khi bằng chứng mâu thuẫn. Không làm lại việc đã đạt nếu dữ liệu, model và mã liên quan còn nguyên.
+
+Chạy git status --short, git diff --stat, git rev-parse HEAD và node scripts/qa/v43-inventory.mjs. Kiểm tra cả file chưa commit, PID, cổng, GPU, thư mục và DB QA thật. Mốc trước là 469/469 Vitest, TypeScript 0 lỗi, quyết định NO-GO. Ghi checkpoint trước khi sửa. Giữ nguyên run cũ, dùng runId riêng cho lần sửa mới.
+
+B. VIỆC ĐẦU TIÊN — MỞ LẠI R11–R13 VÀ KIỂM TRA LỖI EVENT ID
+
+Đây là lỗi ưu tiên cao. Codex đã tái hiện ở hàm stateAt, chưa xác nhận HTTP 500 qua UI. Nếu bằng chứng mới cho thấy nguyên nhân khác, ghi rõ và sửa đúng nguyên nhân.
+
+Đọc:
+- src/components/studio/NovelToComicPanel.tsx, tìm eventId và timelineVersion ở cả hai luồng render.
+- src/app/api/studio/novel-to-comic/render-panel/route.ts, tìm activeLedger, effEventId, resolvedStates.
+- src/lib/studio/character-state.ts, frame-plan.ts, chapter-production.ts và chapter-worker.ts.
+- scripts/qa/v43_1-r16-r17-real-business.mjs và src/__tests__/v43_1-r03-r13-integration.test.ts.
+
+[ ] B1. Chạy lại ca an, timelineVersion 1, referenceIds rỗng, ledger có sự kiện ch1_ev1. Trước đây panel_1 báo Unknown eventId còn ch1_ev1 thành công. Tạo truyện QA có hai chương cùng chứa panel 1 nhưng trạng thái khác nhau. Dùng Chromium bấm vẽ và ghi request, response, traceId, log trước khi sửa. Chỉ dùng GPU khi dữ liệu đã hợp lệ.
+[ ] B2. Viết test hồi quy cho UI → API và worker. Đảm bảo cùng một cảnh ở hai đường đi nhận cùng trạng thái. Test dự án cũ không có ledger, sự kiện không tồn tại, sai dự án, revision cũ, alias trùng, hai sự kiện cùng thời điểm và cảnh hồi tưởng.
+[ ] B3. Sửa từ nơi sinh storyboard và lưu ánh xạ ổn định giữa chương, sự kiện, khung và nhân vật. Server kiểm quyền, đọc phiên bản thực, kiểm tra ID và xử lý xung đột trước khi cấp GPU. Không gán cứng phiên bản 1, không lấy sự kiện đầu/cuối để che lỗi, không bỏ qua stateAt. Dự án cũ cần đường xử lý có chủ đích. Dữ liệu sai trả lỗi 4xx rõ ràng, không làm mất bản đã duyệt.
+[ ] B4. Kiểm tra An giữ vé ở chương 1, Minh nói qua radio không xuất hiện. Chương 2 An trao vé, bị thương cổ tay trái. Chương 3 Minh giữ vé, An còn băng tay. Hồi tưởng trước tai nạn không có băng. Không lấy trạng thái tương lai hoặc ID của truyện khác.
+[ ] B5. Tạo một trang thật từ giao diện, lưu, tải lại, sửa một khung rồi hoàn tác. So sánh dữ liệu chuẩn hóa trước và sau gồm ảnh, prompt, thứ tự, thoại, người nói, tham chiếu và trạng thái. Giải thích mọi khác biệt metadata được loại trừ. HTTP 200 hoặc tìm thấy một câu thoại không đủ chứng minh hoàn tác đúng.
+
+C. CHẤT LƯỢNG ẢNH — R14/R15
+
+Mở trực tiếp ảnh trong docs/qa/v43_1/20261225_143000_f431b002c8/viewer/images/. Đối chiếu chân dung đã duyệt với ảnh thô và trang ghép. Lập bảng theo từng ảnh, ghi cả ảnh bị loại.
+
+[ ] C1. Kiểm tra probe_clean_04_handover_ticket.jpg. An phải có hai mắt hổ phách, Minh giữ nhận diện riêng. Phải nhìn thấy chiếc vé đồng và hành động trao nhận. Cảnh cận mặt thiếu hành động không đạt dù nét đẹp.
+[ ] C2. Kiểm tra probe_clean_05_embrace_no_split.jpg về bàn tay, cánh tay, vị trí băng và tương tác. Ảnh radio chỉ có An. Đồng hồ không có mặt người. Hồi tưởng không có thương tích.
+[ ] C3. Kiểm tra trio_B_s4333 đến s4336. Lần trước chỉ 2/4 đủ ba người. Có ảnh cả ba mặc vàng. Yêu cầu An áo vàng, Minh áo xanh, trưởng ga lớn tuổi đồng phục xám, không trộn khuôn mặt, không thêm người hoặc nhân bản gương mặt.
+[ ] C4. Tìm nguyên nhân từ dữ liệu thực đi đến renderer. Kiểm tra prompt sau cắt token, số reference thật, ánh xạ từng người, bố cục, mask, tỷ lệ ảnh và việc xử lý lại khuôn mặt. Chỉ thay một biến chính mỗi lượt A/B, giữ seed và điều kiện tương đương. Nếu một lượt không đủ, thử dựng bố cục trước rồi sửa vùng có chọn lọc trong khả năng 8GB. Không tự cài hoặc tải trọng số mới.
+[ ] C5. Dùng 6 cảnh khó và 4 cảnh ba người để thử nhanh. Trước khi mở rộng, yêu cầu cả 6 cảnh đúng sự kiện chính và 4 cảnh nhóm đủ đúng ba nhân vật sau tối đa hai lượt sửa mỗi khung. Đây là điều kiện thử nhỏ trước khi chạy lô, không thay thế ngưỡng chung. Khi chưa đạt, lưu ảnh và phân tích nguyên nhân, thử hướng khác có căn cứ. Nếu đã hết hướng khả thi trong cấu hình được phép, ghi rõ giới hạn và dừng lô lớn để tránh lãng phí.
+[ ] C6. Sau đó đối chiếu đủ 50 cảnh theo đề bài gốc. Chỉ dùng lại ảnh tương thích có xuất xứ rõ. Giữ 10 cảnh độc lập, thay các cảnh đã dùng để tinh chỉnh bằng mẫu chưa xem. Công bố kết quả lượt đầu và sau sửa, số ảnh lỗi, số lần thử, thời gian và lý do loại.
+
+Ngưỡng chung: đúng số người ít nhất 48/50, nhận diện ≥90%, trang phục ≥90%, hành động ≥80%, dùng ngay ≥75%. Mỗi ảnh cần có quyết định và lý do. Đếm người thiếu hoặc bị che ngoài chủ đích, không tự loại ca khó. Nếu chưa có người chấm, ghi riêng đánh giá AI và PENDING_HUMAN_REVIEW.
+
+Tốc độ mục tiêu ≤15 giây/khung đạt, mong muốn ≤10 giây. Tính tổng thời gian hệ thống của lô gồm chờ, nạp model, sinh ảnh, ảnh bỏ, sửa, tạo lại và ghép trang chia số khung đạt. Tách thời gian tác giả thao tác. Báo thêm thời gian trang đầu và toàn chương. Không dùng 11,46 giây/lượt của lượt cũ thay cho số đo này.
+
+D. SẢN XUẤT TỪ NGUYÊN TÁC — R16
+
+[ ] D1. Sau khi kiểm tra cảnh khó đạt, làm trọn một chương trước. Dùng nguyên tác QA mới có quyền sử dụng. Qua Studio thật, tạo nhân vật, khóa mẫu, chọn bối cảnh, phân tích sự kiện, duyệt storyboard, tạo ảnh bằng worker và đọc trong Reader. Ghi liên kết đoạn nguồn → sự kiện → khung → yêu cầu render → ảnh đầu ra → trang đã lưu.
+[ ] D2. Mở từng trang theo thứ tự, đối chiếu hình với lời thoại. Không dùng ảnh chân dung làm khung hành động, không lấy bộ probes ghép theo thứ tự file. Không dùng Prisma trực tiếp tạo thành phẩm. Không nhầm lưu trang qua API với tự chuyển thể. Nếu tái sử dụng ảnh đã duyệt có chủ đích, ghi rõ nguồn và không tính thành ảnh mới.
+[ ] D3. Dừng worker QA giữa chương, xác nhận PID cũ đã dừng, khởi động tiến trình mới và tiếp tục. So ID và hash trang đã duyệt. Thử sửa thoại, đổi một trạng thái nhân vật, tạo lại đúng khung bị ảnh hưởng rồi hoàn tác, xác minh sau reload.
+[ ] D4. Khi chương đầu đạt, tiếp tục đủ 3 chương, 5 nhân vật, 3 địa điểm, khoảng 45 trang và 90 khung theo kế hoạch. Bản 6 trang, 12 ảnh có sẵn chỉ là mẫu lưu trữ. Xuất viewer/index.html mở ngoại tuyến và kiểm tất cả liên kết ảnh. Cung cấp đường dẫn xem, danh sách trang cần sửa, số liệu từng chương và toàn bộ chi phí thời gian.
+
+E. HOÀN TẤT CÁC NHÁNH CÒN THIẾU
+
+Nếu một nhánh bị chặn, tiếp tục nhánh độc lập có thể làm an toàn. Không chờ người chấm để bắt đầu phần kỹ thuật khác. Mỗi lần chỉ chạy một tác vụ GPU nặng.
+
+[ ] R04 — scripts/qa/v43_1-r04-scanner-100-real.mjs từng tự đọc checkpoint và gán PARTIAL trong cùng tiến trình. Dùng fixture 100 mục nhưng đi qua Scanner và CrawlJobManager thực. Dừng đúng PID worker QA tại 40 mục, mở tiến trình mới. Chứng minh giữ 40 ID và hash, hai lỗi 55 và 78 hiện đúng trên UI, chỉ tải lại hai mục, nhập lặp không trùng, sửa một chương chỉ cập nhật chương đó. Lưu log vòng đời PID, request và DB trước/sau. Không dùng script tự nhập DB thay cho worker.
+[ ] R05–R06 — tái hiện cụm Số야국, kiểm tra alias 수야국 theo nguyên tác. Chạy đủ 10 chương qua luồng sản phẩm và bốn nhóm Trung/Nhật/Hàn/Anh → Việt. Đối chiếu đoạn, tên, phủ định, số, xưng hô, rò chữ gốc và provider thực. Tính thuật ngữ trên tổng số lần xuất hiện, mục tiêu ≥98%. Tách phiếu chấm mù khỏi đáp án.
+[ ] R07–R08 — kiểm tra dịch 3/5 rồi thử lại 2 bóng qua UI thật, giữ bản sửa tay sau reload. Xác minh lại nguồn ảnh hợp lệ. Mốc cũ còn thiếu 9 Nhật, 10 Trung, 10 Hàn. Chạy tất cả mẫu có quyền, báo riêng mẫu thiếu, không dùng ảnh web hoặc trang trắng để bù. Đo CER, bỏ sót, thứ tự đọc, phục hồi nền và dàn chữ.
+[ ] R09–R10 — 8 WAV cũ cộng lại 28,99 giây. Chạy thật 60 phút liên tục qua AudioPlayer với ít nhất hai lần đổi chương. Ghi thời gian thực, currentTime, playing, waiting, ended, ID câu, người nói, giọng và revision. Không dùng tab im lặng, lặp clip ngắn hoặc cộng các lượt bị gián đoạn. Thử tua, đổi giọng, mất mạng, sửa câu và mở lại ở lượt riêng. Kiểm hai nam nói không luân phiên và một nhân vật nữ, tránh gán giọng theo vị trí câu. Lưu mẫu nghe và phiếu đánh giá.
+[ ] R17 — Chromium thật, ba kích thước 390×844, 768×1024, 1440×900, sáng và tối. Chứng minh thao tác tạo, lưu, dịch, phát, sửa, hủy, thử lại và khôi phục. Chụp kết quả sau reload. Tách smoke test mở trang khỏi hành trình hoàn chỉnh.
+
+F. KIỂM CHỨNG, AN TOÀN VÀ BÀN GIAO
+
+- Giữ dữ liệu thật và demo. Dùng DB, uploads, cache, build và cổng riêng. Xác minh DB_NAME() và đường dẫn thật. Ba demo có trong snapshot nguồn cũ, ID 817374c0-1f13-4e81-a0aa-8a0b5030c7c0 được báo ở QA V39. Ghi rõ phạm vi từng snapshot độc lập, không tạo lại hoặc ghi vào demo.
+- RTX 4060 8GB, RAM 16GB. GPU single-flight một job, SDXL ≥520.000 pixel sau căn, không 512×512. Chỉ cache prompt_embeds trên CPU RAM, cấm cache mask IP-Adapter. Giữ bảo vệ nhiệt và ghi PID. Không dừng tiến trình người dùng, không reset Git/DB, không xóa thay đổi có sẵn, không gửi dữ liệu riêng tư ra ngoài, không phát sinh phí, không tự commit/push/deploy.
+- R01/R18: Dùng log thật, không gán sẵn PASS. 12 khoảng renderer cũ không đủ chứng minh tranh chấp đa dịch vụ. Thử bộ điều phối bằng yêu cầu xếp hàng từ các dịch vụ có log cấp/nhả, không cố chạy chồng GPU. Thiếu log thì chưa đạt. Mở lại sổ lỗi nếu xác nhận lỗi timeline. Không hạ mức lỗi để đổi kết luận.
+- Dùng đúng skill dự án. Theo từng gói, chạy đủ cổng AGENTS.md gồm tsc, Vitest, py_compile, unittest, ESLint liên quan, build QA, Chromium, git diff --check, toàn vẹn dữ liệu, GPU và phép thử nghiệp vụ. Ghi lệnh, exit code, thời gian, số mẫu, log. Chỉ giữ tối ưu có bằng chứng lợi ích và không giảm chất lượng.
+- Dùng [ ] chưa làm, [~] đang làm, [?] thiếu bằng chứng, [!] bị chặn, [x] đã nghiệm thu. Cập nhật tiến độ, checklist, ma trận và nhật ký bàn giao theo đúng mã R cũ. Lưu docs/qa/v43_1/<runId>/<gói>/checkpoint.json trước việc dài và sau từng ảnh, trang, chương, đoạn Audio, mỗi lần test và khi đổi quyết định. Ghi PID, file, hash, item đã xong, item thiếu, lệnh kiểm tra còn chạy, bước và lệnh tiếp theo. Khi tiếp quản, kiểm tra tiến trình và artifact trước khi chạy lại.
+- Tự xem kết quả, sửa nguyên nhân và thử lại có giới hạn. Nếu hai lần sửa cùng hướng không cải thiện, đổi giả thuyết dựa trên bằng chứng. Không lặp vô hạn. Khi thiếu người chấm hoặc tài liệu có quyền, ghi BLOCKED hoặc PENDING_HUMAN_REVIEW đúng phạm vi. Không tự nhận Codex hay người dùng đã hài lòng.
+- Kết thúc bằng báo cáo ngắn gồm kết quả trước/sau, đường dẫn mở chương truyện thật, ví dụ ảnh tốt và ảnh lỗi, phiếu chấm, điều chưa đạt, checkpoint và quyết định GO/NO-GO. Giữ NO-GO khi còn tiêu chí bắt buộc chưa được chứng minh.
+
+Bắt đầu ngay từ checkpoint hợp lệ. Nếu chưa có phiên sửa mới, tái hiện lỗi panel_1 qua Studio trước khi chạy lô ảnh. Tự chuyển tiếp khi gói đạt. Không cần xin xác nhận lại cho những phép thử local đã được giao và đủ điều kiện an toàn.

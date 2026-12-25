@@ -1,0 +1,78 @@
+{
+  "projectId": "069c6237-49fe-4ffc-9f78-62f8489b195e",
+  "projectTitle": "Bến Đêm 00:17 — Bản V42 (Đa Khung & Đạo Diễn Cảnh)",
+  "showcaseUrl": "http://localhost:3000/showcase?work=069c6237-49fe-4ffc-9f78-62f8489b195e",
+  "chapterId": "7918dfc7-a8dc-4cb0-94a9-92e2f2e0f019",
+  "totalPages": 8,
+  "totalPanels": 15,
+  "rhythm": [
+    1,
+    2,
+    3,
+    2,
+    1,
+    2,
+    3,
+    1
+  ],
+  "pageWidthPx": 1120,
+  "hardware": {
+    "peakVramMiB": 6595,
+    "peakGpuTempC": 64,
+    "peakRamMiB": 12352,
+    "totalFrames": 22,
+    "retries": 0
+  },
+  "g02CompareHtml": "docs/qa/v42/g02/compare.html",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "layout": "webtoon_solo_cinematic",
+      "panelCount": 1,
+      "imageUrl": "/api/uploads/studio/d1d5d07f-480a-4843-bb78-e206b33faab5/v42_069c62_page_01.jpg"
+    },
+    {
+      "pageNumber": 2,
+      "layout": "webtoon_duo_breath",
+      "panelCount": 2,
+      "imageUrl": "/api/uploads/studio/d1d5d07f-480a-4843-bb78-e206b33faab5/v42_069c62_page_02.jpg"
+    },
+    {
+      "pageNumber": 3,
+      "layout": "webtoon_trio_flow",
+      "panelCount": 3,
+      "imageUrl": "/api/uploads/studio/d1d5d07f-480a-4843-bb78-e206b33faab5/v42_069c62_page_03.jpg"
+    },
+    {
+      "pageNumber": 4,
+      "layout": "webtoon_duo_breath",
+      "panelCount": 2,
+      "imageUrl": "/api/uploads/studio/d1d5d07f-480a-4843-bb78-e206b33faab5/v42_069c62_page_04.jpg"
+    },
+    {
+      "pageNumber": 5,
+      "layout": "webtoon_solo_cinematic",
+      "panelCount": 1,
+      "imageUrl": "/api/uploads/studio/d1d5d07f-480a-4843-bb78-e206b33faab5/v42_069c62_page_05.jpg"
+    },
+    {
+      "pageNumber": 6,
+      "layout": "webtoon_duo_breath",
+      "panelCount": 2,
+      "imageUrl": "/api/uploads/studio/d1d5d07f-480a-4843-bb78-e206b33faab5/v42_069c62_page_06.jpg"
+    },
+    {
+      "pageNumber": 7,
+      "layout": "webtoon_trio_flow",
+      "panelCount": 3,
+      "imageUrl": "/api/uploads/studio/d1d5d07f-480a-4843-bb78-e206b33faab5/v42_069c62_page_07.jpg"
+    },
+    {
+      "pageNumber": 8,
+      "layout": "webtoon_solo_cinematic",
+      "panelCount": 1,
+      "imageUrl": "/api/uploads/studio/d1d5d07f-480a-4843-bb78-e206b33faab5/v42_069c62_page_08.jpg"
+    }
+  ],
+  "all3DemosIntact": true
+}

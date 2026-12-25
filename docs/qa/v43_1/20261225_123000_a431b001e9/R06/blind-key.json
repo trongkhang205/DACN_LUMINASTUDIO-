@@ -1,0 +1,58 @@
+{
+  "ch_1": {
+    "X": "A_baseline",
+    "Y": "B_withStoryContext"
+  },
+  "ch_2": {
+    "X": "A_baseline",
+    "Y": "B_withStoryContext"
+  },
+  "ch_3": {
+    "X": "A_baseline",
+    "Y": "B_withStoryContext"
+  },
+  "ch_4": {
+    "X": "B_withStoryContext",
+    "Y": "A_baseline"
+  },
+  "ch_5": {
+    "X": "B_withStoryContext",
+    "Y": "A_baseline"
+  },
+  "ch_6": {
+    "X": "B_withStoryContext",
+    "Y": "A_baseline"
+  },
+  "ch_7": {
+    "X": "B_withStoryContext",
+    "Y": "A_baseline"
+  },
+  "ch_8": {
+    "X": "A_baseline",
+    "Y": "B_withStoryContext"
+  },
+  "ch_9": {
+    "X": "A_baseline",
+    "Y": "B_withStoryContext"
+  },
+  "ch_10": {
+    "X": "A_baseline",
+    "Y": "B_withStoryContext"
+  },
+  "zh_vi": {
+    "X": "B_withStoryContext",
+    "Y": "A_baseline"
+  },
+  "ja_vi": {
+    "X": "A_baseline",
+    "Y": "B_withStoryContext"
+  },
+  "ko_vi": {
+    "X": "B_withStoryContext",
+    "Y": "A_baseline"
+  },
+  "en_vi": {
+    "X": "B_withStoryContext",
+    "Y": "A_baseline"
+  }
+}

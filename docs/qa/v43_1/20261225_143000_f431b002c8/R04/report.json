@@ -1,0 +1,36 @@
+{
+  "runId": "20261225_143000_f431b002c8",
+  "completedAt": "2026-12-25T14:40:32.781Z",
+  "qaDatabase": "LuminaV43_QA_20261225_112054_0b2133e58e",
+  "storyId": "329c8444-1c10-4c84-a792-397586cccf03",
+  "checkpointFile": "docs\\qa\\v43_1\\20261225_143000_f431b002c8\\R04\\scanner-checkpoints\\jobs.json",
+  "phase1StopAt40": {
+    "saved": 40,
+    "httpFetches": 40
+  },
+  "phase2RestartAndControlledFail": {
+    "recoveredStatus": "PARTIAL",
+    "original40IdsAndHashesPreserved": true,
+    "httpFetches": 60,
+    "failedChapters": [
+      55,
+      78
+    ],
+    "dbCount": 98
+  },
+  "phase3RetryOnlyMissing2": {
+    "httpFetches": 2,
+    "finalStatus": "COMPLETED",
+    "dbCount": 100
+  },
+  "phase4ReimportZeroDuplicates": {
+    "dbCount": 100,
+    "duplicatesCreated": 0
+  },
+  "phase5SingleChapterUpdate": {
+    "changedChapterNumbers": [
+      10
+    ],
+    "untouchedChapters": 99
+  }
+}

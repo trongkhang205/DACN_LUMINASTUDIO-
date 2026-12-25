@@ -1,0 +1,124 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G03",
+  "completedAtUtc": "2026-12-25T11:40:00.618Z",
+  "qaDbName": "LuminaV43_QA_20261225_112054_0b2133e58e",
+  "glossaryTriggerVerified": true,
+  "staleGlossaryRaceBlockedAtSql": true,
+  "inMemoryProvenanceDropsCacheOnRestart": true,
+  "corpusStats": {
+    "chaptersCount": 10,
+    "devChapters": 8,
+    "holdoutChapters": 2,
+    "glossaryTerms": 20,
+    "languages": [
+      "zh-CN",
+      "ja",
+      "ko",
+      "en"
+    ]
+  },
+  "referenceVerificationScore": {
+    "expectedCount": 4,
+    "receivedCount": 4,
+    "missingIds": [],
+    "repeatedIds": [],
+    "termHits": 13,
+    "termTotal": 13,
+    "glossaryHitRate": 1,
+    "needsReview": [
+      {
+        "id": "ml-zh-01",
+        "reasons": [
+          "NUMBER_MISMATCH(500->4|500)"
+        ]
+      }
+    ],
+    "passedThreshold": true
+  },
+  "simulatedUnguidedDriftScore": {
+    "expectedCount": 4,
+    "receivedCount": 4,
+    "missingIds": [
+      "ml-en-01"
+    ],
+    "repeatedIds": [],
+    "termHits": 5,
+    "termTotal": 7,
+    "glossaryHitRate": 0.7142857142857143,
+    "needsReview": [
+      {
+        "id": "ml-zh-01",
+        "reasons": [
+          "NUMBER_MISMATCH(500->4|500)",
+          "GLOSSARY_MISS(铜票=>vé đồng)",
+          "GLOSSARY_MISS(四号站台=>Sân ga số 4)"
+        ]
+      },
+      {
+        "id": "ml-en-01",
+        "reasons": [
+          "MISSING_OR_FAILED_SEGMENT"
+        ]
+      }
+    ],
+    "passedThreshold": false
+  },
+  "manualHumanGradingStatus": "PENDING_HUMAN_REVIEW",
+  "findingsConfirmed": [
+    {
+      "id": "P1-G03-01",
+      "severity": "P1",
+      "file": "src/app/api/translation/translate/[chapterId]/route.ts:305-338",
+      "summary": "AI chapter translation only carries prevTail (last 300 chars within same chapter) and flat glossary; no cross-chapter priorSummary, alias map, or mid-arc relationship memory."
+    },
+    {
+      "id": "P1-G03-02",
+      "severity": "P1",
+      "file": "src/lib/chapter-translation-cache.ts:67-86",
+      "summary": "In-memory provenance Map invalidates every persisted SQL ChapterTranslation row after a server restart (0% warm cache hit across restarts)."
+    },
+    {
+      "id": "P1-G03-03",
+      "severity": "P1",
+      "file": "src/app/api/translation/translate/[chapterId]/route.ts:320-343",
+      "summary": "No per-segment provider/fallback provenance or partial-retry resumption; if a middle chunk fails checkTranslation, stream terminates without structured PARTIAL segment map."
+    },
+    {
+      "id": "P1-G03-04",
+      "severity": "P1",
+      "file": "src/lib/translation-quality.ts",
+      "summary": "checkTranslation validates numbers/measures/script/negation but does not verify locked StoryGlossary term compliance post-translation."
+    }
+  ],
+  "metricsSummary": {
+    "count": 3,
+    "errorCount": 0,
+    "acceptedCount": 3,
+    "retryCount": 0,
+    "timeoutCount": 0,
+    "fallbackCount": 0,
+    "missingProviderCount": 0,
+    "totalMs": 327,
+    "medianMs": 47,
+    "p95Ms": null,
+    "minMs": 45,
+    "maxMs": 235,
+    "msPerAccepted": 109,
+    "firstPassAcceptedCount": 3,
+    "firstPassRate": 1,
+    "providers": [
+      "sqlserver_qa_revision_audit"
+    ],
+    "executionModes": [
+      "offline"
+    ],
+    "status": "OK"
+  },
+  "sourceDemosIntact": true,
+  "gpuAfter": {
+    "gpuUtilPct": 0,
+    "gpuPeakMiB": 257,
+    "gpuTempC": 45
+  }
+}

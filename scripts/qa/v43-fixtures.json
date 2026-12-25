@@ -1,0 +1,184 @@
+{
+  "version": "v43-1.0",
+  "createdAtUtc": "2026-12-25T11:35:00Z",
+  "licensePolicy": "synthetic-qa-internal-only",
+  "holdoutRatioTarget": 0.2,
+  "canonicalScenario": {
+    "id": "v43-scen-station-0017",
+    "title": "Sân Ga Lúc 00:17 (Kịch bản chuẩn V43 3 chương)",
+    "note": "Kịch bản tự viết hoàn toàn độc lập cho QA V43, không trùng ID hay ghi đè 3 tác phẩm trưng bày.",
+    "characters": [
+      {
+        "id": "v43-char-an",
+        "name": "An",
+        "gender": "female",
+        "fixedTraits": "hai mắt hổ phách (amber eyes), tóc nâu ngắn",
+        "defaultOutfit": "áo khoác mưa màu vàng (yellow raincoat)",
+        "voiceProfile": "female_lead"
+      },
+      {
+        "id": "v43-char-minh",
+        "name": "Minh",
+        "gender": "male",
+        "fixedTraits": "mắt xanh lam (blue eyes), tóc đen ngắn",
+        "defaultOutfit": "áo khoác xanh dương (blue jacket)",
+        "voiceProfile": "male_lead_1"
+      },
+      {
+        "id": "v43-char-hai",
+        "name": "Hải",
+        "gender": "male",
+        "fixedTraits": "mắt nâu sẫm, râu lún phún, áo ga xám",
+        "defaultOutfit": "đồng phục trực ga màu xám",
+        "voiceProfile": "male_lead_2"
+      },
+      {
+        "id": "v43-char-lan",
+        "name": "Lan",
+        "gender": "female",
+        "fixedTraits": "tóc buộc đuôi ngựa đen, kính gọng mảnh",
+        "defaultOutfit": "áo len màu kem",
+        "voiceProfile": "female_support"
+      },
+      {
+        "id": "v43-char-cuong",
+        "name": "Cường",
+        "gender": "male",
+        "fixedTraits": "tóc muối tiêu, vết sẹo nhỏ dưới cằm",
+        "defaultOutfit": "áo măng tô đen",
+        "voiceProfile": "male_elder"
+      }
+    ],
+    "locations": [
+      { "id": "v43-loc-platform", "name": "Sân ga số 4 trong mưa đêm" },
+      { "id": "v43-loc-carriage", "name": "Toa tàu số 2 ánh đèn vàng" },
+      { "id": "v43-loc-bridge", "name": "Cầu sắt bắc qua sông lũ" }
+    ],
+    "chapters": [
+      {
+        "chapterNumber": 1,
+        "id": "v43-ch-01",
+        "title": "Chương 1: Chiếc vé đồng và sóng bộ đàm",
+        "state": { "ticketOwner": "v43-char-an", "anLeftWristInjured": false },
+        "requiredScenes": ["an_holds_brass_ticket", "minh_radio_offscreen", "station_clock_no_humans"]
+      },
+      {
+        "chapterNumber": 2,
+        "id": "v43-ch-02",
+        "title": "Chương 2: Trao vé giữa cơn mưa gãy cầu",
+        "state": { "ticketOwner": "v43-char-minh", "anLeftWristInjured": true },
+        "requiredScenes": ["an_hands_ticket_to_minh", "an_left_wrist_injury", "an_minh_embrace"]
+      },
+      {
+        "chapterNumber": 3,
+        "id": "v43-ch-03",
+        "title": "Chương 3: Dải băng cổ tay và ký ức trước bão",
+        "state": { "ticketOwner": "v43-char-minh", "anLeftWristInjured": true },
+        "requiredScenes": ["minh_holds_brass_ticket", "an_bandaged_left_wrist", "flashback_before_injury_no_bandage"]
+      }
+    ]
+  },
+  "suites": [
+    {
+      "id": "v43-fix-g02-scanner-100",
+      "package": "G02",
+      "license": "synthetic-qa-internal",
+      "language": "vi",
+      "split": "dev",
+      "itemCount": 100,
+      "edgeCases": ["chapter_10_5", "extra_side_story", "duplicate_titles", "multi_page_chapter", "broken_image", "empty_content", "5_existing", "2_fetch_errors", "93_valid_new"],
+      "sourceSha256": "synthetic-deterministic-seed-v43-g02",
+      "rubric": "0 duplicateIds, 0 silent missingIds, preserve source order, update only changed chapter on re-run"
+    },
+    {
+      "id": "v43-fix-g03-novel-10ch-dev",
+      "package": "G03",
+      "license": "synthetic-qa-internal",
+      "language": "zh-ja-ko-en->vi",
+      "split": "dev",
+      "itemCount": 8,
+      "glossaryTermCount": 20,
+      "edgeCases": ["duplicate_names", "currency_amounts", "negation", "pronoun_shift_mid_arc", "flashback", "stale_glossary_race"],
+      "sourceSha256": "synthetic-deterministic-seed-v43-g03-dev",
+      "rubric": "glossaryHitRate >= 0.98, 0 unflagged missing segments, 0 severe meaning inversion, manual 1-5 scale"
+    },
+    {
+      "id": "v43-fix-g03-novel-10ch-holdout",
+      "package": "G03",
+      "license": "synthetic-qa-internal",
+      "language": "zh-ja-ko-en->vi",
+      "split": "holdout",
+      "itemCount": 2,
+      "glossaryTermCount": 20,
+      "edgeCases": ["unseen_chapters_9_10_confirm_only"],
+      "sourceSha256": "synthetic-deterministic-seed-v43-g03-holdout",
+      "rubric": "Final confirmation only — never tune prompts on holdout chapters"
+    },
+    {
+      "id": "v43-fix-g04-manga-30p-dev",
+      "package": "G04",
+      "license": "synthetic-qa-internal",
+      "language": "ja-ko-zh->vi",
+      "split": "dev",
+      "itemCount": 24,
+      "edgeCases": ["vertical_text", "handwriting", "sfx", "hair_background", "color_bg", "long_webtoon", "silent_page", "partial_3_of_5_failure"],
+      "sourceSha256": "synthetic-deterministic-seed-v43-g04-dev",
+      "rubric": "IoU >= 0.5 matching, clean printed CER <= 5%, >= 98% required regions valid, 0 fake COMPLETE, 0 overflow"
+    },
+    {
+      "id": "v43-fix-g04-manga-30p-holdout",
+      "package": "G04",
+      "license": "synthetic-qa-internal",
+      "language": "ja-ko-zh->vi",
+      "split": "holdout",
+      "itemCount": 6,
+      "edgeCases": ["2_ja_2_ko_2_zh_unseen_confirm"],
+      "sourceSha256": "synthetic-deterministic-seed-v43-g04-holdout",
+      "rubric": "Holdout 20% (6/30 pages) — final verification only"
+    },
+    {
+      "id": "v43-fix-g05-audio-reader",
+      "package": "G05",
+      "license": "synthetic-qa-internal",
+      "language": "vi",
+      "split": "dev",
+      "itemCount": 12,
+      "edgeCases": ["two_male_speakers_minh_hai", "female_an", "narrator", "proper_nouns", "roman_numerals_IV_XII", "dates_25_12", "abbreviations", "translation_switch_mid_playback"],
+      "sourceSha256": "synthetic-deterministic-seed-v43-g05",
+      "rubric": "Warm TTS playing <= 3s median, 0 unintended skip/repeat, 0 stale version playback, 60-min continuous soak"
+    },
+    {
+      "id": "v43-fix-g06-studio-50s-dev",
+      "package": "G06",
+      "license": "synthetic-qa-internal",
+      "language": "vi+en",
+      "split": "dev",
+      "itemCount": 40,
+      "edgeCases": ["6_hard_probes_first", "8_angles", "6_expressions", "5_fullbody", "8_duo_dialogue", "5_interactions", "4_trio", "5_action", "5_object_scenery", "4_outfit_change"],
+      "sourceSha256": "synthetic-deterministic-seed-v43-g06-dev",
+      "rubric": "identity >= 90%, wardrobe >= 90%, count >= 95%, action >= 80%, firstPass >= 75%, <= 15s/accepted (stretch <= 10s)"
+    },
+    {
+      "id": "v43-fix-g06-studio-50s-holdout",
+      "package": "G06",
+      "license": "synthetic-qa-internal",
+      "language": "vi+en",
+      "split": "holdout",
+      "itemCount": 10,
+      "edgeCases": ["stratified_10_scenes_confirm"],
+      "sourceSha256": "synthetic-deterministic-seed-v43-g06-holdout",
+      "rubric": "Holdout 20% (10/50 scenes) — final confirmation only"
+    },
+    {
+      "id": "v43-fix-g07-load-recovery",
+      "package": "G07",
+      "license": "synthetic-qa-internal",
+      "language": "vi",
+      "split": "dev",
+      "itemCount": 10,
+      "edgeCases": ["offline_local_only", "missing_model", "ai_timeout", "gpu_contention_audio_manga_render", "3_viewports_light_dark", "cross_account_auth_isolation"],
+      "sourceSha256": "synthetic-deterministic-seed-v43-g07",
+      "rubric": "maxActiveGpu <= 1, OOM = 0, 0 cross-account leak, deterministic DB+upload restore check"
+    }
+  ]
+}

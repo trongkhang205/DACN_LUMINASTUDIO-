@@ -1,0 +1,502 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "ok": false,
+  "spans": [
+    {
+      "id": "20261225_154000_f431b003d1:c5_probe_01_an_ticket",
+      "kind": "renderer",
+      "pid": 37860,
+      "startMs": 1798213948043,
+      "endMs": 1798213979244
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_probe_02_minh_radio_offscreen",
+      "kind": "renderer",
+      "pid": 37860,
+      "startMs": 1798213979371,
+      "endMs": 1798213990764
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_probe_03_clock_no_human",
+      "kind": "renderer",
+      "pid": 37860,
+      "startMs": 1798213990889,
+      "endMs": 1798214003759
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_probe_04_handover_ticket",
+      "kind": "renderer",
+      "pid": 37860,
+      "startMs": 1798214003886,
+      "endMs": 1798214017733
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_probe_05_embrace_clean",
+      "kind": "renderer",
+      "pid": 37860,
+      "startMs": 1798214017869,
+      "endMs": 1798214033498
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_probe_06_flashback_uninjured",
+      "kind": "renderer",
+      "pid": 37860,
+      "startMs": 1798214033672,
+      "endMs": 1798214044852
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_trio_pass1_s4333",
+      "kind": "renderer",
+      "pid": 37860,
+      "startMs": 1798214044993,
+      "endMs": 1798214057142
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_trio_pass2_s4333",
+      "kind": "renderer",
+      "pid": 37860,
+      "startMs": 1798214057324,
+      "endMs": 1798214074096
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_trio_pass1_s4334",
+      "kind": "renderer",
+      "pid": 37860,
+      "startMs": 1798214074241,
+      "endMs": 1798214084238
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_trio_pass2_s4334",
+      "kind": "renderer",
+      "pid": 37860,
+      "startMs": 1798214084380,
+      "endMs": 1798214095649
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_trio_pass1_s4335",
+      "kind": "renderer",
+      "pid": 37860,
+      "startMs": 1798214095779,
+      "endMs": 1798214105836
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_trio_pass2_s4335",
+      "kind": "renderer",
+      "pid": 37860,
+      "startMs": 1798214105975,
+      "endMs": 1798214117193
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_trio_pass1_s4336",
+      "kind": "renderer",
+      "pid": 37860,
+      "startMs": 1798214117340,
+      "endMs": 1798214127351
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_trio_pass2_s4336",
+      "kind": "renderer",
+      "pid": 37860,
+      "startMs": 1798214127478,
+      "endMs": 1798214138681
+    },
+    {
+      "id": "20261225_154000_f431b003d1:forge_03_hai_portrait",
+      "kind": "renderer",
+      "pid": 27640,
+      "startMs": 1798214244237,
+      "endMs": 1798214275952
+    },
+    {
+      "id": "20261225_154000_f431b003d1:bg_platform4_rain_night",
+      "kind": "renderer",
+      "pid": 27640,
+      "startMs": 1798214276087,
+      "endMs": 1798214288943
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_v2_probe_04_handover_ticket",
+      "kind": "renderer",
+      "pid": 27640,
+      "startMs": 1798214289101,
+      "endMs": 1798214302206
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_v2_probe_04_handover_ticket_s4302",
+      "kind": "renderer",
+      "pid": 27640,
+      "startMs": 1798214302376,
+      "endMs": 1798214313550
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_v2_trio_harmonized_s4333",
+      "kind": "renderer",
+      "pid": 27640,
+      "startMs": 1798214313815,
+      "endMs": 1798214321309
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_v2_trio_harmonized_s4334",
+      "kind": "renderer",
+      "pid": 27640,
+      "startMs": 1798214321539,
+      "endMs": 1798214328559
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_v2_trio_harmonized_s4335",
+      "kind": "renderer",
+      "pid": 27640,
+      "startMs": 1798214328803,
+      "endMs": 1798214335790
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_v2_trio_harmonized_s4336",
+      "kind": "renderer",
+      "pid": 27640,
+      "startMs": 1798214336027,
+      "endMs": 1798214343014
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_v3_trio_s4333",
+      "kind": "renderer",
+      "pid": 26960,
+      "startMs": 1798214417951,
+      "endMs": 1798214446435
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_v3_trio_s4334",
+      "kind": "renderer",
+      "pid": 26960,
+      "startMs": 1798214446701,
+      "endMs": 1798214454804
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_v3_trio_s4335",
+      "kind": "renderer",
+      "pid": 26960,
+      "startMs": 1798214455086,
+      "endMs": 1798214462961
+    },
+    {
+      "id": "20261225_154000_f431b003d1:c5_v3_trio_s4336",
+      "kind": "renderer",
+      "pid": 26960,
+      "startMs": 1798214463250,
+      "endMs": 1798214471082
+    },
+    {
+      "id": "20261225_154000_f431b003d1:forge_an",
+      "kind": "renderer",
+      "pid": 18192,
+      "startMs": 1798214797241,
+      "endMs": 1798214835876
+    },
+    {
+      "id": "20261225_154000_f431b003d1:forge_minh",
+      "kind": "renderer",
+      "pid": 18192,
+      "startMs": 1798214835949,
+      "endMs": 1798214847702
+    },
+    {
+      "id": "20261225_154000_f431b003d1:forge_hai",
+      "kind": "renderer",
+      "pid": 18192,
+      "startMs": 1798214847779,
+      "endMs": 1798214859452
+    },
+    {
+      "id": "20261225_154000_f431b003d1:ch1_p1_k1",
+      "kind": "renderer",
+      "pid": 25528,
+      "startMs": 1798214859692,
+      "endMs": 1798214877749
+    },
+    {
+      "id": "20261225_154000_f431b003d1:ch1_p1_k2",
+      "kind": "renderer",
+      "pid": 25528,
+      "startMs": 1798214877859,
+      "endMs": 1798214897766
+    },
+    {
+      "id": "20261225_154000_f431b003d1:ch1_p2_k3",
+      "kind": "renderer",
+      "pid": 25528,
+      "startMs": 1798214899033,
+      "endMs": 1798214921337
+    },
+    {
+      "id": "20261225_154000_f431b003d1:ch1_p2_k4",
+      "kind": "renderer",
+      "pid": 25528,
+      "startMs": 1798214921460,
+      "endMs": 1798214941630
+    },
+    {
+      "id": "20261225_154000_f431b003d1:ch1_p3_k5",
+      "kind": "renderer",
+      "pid": 2952,
+      "startMs": 1798214945025,
+      "endMs": 1798214977941
+    },
+    {
+      "id": "20261225_154000_f431b003d1:ch1_p3_k6",
+      "kind": "renderer",
+      "pid": 2952,
+      "startMs": 1798214978065,
+      "endMs": 1798214998103
+    },
+    {
+      "id": "20261225_154000_f431b003d1:ch1_p4_k7",
+      "kind": "renderer",
+      "pid": 2952,
+      "startMs": 1798214999209,
+      "endMs": 1798215019659
+    },
+    {
+      "id": "20261225_154000_f431b003d1:ch1_p4_k8",
+      "kind": "renderer",
+      "pid": 2952,
+      "startMs": 1798215019821,
+      "endMs": 1798215038142
+    },
+    {
+      "id": "20261225_154000_f431b003d1:d3_regen_p3_k6",
+      "kind": "renderer",
+      "pid": 18192,
+      "startMs": 1798215038989,
+      "endMs": 1798215058859
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_ko_without_alias",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215437933,
+      "endMs": 1798215442604
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_ko_with_alias",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215442664,
+      "endMs": 1798215443660
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_api_ch1",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215448549,
+      "endMs": 1798215452467
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_api_ch2",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215452530,
+      "endMs": 1798215454538
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_api_ch3",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215454642,
+      "endMs": 1798215456066
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_api_ch4",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215456156,
+      "endMs": 1798215457705
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_api_ch5",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215457767,
+      "endMs": 1798215459072
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_api_ch6",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215459132,
+      "endMs": 1798215460821
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_api_ch7",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215460882,
+      "endMs": 1798215462389
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_api_ch8",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215462450,
+      "endMs": 1798215463925
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_api_ch9",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215463988,
+      "endMs": 1798215465452
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_api_ch10",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215465529,
+      "endMs": 1798215466938
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_api_ch101",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215467001,
+      "endMs": 1798215468262
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_api_ch102",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215468324,
+      "endMs": 1798215469416
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_api_ch103",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215469490,
+      "endMs": 1798215470568
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r06_api_ch104",
+      "kind": "ollama",
+      "pid": 14804,
+      "startMs": 1798215470622,
+      "endMs": 1798215471693
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r10_audio_ch1",
+      "kind": "ai_service_tts",
+      "pid": 35864,
+      "startMs": 1798215543010,
+      "endMs": 1798215547980
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r10_audio_ch2",
+      "kind": "ai_service_tts",
+      "pid": 35864,
+      "startMs": 1798215548055,
+      "endMs": 1798215548438
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r10_audio_ch1",
+      "kind": "ai_service_tts",
+      "pid": 38164,
+      "startMs": 1798215618167,
+      "endMs": 1798215620738
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r10_audio_ch2",
+      "kind": "ai_service_tts",
+      "pid": 38164,
+      "startMs": 1798215620819,
+      "endMs": 1798215621229
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r10_audio_ch2",
+      "kind": "ai_service_tts",
+      "pid": 38164,
+      "startMs": 1798215621320,
+      "endMs": 1798215621691
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r10_audio_ch1",
+      "kind": "ai_service_tts",
+      "pid": 3304,
+      "startMs": 1798215666972,
+      "endMs": 1798215669526
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r10_audio_ch2",
+      "kind": "ai_service_tts",
+      "pid": 3304,
+      "startMs": 1798215669604,
+      "endMs": 1798215669998
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r10_audio_ch2",
+      "kind": "ai_service_tts",
+      "pid": 3304,
+      "startMs": 1798215670089,
+      "endMs": 1798215670480
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r10_audio_ch1",
+      "kind": "ai_service_tts",
+      "pid": 38108,
+      "startMs": 1798215864389,
+      "endMs": 1798215866968
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r10_audio_ch2",
+      "kind": "ai_service_tts",
+      "pid": 38108,
+      "startMs": 1798215867078,
+      "endMs": 1798215867457
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r10_audio_ch2",
+      "kind": "ai_service_tts",
+      "pid": 38108,
+      "startMs": 1798215867537,
+      "endMs": 1798215867937
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r10_audio_ch1",
+      "kind": "ai_service_tts",
+      "pid": 15732,
+      "startMs": 1798215955694,
+      "endMs": 1798215958157
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r10_audio_ch2",
+      "kind": "ai_service_tts",
+      "pid": 15732,
+      "startMs": 1798215958228,
+      "endMs": 1798215958587
+    },
+    {
+      "id": "20261225_154000_f431b003d1:r10_audio_ch2",
+      "kind": "ai_service_tts",
+      "pid": 15732,
+      "startMs": 1798215958671,
+      "endMs": 1798215959105
+    }
+  ],
+  "overlaps": [],
+  "maxActive": 1,
+  "oomCount": 0,
+  "errorCount": 1,
+  "violations": [
+    {
+      "code": "GPU_ERROR_EVENT",
+      "message": "GPU error recorded on jobId=20261225_154000_f431b003d1:forge_an: error"
+    },
+    {
+      "code": "DUPLICATE_GPU_ENTER",
+      "message": "Duplicate enter for jobId=20261225_154000_f431b003d1:forge_an"
+    }
+  ],
+  "gpuAfterCleanup": {
+    "utilPct": 0,
+    "memUsedMiB": 198,
+    "memTotalMiB": 8188,
+    "tempC": 47
+  }
+}

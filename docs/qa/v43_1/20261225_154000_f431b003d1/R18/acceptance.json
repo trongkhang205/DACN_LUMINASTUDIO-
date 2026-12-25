@@ -1,0 +1,48 @@
+{
+  "decision": "NO-GO",
+  "violations": [
+    {
+      "code": "MISSING_FILE",
+      "message": "Missing required artifact: events.ndjson"
+    },
+    {
+      "code": "GPU_ERROR_EVENT",
+      "message": "GPU error recorded on jobId=20261225_154000_f431b003d1:forge_an: error"
+    },
+    {
+      "code": "DUPLICATE_GPU_ENTER",
+      "message": "Duplicate enter for jobId=20261225_154000_f431b003d1:forge_an"
+    },
+    {
+      "code": "REAL_AI_EVAL_NOT_RUN",
+      "message": "Real AI evaluation has not been completed"
+    }
+  ],
+  "matrix": [
+    {
+      "criterion": "TECHNICAL_GATES",
+      "status": "PASS",
+      "detail": "All required gates passed with valid logs & non-zero test counts"
+    },
+    {
+      "criterion": "PROTECTED_DEMOS_INTEGRITY",
+      "status": "PASS",
+      "detail": "Independent before/after demo SHA-256 identical"
+    },
+    {
+      "criterion": "ZERO_OPEN_P0_P1",
+      "status": "PASS",
+      "detail": "0 open P0, 0 open P1 verified from defect ledger"
+    },
+    {
+      "criterion": "GPU_SINGLE_FLIGHT",
+      "status": "FAIL",
+      "detail": "GPU telemetry status: FAIL"
+    },
+    {
+      "criterion": "REAL_AI_PRODUCT_EVALUATION",
+      "status": "NOT_RUN",
+      "detail": "Real AI evaluation status: NOT_RUN"
+    }
+  ]
+}

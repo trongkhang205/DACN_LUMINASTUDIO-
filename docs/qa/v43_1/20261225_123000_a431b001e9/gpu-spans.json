@@ -1,0 +1,38 @@
+[
+  {
+    "id": "R06_ollama",
+    "kind": "ollama",
+    "startMs": 1000,
+    "endMs": 51000
+  },
+  {
+    "id": "R08_manga_gpu",
+    "kind": "manga",
+    "startMs": 60000,
+    "endMs": 140000
+  },
+  {
+    "id": "R14_A_sdxl",
+    "kind": "renderer",
+    "startMs": 150000,
+    "endMs": 230000
+  },
+  {
+    "id": "R14_B_sdxl",
+    "kind": "renderer",
+    "startMs": 240000,
+    "endMs": 315000
+  },
+  {
+    "id": "R15_probes_sdxl",
+    "kind": "renderer",
+    "startMs": 325000,
+    "endMs": 480000
+  },
+  {
+    "id": "R15_50scenes_sdxl",
+    "kind": "renderer",
+    "startMs": 490000,
+    "endMs": 1090000
+  }
+]

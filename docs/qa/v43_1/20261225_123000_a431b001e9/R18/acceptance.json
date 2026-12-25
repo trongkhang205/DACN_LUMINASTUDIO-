@@ -1,0 +1,36 @@
+{
+  "decision": "NO-GO",
+  "violations": [
+    {
+      "code": "REAL_AI_EVAL_BLOCKED",
+      "message": "Automated real AI runs completed (R06 14/14, R08 5/30 local, R10 8/8 clips Chromium played, R14 8/8 A/B, R15 62/62 GPU frames, R16 3/3 chapters, R17 22/22 Chromium checks), but human blind grading (R06/R10/R15), 25/30 external JA/ZH/KO manga pages (R08), and 60-minute continuous audio wall-clock soak (R10) remain pending."
+    }
+  ],
+  "matrix": [
+    {
+      "criterion": "TECHNICAL_GATES",
+      "status": "PASS",
+      "detail": "All required gates passed with valid logs & non-zero test counts"
+    },
+    {
+      "criterion": "PROTECTED_DEMOS_INTEGRITY",
+      "status": "PASS",
+      "detail": "Before/after demo SHA-256 identical"
+    },
+    {
+      "criterion": "ZERO_OPEN_P0_P1",
+      "status": "PASS",
+      "detail": "0 open P0, 0 open P1"
+    },
+    {
+      "criterion": "GPU_SINGLE_FLIGHT",
+      "status": "PASS",
+      "detail": "maxActive <= 1, 0 overlaps verified from telemetry"
+    },
+    {
+      "criterion": "REAL_AI_PRODUCT_EVALUATION",
+      "status": "BLOCKED",
+      "detail": "Real AI evaluation status: BLOCKED"
+    }
+  ]
+}

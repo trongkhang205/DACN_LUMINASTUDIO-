@@ -1,0 +1,100 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "capturedAt": "2026-12-25T15:42:02.832Z",
+  "phase": "BEFORE_FIX_REPRODUCTION",
+  "directStateAtCheck": {
+    "panel1Error": "Unknown eventId: panel_1",
+    "ch1Ev1Resolved": {
+      "characterId": "an",
+      "eventId": "ch1_ev1",
+      "timelineVersion": 1,
+      "appearanceVersion": 1,
+      "fixedTraitsEn": "amber eyes, yellow raincoat",
+      "outfitId": "yellow_raincoat",
+      "propIds": [],
+      "injuries": [],
+      "referenceIds": [],
+      "appliedEventIds": []
+    }
+  },
+  "qaFixtures": {
+    "projectId": "5c4416a2-fb40-47f0-bc5f-4bf8ca8f46e8",
+    "ch1Id": "9b336deb-a4be-45bf-a7c7-651546f07687",
+    "ch2Id": "f00d7ccd-e24e-4c78-a44b-d7865d9683fa",
+    "charAnId": "ad115cbb-c722-4772-aee9-59e8baaca8b8",
+    "charMinhId": "ce74e892-a84f-4693-810d-9a63b7b38ba0",
+    "legacyProjectId": "e56e8e50-72df-42bf-b269-458a75c212d5",
+    "legacyCharId": "4c079a85-afa5-4adb-b4d5-85186bc3cefd"
+  },
+  "httpRepros": [
+    {
+      "label": "ch1_ui_sends_panel_1",
+      "status": 500,
+      "request": {
+        "projectId": "5c4416a2-fb40-47f0-bc5f-4bf8ca8f46e8",
+        "chapterId": "9b336deb-a4be-45bf-a7c7-651546f07687",
+        "traceId": "b1_repro_ch1_p1_1798213322786",
+        "eventId": "panel_1",
+        "timelineVersion": 1,
+        "visibleCharacterIds": [
+          "ad115cbb-c722-4772-aee9-59e8baaca8b8"
+        ],
+        "imagePromptEn": "An holding a brass ticket on rainy platform 4 at 00:17",
+        "sceneType": "character",
+        "aspectRatio": "3:4",
+        "quality": "draft",
+        "panelIndex": 0
+      },
+      "response": {
+        "success": false,
+        "message": "Unknown eventId: panel_1"
+      }
+    },
+    {
+      "label": "ch2_ui_sends_panel_1",
+      "status": 500,
+      "request": {
+        "projectId": "5c4416a2-fb40-47f0-bc5f-4bf8ca8f46e8",
+        "chapterId": "f00d7ccd-e24e-4c78-a44b-d7865d9683fa",
+        "traceId": "b1_repro_ch2_p1_1798213322814",
+        "eventId": "panel_1",
+        "timelineVersion": 1,
+        "visibleCharacterIds": [
+          "ad115cbb-c722-4772-aee9-59e8baaca8b8"
+        ],
+        "imagePromptEn": "An with bandaged left wrist standing in train car 2",
+        "sceneType": "character",
+        "aspectRatio": "3:4",
+        "quality": "draft",
+        "panelIndex": 0
+      },
+      "response": {
+        "success": false,
+        "message": "Unknown eventId: panel_1"
+      }
+    },
+    {
+      "label": "legacy_project_empty_ledger_panel_1",
+      "status": 500,
+      "request": {
+        "projectId": "e56e8e50-72df-42bf-b269-458a75c212d5",
+        "traceId": "b1_repro_legacy_p1_1798213322826",
+        "eventId": "panel_1",
+        "timelineVersion": 1,
+        "visibleCharacterIds": [
+          "4c079a85-afa5-4adb-b4d5-85186bc3cefd"
+        ],
+        "imagePromptEn": "Kael holding a glowing sword in a misty valley",
+        "sceneType": "character",
+        "aspectRatio": "3:4",
+        "quality": "draft",
+        "panelIndex": 0
+      },
+      "response": {
+        "success": false,
+        "message": "Unknown eventId: panel_1"
+      }
+    }
+  ],
+  "serverLogPath": "docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R11_R13\\b1-server.log"
+}

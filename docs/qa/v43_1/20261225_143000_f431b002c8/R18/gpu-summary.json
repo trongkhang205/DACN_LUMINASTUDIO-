@@ -1,0 +1,101 @@
+{
+  "runId": "20261225_143000_f431b002c8",
+  "ok": true,
+  "spans": [
+    {
+      "id": "20261225_143000_f431b002c8:forge_01_an_portrait",
+      "kind": "renderer",
+      "pid": 34496,
+      "startMs": 1798209697053,
+      "endMs": 1798209728696
+    },
+    {
+      "id": "20261225_143000_f431b002c8:forge_02_minh_portrait",
+      "kind": "renderer",
+      "pid": 34496,
+      "startMs": 1798209728835,
+      "endMs": 1798209739340
+    },
+    {
+      "id": "20261225_143000_f431b002c8:trio_B_s4333",
+      "kind": "renderer",
+      "pid": 34496,
+      "startMs": 1798209739471,
+      "endMs": 1798209750436
+    },
+    {
+      "id": "20261225_143000_f431b002c8:trio_B_s4334",
+      "kind": "renderer",
+      "pid": 34496,
+      "startMs": 1798209750581,
+      "endMs": 1798209759874
+    },
+    {
+      "id": "20261225_143000_f431b002c8:trio_B_s4335",
+      "kind": "renderer",
+      "pid": 34496,
+      "startMs": 1798209760012,
+      "endMs": 1798209769320
+    },
+    {
+      "id": "20261225_143000_f431b002c8:trio_B_s4336",
+      "kind": "renderer",
+      "pid": 34496,
+      "startMs": 1798209769466,
+      "endMs": 1798209778863
+    },
+    {
+      "id": "20261225_143000_f431b002c8:probe_clean_01_an_ticket",
+      "kind": "renderer",
+      "pid": 34496,
+      "startMs": 1798209779001,
+      "endMs": 1798209790382
+    },
+    {
+      "id": "20261225_143000_f431b002c8:probe_clean_02_minh_radio_offscreen",
+      "kind": "renderer",
+      "pid": 34496,
+      "startMs": 1798209790514,
+      "endMs": 1798209801667
+    },
+    {
+      "id": "20261225_143000_f431b002c8:probe_clean_03_clock_no_human",
+      "kind": "renderer",
+      "pid": 34496,
+      "startMs": 1798209801815,
+      "endMs": 1798209813855
+    },
+    {
+      "id": "20261225_143000_f431b002c8:probe_clean_04_handover_ticket",
+      "kind": "renderer",
+      "pid": 34496,
+      "startMs": 1798209814041,
+      "endMs": 1798209826316
+    },
+    {
+      "id": "20261225_143000_f431b002c8:probe_clean_05_embrace_no_split",
+      "kind": "renderer",
+      "pid": 34496,
+      "startMs": 1798209826460,
+      "endMs": 1798209837547
+    },
+    {
+      "id": "20261225_143000_f431b002c8:probe_clean_06_flashback_uninjured",
+      "kind": "renderer",
+      "pid": 34496,
+      "startMs": 1798209837674,
+      "endMs": 1798209850305
+    }
+  ],
+  "overlaps": [],
+  "maxActive": 1,
+  "oomCount": 0,
+  "errorCount": 0,
+  "violations": [],
+  "gpuAfterCleanup": {
+    "utilPct": 0,
+    "memUsedMiB": 177,
+    "memTotalMiB": 8188,
+    "tempC": 48
+  }
+}

@@ -1,0 +1,133 @@
+{
+  "runId": "20261225_123000_a431b001e9",
+  "completedAt": "2026-12-25T12:51:30.607Z",
+  "targetPages": {
+    "total": 30,
+    "ja": 10,
+    "zh": 10,
+    "ko": 10
+  },
+  "authorizedLocalPagesExecuted": 5,
+  "corpusStatus": "PARTIAL_BLOCKED_MISSING_EXTERNAL_CORPUS",
+  "blockedReason": "Only 5 unique authorized real manga pages (>10KB) exist locally in qa-uploads; remaining 25/30 (JA/ZH/KO balanced set) require user-supplied authorized manga pages (never faked with synthetic images).",
+  "avgTotalMs": 15868,
+  "gpuPeakMemMiB": 2689,
+  "gpuPeakTempC": 52,
+  "results": [
+    {
+      "id": "page_1796914258107_f70e4e9b",
+      "file": "backups\\20261223_111447_88b0c558e0\\qa-uploads\\manga\\page_1796914258107_f70e4e9b.png",
+      "bytes": 1451543,
+      "bubblesDetected": 25,
+      "bubblesWithOcrText": 0,
+      "ocrMs": 65011,
+      "inpaintMs": 9978,
+      "inpaintOk": true,
+      "typesetMs": 23,
+      "typesetOk": true,
+      "totalMs": 75036
+    },
+    {
+      "id": "page_1796915893988_2d445a60",
+      "file": "backups\\20261223_111447_88b0c558e0\\qa-uploads\\manga\\page_1796915893988_2d445a60.jpg",
+      "bytes": 86078,
+      "bubblesDetected": 8,
+      "bubblesWithOcrText": 0,
+      "ocrMs": 115,
+      "inpaintMs": 135,
+      "inpaintOk": true,
+      "typesetMs": 6,
+      "typesetOk": true,
+      "totalMs": 261
+    },
+    {
+      "id": "page_1797038191200_2a0c1cb4",
+      "file": "backups\\20261223_111447_88b0c558e0\\qa-uploads\\manga\\page_1797038191200_2a0c1cb4.webp",
+      "bytes": 11258,
+      "bubblesDetected": 0,
+      "bubblesWithOcrText": 0,
+      "ocrMs": 3313,
+      "inpaintMs": 0,
+      "inpaintOk": false,
+      "typesetMs": 0,
+      "typesetOk": false,
+      "totalMs": 3313
+    },
+    {
+      "id": "manga_page_1",
+      "file": "backups\\20261223_111447_88b0c558e0\\qa-uploads\\demo\\manga_page_1.png",
+      "bytes": 23841,
+      "bubblesDetected": 3,
+      "bubblesWithOcrText": 0,
+      "ocrMs": 327,
+      "inpaintMs": 57,
+      "inpaintOk": true,
+      "typesetMs": 12,
+      "typesetOk": true,
+      "totalMs": 401
+    },
+    {
+      "id": "manga_page_2",
+      "file": "backups\\20261223_111447_88b0c558e0\\qa-uploads\\demo\\manga_page_2.png",
+      "bytes": 15355,
+      "bubblesDetected": 2,
+      "bubblesWithOcrText": 0,
+      "ocrMs": 233,
+      "inpaintMs": 70,
+      "inpaintOk": true,
+      "typesetMs": 19,
+      "typesetOk": true,
+      "totalMs": 327
+    }
+  ],
+  "gpuSamples": [
+    {
+      "stage": "before",
+      "util": 0,
+      "memUsed": 329,
+      "memTotal": 8188,
+      "temp": 44,
+      "at": "2026-12-25T12:50:07.164Z"
+    },
+    {
+      "stage": "page_1796914258107_f70e4e9b",
+      "util": 43,
+      "memUsed": 2689,
+      "memTotal": 8188,
+      "temp": 52,
+      "at": "2026-12-25T12:51:26.094Z"
+    },
+    {
+      "stage": "page_1796915893988_2d445a60",
+      "util": 17,
+      "memUsed": 2689,
+      "memTotal": 8188,
+      "temp": 50,
+      "at": "2026-12-25T12:51:26.400Z"
+    },
+    {
+      "stage": "page_1797038191200_2a0c1cb4",
+      "util": 0,
+      "memUsed": 2689,
+      "memTotal": 8188,
+      "temp": 47,
+      "at": "2026-12-25T12:51:29.772Z"
+    },
+    {
+      "stage": "manga_page_1",
+      "util": 84,
+      "memUsed": 2689,
+      "memTotal": 8188,
+      "temp": 48,
+      "at": "2026-12-25T12:51:30.220Z"
+    },
+    {
+      "stage": "manga_page_2",
+      "util": 84,
+      "memUsed": 2689,
+      "memTotal": 8188,
+      "temp": 48,
+      "at": "2026-12-25T12:51:30.606Z"
+    }
+  ]
+}

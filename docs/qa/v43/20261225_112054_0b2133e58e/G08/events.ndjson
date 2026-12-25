@@ -1,0 +1,1 @@
+{"traceId":"v43-g08-audit-20261225_112054_0b2133e58e","stage":"validate_g00_to_g07","itemId":"all_stage1_runs","attempt":1,"startedUtc":"2026-12-25T11:46:00Z","elapsedMs":210,"cache":"miss","status":"OK","accepted":true,"errorCode":null,"provider":"local_qa_validator","executionMode":"offline","fallback":false,"gpuPeakMiB":253,"gpuTempC":45,"ramFreeMiB":5200}

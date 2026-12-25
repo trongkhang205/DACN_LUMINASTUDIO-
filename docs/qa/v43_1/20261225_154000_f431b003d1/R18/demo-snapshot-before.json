@@ -1,0 +1,46 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "phase": "before",
+  "capturedAt": "2026-12-25T15:40:15.054Z",
+  "prodDb": "LuminaNovel",
+  "qaDb": "LuminaV43_QA_20261225_112054_0b2133e58e",
+  "scope": "LuminaNovel production StudioProject read-only snapshot + LuminaV39_QA read-only check",
+  "demoCount": 3,
+  "expectedIds": 4,
+  "missingInProdIds": [
+    "817374c0-1f13-4e81-a0aa-8a0b5030c7c0"
+  ],
+  "v39LegacyQaCheck": [
+    {
+      "id": "817374c0-1f13-4e81-a0aa-8a0b5030c7c0",
+      "title": "Chuyến tàu lúc 0 giờ 17"
+    }
+  ],
+  "combinedDigest": "70a90bee82e996a38d64c91a14ab0be713f71e066f6103e6b018adafd3eb0093",
+  "projects": [
+    {
+      "id": "069c6237-49fe-4ffc-9f78-62f8489b195e",
+      "title": "Bến Đêm 00:17 — Bản V42 (Đa Khung & Đạo Diễn Cảnh)",
+      "chars": 2,
+      "chapters": 3,
+      "pages": 41,
+      "digest": "5b9ab0efb4b8db723c07045296620cf13146bb72861811e6cd5ce723ffd69dc3"
+    },
+    {
+      "id": "348ce9d3-e705-4555-ae68-16de7b09b625",
+      "title": "Phá Vây Hủy Diệt (Breakout Protocol)",
+      "chars": 4,
+      "chapters": 1,
+      "pages": 3,
+      "digest": "64d6538cfa349611cc765964706a738bb8561662adb537ad78a7a39be4aac2dc"
+    },
+    {
+      "id": "77913623-5454-4f11-a7e6-a581d3ba68a6",
+      "title": "Thanh Vân Tử Lôi Kiếm (Demo V30)",
+      "chars": 1,
+      "chapters": 1,
+      "pages": 4,
+      "digest": "1298be90948c45b08efc7be4a29dcb71797008055df9903a62dbc8cbf6344d8d"
+    }
+  ]
+}

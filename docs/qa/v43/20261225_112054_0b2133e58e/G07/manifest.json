@@ -1,0 +1,16 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G07",
+  "utc": "2026-12-25T11:45:00Z",
+  "head": "7a42f192035e5b4218bea35675126e08dff6946a",
+  "requestedProvider": "local_qa_gpu_gate_and_recovery_audit",
+  "effectiveProvider": "gpu_gate_jsonl_7b9c2626+code_audit",
+  "model": null,
+  "modelHash": null,
+  "effectiveParams": { "maxActiveGpuAllowed": 1, "oomAllowed": 0 },
+  "flags": { "AI_LOCAL_ONLY": "true" },
+  "language": "vi",
+  "seed": null,
+  "fixtureHash": "synthetic-deterministic-seed-v43-g07",
+  "iterations": 1
+}

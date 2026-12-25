@@ -1,0 +1,26 @@
+{
+  "runId": "20261225_123000_a431b001e9",
+  "package": "R18",
+  "utc": "2026-12-25T13:37:14.790Z",
+  "head": "7a42f192035e5b4218bea35675126e08dff6946a",
+  "sourceHash": "1abb610de500213490c2c08b0be6d3a810b0497704b9f2032b0add6dae6f6c45",
+  "gitHead": "7a42f192035e5b4218bea35675126e08dff6946a",
+  "createdAtUtc": "2026-12-25T13:37:14.790Z",
+  "models": {
+    "ollama": "lumina-story:4b",
+    "tts": "kokoro-vi-24khz-onnx",
+    "manga": "ctd+rtdetr+lama-onnx-cuda",
+    "comicRenderer": "animagine-xl-4.0-dpm16+ip-adapter-plus-sdxl"
+  },
+  "artifacts": {
+    "r06": true,
+    "r08": true,
+    "r10": true,
+    "r14A": true,
+    "r14B": true,
+    "r15Probes": true,
+    "r15Fifty": true,
+    "r16": true,
+    "r17": true
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G02",
+  "utc": "2026-12-25T11:37:30Z",
+  "head": "7a42f192035e5b4218bea35675126e08dff6946a",
+  "requestedProvider": "local_fixture_http+sqlserver_qa",
+  "effectiveProvider": "local_fixture_http+sqlserver_qa",
+  "model": null,
+  "modelHash": null,
+  "effectiveParams": { "catalogCount": 100, "interruptAt": 40, "qaDb": "LuminaV43_QA_20261225_112054_0b2133e58e" },
+  "flags": { "AI_LOCAL_ONLY": "true" },
+  "language": "vi",
+  "seed": "v43-g02-deterministic",
+  "fixtureHash": "synthetic-deterministic-seed-v43-g02",
+  "iterations": 3
+}

@@ -1,0 +1,13 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G03",
+  "completedAtUtc": "2026-12-25T11:41:00Z",
+  "sourceDemosIntact": true,
+  "gpuAfter": { "gpuUtilPct": 0, "gpuPeakMiB": 253, "gpuTempC": 45 },
+  "manualHumanGradingStatus": "PENDING_HUMAN_REVIEW",
+  "gates": [
+    { "name": "tsc", "command": "npx.cmd tsc --noEmit", "exitCode": 0 },
+    { "name": "vitest_g03", "command": "npx.cmd vitest run src/__tests__/v43-g03.test.ts", "exitCode": 0, "passed": 2, "failed": 0 },
+    { "name": "g03_qa_audit", "command": "node scripts/qa/v43-g03-audit.mjs 20261225_112054_0b2133e58e", "exitCode": 0, "glossaryTriggerVerified": true, "staleRaceBlocked": true, "findingsConfirmed": 5 }
+  ]
+}

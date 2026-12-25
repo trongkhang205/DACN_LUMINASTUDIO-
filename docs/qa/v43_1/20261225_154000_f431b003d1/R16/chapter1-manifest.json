@@ -1,0 +1,273 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "projectId": "7a8e5d06-6579-4c6a-9bc1-4e7451b88081",
+  "chapterId": "3892f471-9b57-4d46-8b9f-20657c99e81a",
+  "timelineVersion": 1,
+  "pages": [
+    {
+      "pageNumber": 1,
+      "title": "Trang 1: Chiếc vé đồng lúc 00:17",
+      "sourceExcerpt": "Đêm mưa 00:17 tại Sân ga số 4, An nắm chiếc vé đồng cổ trong tay. Chiếc đồng hồ đồng treo trên tường ga vẫn đứng im.",
+      "panels": [
+        {
+          "panelNumber": 1,
+          "eventId": "d1_ch1_ev1",
+          "sourceExcerpt": "An đứng dưới mưa trên Sân ga số 4, giơ chiếc vé đồng cổ phát sáng nhẹ trong tay phải.",
+          "sceneType": "character",
+          "cameraShot": "medium shot",
+          "aspectRatio": "4:3",
+          "seed": 4411,
+          "visibleCharacterIds": [
+            "1c665ec9-e6f7-4d43-8f4a-fcbdb8e2e4aa"
+          ],
+          "offscreenCharacterIds": [],
+          "charactersInPanel": [
+            "An"
+          ],
+          "imagePromptEn": "young Vietnamese woman with brown bob hair two amber eyes wearing yellow raincoat holding a small glowing antique brass train ticket in right hand on rainy night railway platform 4",
+          "sceneDescriptionVi": "An nắm chiếc vé đồng cổ trên Sân ga số 4 dưới mưa đêm",
+          "bubbles": [
+            {
+              "id": "d1_p1_b1",
+              "speaker": "An",
+              "text": "Chiếc vé đồng của mẹ lại nóng lên đúng 00:17 rồi.",
+              "shape": "oval",
+              "x": 6,
+              "y": 6,
+              "width": 46,
+              "height": 18
+            }
+          ]
+        },
+        {
+          "panelNumber": 2,
+          "eventId": "d1_ch1_ev2",
+          "sourceExcerpt": "Đồng hồ đồng cổ trên tường Sân ga số 4 đứng im ở 00:17 giữa màn mưa, không một bóng người.",
+          "sceneType": "object",
+          "cameraShot": "close-up",
+          "aspectRatio": "4:3",
+          "seed": 4412,
+          "visibleCharacterIds": [],
+          "offscreenCharacterIds": [],
+          "charactersInPanel": [],
+          "imagePromptEn": "no humans, nobody, close-up of weathered antique brass railway station wall clock stuck at 00:17 under falling rain streaks, warm station lamp mist",
+          "sceneDescriptionVi": "Đồng hồ đồng Sân ga số 4 đứng im ở 00:17",
+          "bubbles": [
+            {
+              "id": "d1_p1_b2",
+              "speaker": "Dẫn chuyện",
+              "text": "Ba năm qua, kim đồng hồ Sân ga số 4 chưa từng nhích qua 00:17.",
+              "shape": "caption",
+              "x": 6,
+              "y": 74,
+              "width": 52,
+              "height": 16
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pageNumber": 2,
+      "title": "Trang 2: Tín hiệu bộ đàm trong màn mưa",
+      "sourceExcerpt": "Giọng Minh vang lên từ bộ đàm ngoài khung hình cảnh báo phong tỏa; An áp máy lên tai nghe kỹ.",
+      "panels": [
+        {
+          "panelNumber": 3,
+          "eventId": "d1_ch1_ev2",
+          "sourceExcerpt": "An đứng một mình dưới mái ga mưa, áp bộ đàm đen nghe giọng Minh gọi từ xa.",
+          "sceneType": "character",
+          "cameraShot": "medium shot",
+          "aspectRatio": "4:3",
+          "seed": 4421,
+          "visibleCharacterIds": [
+            "1c665ec9-e6f7-4d43-8f4a-fcbdb8e2e4aa"
+          ],
+          "offscreenCharacterIds": [
+            "c10a5c82-3d0f-4b44-b450-480126407ce0"
+          ],
+          "charactersInPanel": [
+            "An"
+          ],
+          "imagePromptEn": "1girl, solo, alone on rainy railway platform 4, young Vietnamese woman with brown bob hair amber eyes in yellow raincoat holding black handheld walkie-talkie radio near ear listening intently, nobody else in frame",
+          "sceneDescriptionVi": "An nghe giọng Minh gọi khẩn cấp qua bộ đàm",
+          "bubbles": [
+            {
+              "id": "d1_p2_b1",
+              "speaker": "Minh (Radio)",
+              "text": "Chị An ơi! Cục Canh Đêm vừa khóa cổng bắc, em đang chạy tới!",
+              "shape": "oval",
+              "x": 48,
+              "y": 6,
+              "width": 46,
+              "height": 18
+            }
+          ]
+        },
+        {
+          "panelNumber": 4,
+          "eventId": "d1_ch1_ev3",
+          "sourceExcerpt": "Minh mặc áo khoác xanh navy chạy xuyên mưa lên bậc thềm sân ga, mắt hướng về phía An.",
+          "sceneType": "character",
+          "cameraShot": "medium action shot",
+          "aspectRatio": "4:3",
+          "seed": 4422,
+          "visibleCharacterIds": [
+            "c10a5c82-3d0f-4b44-b450-480126407ce0"
+          ],
+          "offscreenCharacterIds": [],
+          "charactersInPanel": [
+            "Minh"
+          ],
+          "imagePromptEn": "1boy, solo, young Vietnamese man with messy black hair blue eyes wearing dark navy blue zip jacket running urgently along wet rainy night train platform 4 under glowing lamps",
+          "sceneDescriptionVi": "Minh chạy xuyên màn mưa tới Sân ga số 4",
+          "bubbles": [
+            {
+              "id": "d1_p2_b2",
+              "speaker": "Minh",
+              "text": "Chị An! Chờ em với, đừng bước lên đường ray!",
+              "shape": "shout",
+              "x": 6,
+              "y": 6,
+              "width": 44,
+              "height": 18
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pageNumber": 3,
+      "title": "Trang 3: Trao vé đồng và vết thương cổ tay",
+      "sourceExcerpt": "An trao chiếc vé đồng cho Minh giữa cơn mưa, cổ tay trái của cô quấn băng gạc trắng sau cú va vào thanh chắn.",
+      "panels": [
+        {
+          "panelNumber": 5,
+          "eventId": "d1_ch1_ev3",
+          "sourceExcerpt": "An trao chiếc vé đồng sáng vàng sang tay Minh giữa cơn mưa trên sân ga.",
+          "sceneType": "character",
+          "cameraShot": "medium two-shot",
+          "aspectRatio": "4:3",
+          "seed": 4302,
+          "visibleCharacterIds": [
+            "1c665ec9-e6f7-4d43-8f4a-fcbdb8e2e4aa",
+            "c10a5c82-3d0f-4b44-b450-480126407ce0"
+          ],
+          "offscreenCharacterIds": [],
+          "isContactInteraction": false,
+          "charactersInPanel": [
+            "An",
+            "Minh"
+          ],
+          "imagePromptEn": "2people, 1girl, 1boy, passing a golden train ticket hand to hand, left girl with brown bob hair two amber eyes in yellow raincoat handing small rectangular golden brass ticket to right boy with black hair blue eyes in navy blue jacket, two hands meeting in center, side profile medium two-shot, rainy night train platform",
+          "sceneDescriptionVi": "An trao chiếc vé đồng sang tay Minh",
+          "bubbles": [
+            {
+              "id": "d1_p3_b1",
+              "speaker": "An",
+              "text": "Cầm lấy chiếc vé đồng này đi Minh, đừng để họ cướp mất!",
+              "shape": "oval",
+              "x": 6,
+              "y": 6,
+              "width": 46,
+              "height": 18
+            }
+          ]
+        },
+        {
+          "panelNumber": 6,
+          "eventId": "d1_ch1_ev3",
+          "sourceExcerpt": "An đứng dưới đèn ga, dải băng gạc trắng quấn quanh cổ tay trái thấm nước mưa.",
+          "sceneType": "character",
+          "cameraShot": "medium close-up",
+          "aspectRatio": "4:3",
+          "seed": 4432,
+          "visibleCharacterIds": [
+            "1c665ec9-e6f7-4d43-8f4a-fcbdb8e2e4aa"
+          ],
+          "offscreenCharacterIds": [],
+          "charactersInPanel": [
+            "An"
+          ],
+          "imagePromptEn": "1girl, solo, young Vietnamese woman with brown bob hair two amber eyes wearing yellow raincoat holding up her left wrist wrapped in neat white medical gauze bandage, clean unblemished face, rainy night train platform",
+          "sceneDescriptionVi": "Cổ tay trái của An đã quấn băng gạc trắng thấm mưa",
+          "bubbles": [
+            {
+              "id": "d1_p3_b2",
+              "speaker": "An",
+              "text": "Chỉ xước cổ tay trái thôi, em giữ chặt vé đồng là được.",
+              "shape": "oval",
+              "x": 48,
+              "y": 6,
+              "width": 46,
+              "height": 18
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pageNumber": 4,
+      "title": "Trang 4: Lời cảnh báo của Trưởng ga Hải",
+      "sourceExcerpt": "Trưởng ga Hải bước ra từ màn sương với chiếc đèn bão ấm, cảnh báo chuyến tàu không tên đã vào ga.",
+      "panels": [
+        {
+          "panelNumber": 7,
+          "eventId": "d1_ch1_ev4",
+          "sourceExcerpt": "Trưởng ga Hải mặc đồng phục xám, râu bạc ngắn, giơ đèn bão nhìn thẳng về phía đường ray.",
+          "sceneType": "character",
+          "cameraShot": "medium shot",
+          "aspectRatio": "4:3",
+          "seed": 4441,
+          "visibleCharacterIds": [
+            "b390880b-58ff-4c82-a7d6-7ef12ab475a9"
+          ],
+          "offscreenCharacterIds": [],
+          "charactersInPanel": [
+            "Hải"
+          ],
+          "imagePromptEn": "1boy, solo, older Vietnamese station master man in his 50s with short grey beard wearing charcoal grey railway uniform coat and peaked conductor cap holding a glowing warm brass storm lantern on misty rainy night train platform 4",
+          "sceneDescriptionVi": "Trưởng ga Hải giơ đèn bão cảnh báo trên Sân ga số 4",
+          "bubbles": [
+            {
+              "id": "d1_p4_b1",
+              "speaker": "Hải",
+              "text": "Hai đứa lùi lại! Chuyến tàu không tên đang rẽ sương tiến vào ga!",
+              "shape": "shout",
+              "x": 6,
+              "y": 6,
+              "width": 48,
+              "height": 18
+            }
+          ]
+        },
+        {
+          "panelNumber": 8,
+          "eventId": "d1_ch1_ev4",
+          "sourceExcerpt": "Đèn pha đoàn tàu cổ rọi xuyên màn sương đêm trên đường ray ướt mưa tại Sân ga số 4.",
+          "sceneType": "scenery",
+          "cameraShot": "wide establishing shot",
+          "aspectRatio": "4:3",
+          "seed": 4442,
+          "visibleCharacterIds": [],
+          "offscreenCharacterIds": [],
+          "charactersInPanel": [],
+          "imagePromptEn": "no humans, nobody, dramatic wide shot of a vintage dark steel steam-era train emerging from dense night rain fog onto wet railway platform 4 with bright warm headlight beams cutting through rain",
+          "sceneDescriptionVi": "Chuyến tàu không tên rẽ màn sương tiến vào Sân ga số 4",
+          "bubbles": [
+            {
+              "id": "d1_p4_b2",
+              "speaker": "Dẫn chuyện",
+              "text": "Hồi chuông sân ga vang lên — cánh cửa toa tàu số 2 từ từ mở ra.",
+              "shape": "caption",
+              "x": 6,
+              "y": 74,
+              "width": 54,
+              "height": 16
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

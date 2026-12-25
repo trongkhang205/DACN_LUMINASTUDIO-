@@ -1,0 +1,188 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G00",
+  "completedAtUtc": "2026-12-25T11:31:19.055Z",
+  "totalElapsedMs": 150920,
+  "qaDbName": "LuminaV43_QA_20261225_112054_0b2133e58e",
+  "qaWorkspace": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\backups\\v43_20261225_112054_0b2133e58e\\web",
+  "qaMarkerVerified": true,
+  "sourceDemosIntact": true,
+  "sourceDemosCombinedDigest": "c36f039f52418e5a5486fec0e7a514da374c0229211e7cb95b42815cba84b604",
+  "protectedChildIdCount": 60,
+  "qaPidsCleaned": [
+    6200,
+    16660
+  ],
+  "portsFreed": [
+    3098,
+    8099
+  ],
+  "gpuAfter": {
+    "gpuUtilPct": 0,
+    "gpuPeakMiB": 253,
+    "gpuTempC": 50
+  },
+  "gates": [
+    {
+      "name": "tsc",
+      "command": "npx.cmd tsc --noEmit",
+      "exitCode": 0,
+      "elapsedMs": 7403,
+      "logPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\backups\\v43_20261225_112054_0b2133e58e\\logs\\tsc.log",
+      "tail": [
+        ""
+      ]
+    },
+    {
+      "name": "vitest",
+      "command": "npx.cmd vitest run",
+      "exitCode": 0,
+      "elapsedMs": 12963,
+      "logPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\backups\\v43_20261225_112054_0b2133e58e\\logs\\vitest.log",
+      "tail": [
+        " \u001b[32m✓\u001b[39m src/__tests__/v40-g06-manga.test.ts \u001b[2m(\u001b[22m\u001b[2m20 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[33m 1111\u001b[2mms\u001b[22m\u001b[39m",
+        " \u001b[32m✓\u001b[39m src/__tests__/sliding-prefetch.test.ts \u001b[2m(\u001b[22m\u001b[2m3 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 3\u001b[2mms\u001b[22m\u001b[39m",
+        " \u001b[32m✓\u001b[39m src/__tests__/pretranslate-turbo.test.ts \u001b[2m(\u001b[22m\u001b[2m3 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 3\u001b[2mms\u001b[22m\u001b[39m",
+        " \u001b[32m✓\u001b[39m src/__tests__/v40-g03.test.ts \u001b[2m(\u001b[22m\u001b[2m4 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[33m 6158\u001b[2mms\u001b[22m\u001b[39m",
+        "   \u001b[33m\u001b[2m✓\u001b[22m\u001b[39m V40 G03 — Chapter batch append, checkpoint v2, and fault recovery\u001b[2m > \u001b[22mexecutes 15 -> 20 -> 30 -> 33 across all 3 styles with interruptions, staged deduplication, and atomic concurrent chapter pageNumbers \u001b[33m 6099\u001b[2mms\u001b[22m\u001b[39m",
+        " \u001b[32m✓\u001b[39m src/__tests__/v40-g02-composition.test.ts \u001b[2m(\u001b[22m\u001b[2m1 test\u001b[22m\u001b[2m)\u001b[22m\u001b[33m 9976\u001b[2mms\u001b[22m\u001b[39m",
+        "   \u001b[33m\u001b[2m✓\u001b[22m\u001b[39m exports each layout with matching frame order and dialogue away from the centre face \u001b[33m 9975\u001b[2mms\u001b[22m\u001b[39m",
+        "",
+        "\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m65 passed\u001b[39m\u001b[22m\u001b[90m (65)\u001b[39m",
+        "\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m391 passed\u001b[39m\u001b[22m\u001b[90m (391)\u001b[39m",
+        "\u001b[2m   Start at \u001b[22m 18:29:05",
+        "\u001b[2m   Duration \u001b[22m 11.75s\u001b[2m (transform 6.82s, setup 0ms, collect 31.13s, tests 19.80s, environment 14ms, prepare 12.23s)\u001b[22m"
+      ]
+    },
+    {
+      "name": "py_compile_ai",
+      "command": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\venv\\Scripts\\python.exe -m py_compile D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\crawler_engine.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\detector.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\gpu_gate.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\gpu_lock.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\inpainter.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\key_router.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\kokoro_multi_engine.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\kokoro_vi_engine.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\lama_onnx_inpainter.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\lncrawl_adapter.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\main.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\mangadex_adapter.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\manga_onnx_detector.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\ocr.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\pipeline.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\setup_kokoro_models.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\setup_manga_v11_models.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\sorter.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\translator.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\tts_engine.py D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\typesetter.py",
+      "exitCode": 0,
+      "elapsedMs": 887,
+      "logPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\backups\\v43_20261225_112054_0b2133e58e\\logs\\py_compile_ai.log",
+      "tail": [
+        ""
+      ]
+    },
+    {
+      "name": "py_unittest_ai",
+      "command": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\venv\\Scripts\\python.exe -m unittest discover -s D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\ai-service\\tests -p test_*.py",
+      "exitCode": 0,
+      "elapsedMs": 7165,
+      "logPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\backups\\v43_20261225_112054_0b2133e58e\\logs\\py_unittest_ai.log",
+      "tail": [
+        "..................",
+        "----------------------------------------------------------------------",
+        "Ran 18 tests in 2.351s",
+        "",
+        "OK"
+      ]
+    },
+    {
+      "name": "py_compile_renderer",
+      "command": "D:\\MyLocalAIGateway\\venv_comic\\Scripts\\python.exe -m py_compile D:\\MyLocalAIGateway\\comic_renderer\\server.py D:\\MyLocalAIGateway\\comic_renderer\\face_detector.py",
+      "exitCode": 0,
+      "elapsedMs": 227,
+      "logPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\backups\\v43_20261225_112054_0b2133e58e\\logs\\py_compile_renderer.log",
+      "tail": [
+        ""
+      ]
+    },
+    {
+      "name": "eslint",
+      "command": "npm.cmd run lint",
+      "exitCode": 0,
+      "elapsedMs": 29291,
+      "logPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\backups\\v43_20261225_112054_0b2133e58e\\logs\\eslint.log",
+      "tail": [
+        "  1247:9   warning  'handleStartTranslate' is assigned a value but never used                                                    @typescript-eslint/no-unused-vars",
+        "",
+        "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\backups\\v43_20261225_112054_0b2133e58e\\web\\src\\views\\NovelDetailView.tsx",
+        "  119:6   warning  React Hook useEffect has missing dependencies: 'novel.rating' and 'novel.ratingCount'. Either include them or remove the dependency array. If 'setLiveRating' needs the current value of 'novel.rating', you can also switch to useReducer instead of useState and read 'novel.rating' in the reducer  react-hooks/exhaustive-deps",
+        "  238:11  warning  Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` or a custom image loader to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element                @next/next/no-img-element",
+        "  276:17  warning  Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` or a custom image loader to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element                @next/next/no-img-element",
+        "",
+        "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\backups\\v43_20261225_112054_0b2133e58e\\web\\src\\views\\RankingView.tsx",
+        "  158:31  warning  Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` or a custom image loader to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element  @next/next/no-img-element",
+        "  213:11  warning  Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` or a custom image loader to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element  @next/next/no-img-element",
+        "",
+        "✖ 81 problems (0 errors, 81 warnings)"
+      ]
+    },
+    {
+      "name": "next_build",
+      "command": "npm.cmd run build",
+      "exitCode": 0,
+      "elapsedMs": 63268,
+      "logPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\backups\\v43_20261225_112054_0b2133e58e\\logs\\next_build.log",
+      "tail": [
+        "├ ƒ /showcase",
+        "├ ƒ /sitemap.xml",
+        "├ ○ /studio",
+        "├ ƒ /studio/[chapterId]",
+        "└ ƒ /translate",
+        "",
+        "",
+        "ƒ Proxy (Middleware)",
+        "",
+        "○  (Static)   prerendered as static content",
+        "●  (SSG)      prerendered as static HTML (uses generateStaticParams)",
+        "ƒ  (Dynamic)  server-rendered on demand"
+      ]
+    },
+    {
+      "name": "git_diff_check",
+      "command": "git diff --check",
+      "exitCode": 0,
+      "elapsedMs": 52,
+      "logPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\backups\\v43_20261225_112054_0b2133e58e\\logs\\git_diff_check.log",
+      "tail": [
+        "warning: in the working copy of 'src/app/api/studio/translate-bubbles/route.ts', LF will be replaced by CRLF the next time Git touches it",
+        "warning: in the working copy of 'src/components/studio/ChapterProductionQueueBar.tsx', LF will be replaced by CRLF the next time Git touches it",
+        "warning: in the working copy of 'src/components/studio/NovelToComicPanel.tsx', LF will be replaced by CRLF the next time Git touches it",
+        "warning: in the working copy of 'src/lib/gemini.ts', LF will be replaced by CRLF the next time Git touches it",
+        "warning: in the working copy of 'src/lib/studio/page-plan.ts', LF will be replaced by CRLF the next time Git touches it",
+        "warning: in the working copy of 'src/views/CreateHubView.tsx', LF will be replaced by CRLF the next time Git touches it",
+        "warning: in the working copy of 'start_production.bat', LF will be replaced by CRLF the next time Git touches it"
+      ]
+    },
+    {
+      "name": "qa_e2e_marker_and_chromium",
+      "command": "QA live check http://127.0.0.1:3098 + http://127.0.0.1:8099 + Chromium",
+      "exitCode": 0,
+      "elapsedMs": 18915,
+      "detail": {
+        "markerToken": "V43_QA_MARKER_20261225_112054_0b2133e58e",
+        "routesChecked": [
+          {
+            "route": "/",
+            "status": 200
+          },
+          {
+            "route": "/create",
+            "status": 200
+          },
+          {
+            "route": "/translate",
+            "status": 200
+          },
+          {
+            "route": "/studio",
+            "status": 200
+          },
+          {
+            "route": "/guide",
+            "status": 200
+          }
+        ],
+        "pageErrors": 0,
+        "pidsUsed": {
+          "webPid": 6200,
+          "aiPid": 16660,
+          "webPort": 3098,
+          "aiPort": 8099
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "SAMPLE_01": {
+    "chapterId": "5430b718-78ea-4bd9-9b96-7685cfe0a139",
+    "chapterNumber": 1,
+    "lang": "zh",
+    "providerUsed": "local-ollama-product-route"
+  },
+  "SAMPLE_02": {
+    "chapterId": "319a676e-b71b-44f2-995c-8e0486f98cab",
+    "chapterNumber": 2,
+    "lang": "zh",
+    "providerUsed": "ollama:lumina-story:4b"
+  },
+  "SAMPLE_03": {
+    "chapterId": "839efa00-a45e-4b67-90e7-8bc215770d52",
+    "chapterNumber": 3,
+    "lang": "zh",
+    "providerUsed": "ollama:lumina-story:4b"
+  },
+  "SAMPLE_04": {
+    "chapterId": "6dcb13fe-ad25-43be-93ec-b9df6471e503",
+    "chapterNumber": 4,
+    "lang": "zh",
+    "providerUsed": "ollama:lumina-story:4b"
+  },
+  "SAMPLE_05": {
+    "chapterId": "73b92e13-f571-4d5f-8512-5a7d2bc16e36",
+    "chapterNumber": 5,
+    "lang": "zh",
+    "providerUsed": "ollama:lumina-story:4b"
+  },
+  "SAMPLE_06": {
+    "chapterId": "b1853010-9d1a-4e5c-912e-17630a272929",
+    "chapterNumber": 6,
+    "lang": "zh",
+    "providerUsed": "ollama:lumina-story:4b"
+  },
+  "SAMPLE_07": {
+    "chapterId": "ae3e4449-2172-485e-9e33-724e741ffe01",
+    "chapterNumber": 7,
+    "lang": "zh",
+    "providerUsed": "local-ollama-product-route"
+  },
+  "SAMPLE_08": {
+    "chapterId": "dd769037-5850-47cc-9371-d0f214dffef9",
+    "chapterNumber": 8,
+    "lang": "zh",
+    "providerUsed": "ollama:lumina-story:4b"
+  },
+  "SAMPLE_09": {
+    "chapterId": "59cce34e-07ca-41a1-a237-dc03d96bc0c7",
+    "chapterNumber": 9,
+    "lang": "zh",
+    "providerUsed": "ollama:lumina-story:4b"
+  },
+  "SAMPLE_10": {
+    "chapterId": "daba6c0b-e547-4de4-bd34-ca19f36019af",
+    "chapterNumber": 10,
+    "lang": "zh",
+    "providerUsed": "ollama:lumina-story:4b"
+  },
+  "SAMPLE_11": {
+    "chapterId": "d8154a4a-cbf6-4f6b-b153-adad3e00fae8",
+    "chapterNumber": 101,
+    "lang": "zh",
+    "providerUsed": "ollama:lumina-story:4b"
+  },
+  "SAMPLE_12": {
+    "chapterId": "93200073-be08-4acb-806f-79f034617fa5",
+    "chapterNumber": 102,
+    "lang": "ja",
+    "providerUsed": "ollama:lumina-story:4b"
+  },
+  "SAMPLE_13": {
+    "chapterId": "e63778ff-1c02-4cd5-8d49-5916135c8df7",
+    "chapterNumber": 103,
+    "lang": "ko",
+    "providerUsed": "local-ollama-product-route"
+  },
+  "SAMPLE_14": {
+    "chapterId": "3bbf1add-058b-4538-932e-513c6b7851be",
+    "chapterNumber": 104,
+    "lang": "en",
+    "providerUsed": "ollama:lumina-story:4b"
+  }
+}

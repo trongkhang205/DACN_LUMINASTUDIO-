@@ -1,0 +1,28 @@
+{
+  "runId": "20261225_123000_a431b001e9",
+  "phase": "Wave 1-2 Runtime Integration (R03, R04, R05, R07, R09, R11-R13)",
+  "updatedAt": "2026-12-25T12:43:00Z",
+  "gates": {
+    "tsc": { "exitCode": 0, "errors": 0 },
+    "eslintTouched": { "exitCode": 0, "errors": 0 },
+    "vitest": { "exitCode": 0, "filesPassed": 84, "filesTotal": 84, "testsPassed": 461, "testsTotal": 461 },
+    "pyCompileAiService": { "exitCode": 0 }
+  },
+  "wiredModules": [
+    "src/lib/content-coverage.ts",
+    "src/lib/content-revision.ts",
+    "src/services/crawl-progress.ts",
+    "src/lib/story-context.ts",
+    "src/lib/bubble-translation.ts",
+    "src/lib/audio-segment.ts",
+    "src/lib/studio/character-state.ts",
+    "src/lib/studio/frame-plan.ts",
+    "src/lib/studio/panel-direction.ts",
+    "src/lib/studio/panel-quality.ts",
+    "src/lib/studio/panel-review.ts",
+    "src/lib/studio/panel-rhythm.ts"
+  ],
+  "integrationTest": "src/__tests__/v43_1-r03-r13-integration.test.ts",
+  "packagesVerifiedCodeAndIntegration": ["R01", "R03", "R04", "R05", "R07", "R09", "R11", "R12", "R13"],
+  "pendingRealAiExperiments": ["R06", "R08", "R10", "R14", "R15", "R16", "R17", "R18"]
+}

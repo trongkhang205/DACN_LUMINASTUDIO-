@@ -1,0 +1,127 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G02",
+  "completedAtUtc": "2026-12-25T11:37:41.351Z",
+  "qaDbName": "LuminaV43_QA_20261225_112054_0b2133e58e",
+  "qaStoryId": "70d13a29-fa74-4665-ba13-bffed2964709",
+  "catalogCount": 100,
+  "afterInterruptAt40DbCount": 40,
+  "pass1": {
+    "elapsedMs": 4813,
+    "chaptersPerMin": 1209.2,
+    "reconcile": {
+      "expectedCount": 100,
+      "savedCount": 92,
+      "existingCount": 5,
+      "missingIds": [
+        "src-ch-052",
+        "src-ch-061",
+        "src-ch-077"
+      ],
+      "duplicateIds": [],
+      "failedIds": [
+        "src-ch-052",
+        "src-ch-061",
+        "src-ch-077"
+      ],
+      "existingIds": [
+        "src-ch-001",
+        "src-ch-002",
+        "src-ch-003",
+        "src-ch-004",
+        "src-ch-005"
+      ],
+      "orderErrors": [],
+      "unexpectedIds": [],
+      "contentDriftIds": [],
+      "complete": false
+    },
+    "currentCodeWouldMarkCompleted": true,
+    "currentStoryApprovedDespiteMissing3": true
+  },
+  "pass2Recovery": {
+    "recoveredCount": 3,
+    "reconcile": {
+      "expectedCount": 100,
+      "savedCount": 95,
+      "existingCount": 5,
+      "missingIds": [],
+      "duplicateIds": [],
+      "failedIds": [],
+      "existingIds": [
+        "src-ch-001",
+        "src-ch-002",
+        "src-ch-003",
+        "src-ch-004",
+        "src-ch-005"
+      ],
+      "orderErrors": [],
+      "unexpectedIds": [],
+      "contentDriftIds": [],
+      "complete": true
+    }
+  },
+  "pass3ChangeAudit": {
+    "totalFetchesUpToPass2": 98,
+    "contentChangedDetectedByHash": true,
+    "currentRebuildFalseSkipsChangedChapter": true,
+    "currentRebuildTrueRedundantFetches": 99,
+    "proseWithAdWordPreserved": true
+  },
+  "findingsConfirmed": [
+    {
+      "id": "P0-G02-01",
+      "severity": "P0",
+      "file": "src/services/CrawlJobManager.ts:374-380",
+      "summary": "CrawlJobManager.finalizeJob marks status='COMPLETED' and story remains isApproved=true whenever doneChapters > 0, even with 3/100 missing/failed chapters (silent incomplete publish)."
+    },
+    {
+      "id": "P0-G02-02",
+      "severity": "P0",
+      "file": "src/services/CrawlJobManager.ts:288-296,340-349",
+      "summary": "upsertStoryMeta and finalizeJob(useAiEnrich) unconditionally overwrite manually edited story title/author/description/category/tags on re-crawl."
+    },
+    {
+      "id": "P1-G02-03",
+      "severity": "P1",
+      "file": "src/services/CrawlJobManager.ts:103",
+      "summary": "CrawlJobManager keeps active/finished jobs only in an in-memory Map; process restart after 40/100 items wipes AdminScannerView job state and loses per-item failure reasons."
+    },
+    {
+      "id": "P1-G02-04",
+      "severity": "P1",
+      "file": "src/lib/chapter-content.ts:38-68",
+      "summary": "Chapter identity uses positional integer chapterNumber (idx+1) instead of stable (source, chapterId) + contentHash; inserting 10.5 or extra shifts indices, rebuild=false misses 1 changed chapter, and rebuild=true refetches 99 unchanged chapters."
+    }
+  ],
+  "metricsSummary": {
+    "count": 103,
+    "errorCount": 3,
+    "acceptedCount": 100,
+    "retryCount": 0,
+    "timeoutCount": 0,
+    "fallbackCount": 0,
+    "missingProviderCount": 0,
+    "totalMs": 4922,
+    "medianMs": 45,
+    "p95Ms": 66,
+    "minMs": 35,
+    "maxMs": 99,
+    "msPerAccepted": 49.22,
+    "firstPassAcceptedCount": 100,
+    "firstPassRate": 0.970873786407767,
+    "providers": [
+      "local_fixture_http+sqlserver_qa"
+    ],
+    "executionModes": [
+      "offline"
+    ],
+    "status": "OK"
+  },
+  "sourceDemosIntact": true,
+  "gpuAfter": {
+    "gpuUtilPct": 0,
+    "gpuPeakMiB": 257,
+    "gpuTempC": 45
+  }
+}

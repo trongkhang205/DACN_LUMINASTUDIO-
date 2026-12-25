@@ -1,0 +1,29 @@
+INFO:     Started server process [25672]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8099 (Press CTRL+C to quit)
+[TTS/Kokoro-VI] 24kHz ONNX Vietnamese engine warmed & ready (6 voices, 0 PyTorch).
+INFO:     127.0.0.1:57265 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50728 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "GET /health HTTP/1.1" 200 OK
+[TTS/Piper] Backup Local Neural Vietnamese warmed & ready (~0.35s/chunk).
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62471 - "POST /api/v1/tts/edge HTTP/1.1" 200 OK

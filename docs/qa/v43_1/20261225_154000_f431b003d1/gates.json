@@ -1,0 +1,42 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "sourceHash": "76b5638eb337a6d87f49e5e0b8fcf5efe7d930fccbcba850a1319902a9caa420",
+  "gates": [
+    {
+      "name": "tsc",
+      "exitCode": 0,
+      "elapsedMs": 5165,
+      "logPath": "docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R18\\logs\\tsc.log"
+    },
+    {
+      "name": "vitest",
+      "exitCode": 0,
+      "elapsedMs": 13153,
+      "logPath": "docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R18\\logs\\vitest.log"
+    },
+    {
+      "name": "py_compile",
+      "exitCode": 0,
+      "elapsedMs": 136,
+      "logPath": "docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R18\\logs\\py_compile.log"
+    },
+    {
+      "name": "py_compile_comic",
+      "exitCode": 0,
+      "elapsedMs": 77,
+      "logPath": "docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R18\\logs\\py_compile_comic.log"
+    },
+    {
+      "name": "py_unittest",
+      "exitCode": 0,
+      "elapsedMs": 525,
+      "logPath": "docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R18\\logs\\py_unittest.log",
+      "testsRun": 18
+    },
+    {
+      "name": "next_build",
+      "exitCode": 0,
+      "logPath": "docs/qa/v43_1/20261225_154000_f431b003d1/R17/qa_next_build.log"
+    }
+  ]
+}

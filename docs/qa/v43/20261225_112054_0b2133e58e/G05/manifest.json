@@ -1,0 +1,16 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G05",
+  "utc": "2026-12-25T11:43:30Z",
+  "head": "7a42f192035e5b4218bea35675126e08dff6946a",
+  "requestedProvider": "local_qa_audio_audit",
+  "effectiveProvider": "local_qa_audio_audit+session_log_7b9c2626",
+  "model": "kokoro-vi-24khz-onnx",
+  "modelHash": null,
+  "effectiveParams": { "multiVoice": true, "speed": 1.0, "emotionMode": "auto" },
+  "flags": { "AI_LOCAL_ONLY": "true" },
+  "language": "vi",
+  "seed": "v43-g05-deterministic",
+  "fixtureHash": "synthetic-deterministic-seed-v43-g05",
+  "iterations": 1
+}

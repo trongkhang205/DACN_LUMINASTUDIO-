@@ -1,0 +1,17 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G01",
+  "completedAtUtc": "2026-12-25T11:35:25Z",
+  "sourceDemosIntact": true,
+  "gpuAfter": { "gpuUtilPct": 0, "gpuPeakMiB": 253, "gpuTempC": 45 },
+  "qaPidsCleaned": [19148],
+  "portsFreed": [3098],
+  "gates": [
+    { "name": "tsc", "command": "npx.cmd tsc --noEmit", "exitCode": 0 },
+    { "name": "vitest_g01", "command": "npx.cmd vitest run src/__tests__/v43-g01.test.ts", "exitCode": 0, "passed": 7, "failed": 0 },
+    { "name": "vitest_full", "command": "npx.cmd vitest run", "exitCode": 0, "files": 66, "passed": 398, "failed": 0, "elapsedMs": 14010 },
+    { "name": "eslint_scoped", "command": "npx.cmd eslint src/__tests__/v43-g00.test.ts src/__tests__/v43-g01.test.ts", "exitCode": 0 },
+    { "name": "git_diff_check", "command": "git diff --check", "exitCode": 0 },
+    { "name": "g01_chromium_trace", "command": "node scripts/qa/v43-g01-trace.mjs 20261225_112054_0b2133e58e", "exitCode": 0, "totalMs": 2013, "medianMs": 65.5, "recomputableFromNdjson": true }
+  ]
+}

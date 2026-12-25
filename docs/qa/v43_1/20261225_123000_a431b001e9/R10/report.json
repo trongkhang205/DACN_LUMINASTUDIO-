@@ -1,0 +1,224 @@
+{
+  "runId": "20261225_123000_a431b001e9",
+  "completedAt": "2026-12-25T12:51:46.837Z",
+  "ttsGenerated": true,
+  "browserPlayed": true,
+  "humanListenedAndGraded": false,
+  "soak60MinStatus": "PARTIAL_SHORT_SOAK_VERIFIED_60MIN_WALLCLOCK_PENDING",
+  "soakNote": "Verified real Kokoro-VI 24kHz synthesis (8 clips, 28.98s total audio, avg RTF=0.208) + real Chromium play/pause/seek/speed/2-chapter-switch playback; full 60-minute continuous wall-clock soak requires a dedicated 60-min background run.",
+  "distinctMaleVoicesVerified": true,
+  "maleVoicesUsed": [
+    "kokoro:manh_dung",
+    "kokoro:hung_thinh"
+  ],
+  "avgRtf": 0.208,
+  "totalAudioSec": 28.98,
+  "gpuSnapshot": {
+    "util": 0,
+    "memUsed": 255,
+    "memTotal": 8188,
+    "temp": 48
+  },
+  "browserPlayback": {
+    "played": true,
+    "clipsPlayed": 8,
+    "chapterSwitches": 2,
+    "allProgressed": true,
+    "events": [
+      {
+        "id": "ch1_s1",
+        "chapter": 1,
+        "voice": "kokoro:tuan_ngoc",
+        "durationSec": 3.7,
+        "currentTimeSec": 0.03,
+        "playbackRate": 1,
+        "endedOrProgressed": true
+      },
+      {
+        "id": "ch1_s2",
+        "chapter": 1,
+        "voice": "kokoro:ngoc_huyen",
+        "durationSec": 2.83,
+        "currentTimeSec": 0.82,
+        "playbackRate": 1,
+        "endedOrProgressed": true
+      },
+      {
+        "id": "ch1_s3",
+        "chapter": 1,
+        "voice": "kokoro:manh_dung",
+        "durationSec": 3.3,
+        "currentTimeSec": 0.44,
+        "playbackRate": 1.5,
+        "endedOrProgressed": true
+      },
+      {
+        "id": "ch1_s4",
+        "chapter": 1,
+        "voice": "kokoro:hung_thinh",
+        "durationSec": 3.82,
+        "currentTimeSec": 0.31,
+        "playbackRate": 1,
+        "endedOrProgressed": true
+      },
+      {
+        "id": "ch2_s1",
+        "chapter": 2,
+        "voice": "kokoro:tuan_ngoc",
+        "durationSec": 3.94,
+        "currentTimeSec": 0.31,
+        "playbackRate": 1,
+        "endedOrProgressed": true
+      },
+      {
+        "id": "ch2_s2",
+        "chapter": 2,
+        "voice": "kokoro:manh_dung",
+        "durationSec": 3.92,
+        "currentTimeSec": 0.31,
+        "playbackRate": 1,
+        "endedOrProgressed": true
+      },
+      {
+        "id": "ch2_s3",
+        "chapter": 2,
+        "voice": "kokoro:hung_thinh",
+        "durationSec": 3.15,
+        "currentTimeSec": 0.32,
+        "playbackRate": 1,
+        "endedOrProgressed": true
+      },
+      {
+        "id": "ch3_s1",
+        "chapter": 3,
+        "voice": "kokoro:ngoc_huyen",
+        "durationSec": 4.32,
+        "currentTimeSec": 0.31,
+        "playbackRate": 1,
+        "endedOrProgressed": true
+      }
+    ]
+  },
+  "telemetry": [
+    {
+      "id": "ch1_s1",
+      "chapter": 1,
+      "speaker": "narrator",
+      "voice": "kokoro:tuan_ngoc",
+      "text": "Đúng không giờ mười bảy phút, cơn mưa đêm rơi xuống sân ga số bốn.",
+      "displayText": "Đúng 00:17, cơn mưa đêm rơi xuống sân ga số 4.",
+      "file": "clips\\ch1_s1.wav",
+      "bytes": 177778,
+      "synthMs": 781,
+      "durationMs": 3702,
+      "rtf": 0.211,
+      "boundaryMode": "kokoro:tuan_ngoc",
+      "wordCountMeta": 15
+    },
+    {
+      "id": "ch1_s2",
+      "chapter": 1,
+      "speaker": "An",
+      "voice": "kokoro:ngoc_huyen",
+      "text": "Chiếc vé đồng của mẹ vẫn còn nóng rực trên tay chị.",
+      "displayText": "Chiếc vé đồng của mẹ vẫn còn nóng rực trên tay chị.",
+      "file": "clips\\ch1_s2.wav",
+      "bytes": 136086,
+      "synthMs": 593,
+      "durationMs": 2834,
+      "rtf": 0.209,
+      "boundaryMode": "kokoro:ngoc_huyen",
+      "wordCountMeta": 12
+    },
+    {
+      "id": "ch1_s3",
+      "chapter": 1,
+      "speaker": "Minh",
+      "voice": "kokoro:manh_dung",
+      "text": "Chị An ơi, hệ thống ây ai cảnh báo chuyến tàu đã rời bến rồi!",
+      "displayText": "Chị An ơi, hệ thống AI cảnh báo chuyến tàu đã rời bến rồi!",
+      "file": "clips\\ch1_s3.wav",
+      "bytes": 158308,
+      "synthMs": 670,
+      "durationMs": 3297,
+      "rtf": 0.203,
+      "boundaryMode": "kokoro:manh_dung",
+      "wordCountMeta": 15
+    },
+    {
+      "id": "ch1_s4",
+      "chapter": 1,
+      "speaker": "Hai",
+      "voice": "kokoro:hung_thinh",
+      "text": "Đừng lại gần đường ray, Cục Canh Đêm đã phong tỏa toàn bộ cầu Sông Sương.",
+      "displayText": "Đừng lại gần đường ray, Cục Canh Đêm đã phong tỏa toàn bộ cầu Sông Sương.",
+      "file": "clips\\ch1_s4.wav",
+      "bytes": 183440,
+      "synthMs": 748,
+      "durationMs": 3820,
+      "rtf": 0.196,
+      "boundaryMode": "kokoro:hung_thinh",
+      "wordCountMeta": 16
+    },
+    {
+      "id": "ch2_s1",
+      "chapter": 2,
+      "speaker": "narrator",
+      "voice": "kokoro:tuan_ngoc",
+      "text": "Chương hai. Đồng hồ đồng trên tháp ga đã ngừng chạy suốt ba năm liền.",
+      "displayText": "Chương 2. Đồng hồ đồng trên tháp ga đã ngừng chạy suốt 3 năm liền.",
+      "file": "clips\\ch2_s1.wav",
+      "bytes": 189316,
+      "synthMs": 815,
+      "durationMs": 3943,
+      "rtf": 0.207,
+      "boundaryMode": "kokoro:tuan_ngoc",
+      "wordCountMeta": 15
+    },
+    {
+      "id": "ch2_s2",
+      "chapter": 2,
+      "speaker": "Minh",
+      "voice": "kokoro:manh_dung",
+      "text": "Em giữ máy bộ đàm ở đây, chị tuyệt đối không được buông chiếc vé đồng.",
+      "displayText": "Em giữ máy bộ đàm ở đây, chị tuyệt đối không được buông chiếc vé đồng.",
+      "file": "clips\\ch2_s2.wav",
+      "bytes": 188014,
+      "synthMs": 896,
+      "durationMs": 3916,
+      "rtf": 0.229,
+      "boundaryMode": "kokoro:manh_dung",
+      "wordCountMeta": 16
+    },
+    {
+      "id": "ch2_s3",
+      "chapter": 2,
+      "speaker": "Hai",
+      "voice": "kokoro:hung_thinh",
+      "text": "Chỉ còn bảy phút nữa trước khi nguồn điện dự phòng ngắt hoàn toàn.",
+      "displayText": "Chỉ còn 7 phút nữa trước khi nguồn điện dự phòng ngắt hoàn toàn.",
+      "file": "clips\\ch2_s3.wav",
+      "bytes": 151260,
+      "synthMs": 662,
+      "durationMs": 3150,
+      "rtf": 0.21,
+      "boundaryMode": "kokoro:hung_thinh",
+      "wordCountMeta": 14
+    },
+    {
+      "id": "ch3_s1",
+      "chapter": 3,
+      "speaker": "An",
+      "voice": "kokoro:ngoc_huyen",
+      "text": "Chương ba. Chúng ta sẽ đi qua cầu Sông Sương và trở về trước bình minh.",
+      "displayText": "Chương 3. Chúng ta sẽ đi qua cầu Sông Sương và trở về trước bình minh.",
+      "file": "clips\\ch3_s1.wav",
+      "bytes": 207558,
+      "synthMs": 871,
+      "durationMs": 4323,
+      "rtf": 0.201,
+      "boundaryMode": "kokoro:ngoc_huyen",
+      "wordCountMeta": 16
+    }
+  ]
+}

@@ -1,0 +1,198 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "projectId": "7a8e5d06-6579-4c6a-9bc1-4e7451b88081",
+  "chapterId": "3892f471-9b57-4d46-8b9f-20657c99e81a",
+  "workerPids": [
+    25528,
+    2952
+  ],
+  "completedPages": [
+    {
+      "pageNumber": 1,
+      "pageId": "8206f5ea-618a-49a8-a1a9-950775dd4e78",
+      "title": "Trang 1: Chiếc vé đồng lúc 00:17",
+      "composedImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/comic_page_1798214897981_64583813.jpg",
+      "rawComposedUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/comic_raw_1798214897981_64583813.jpg",
+      "composeMs": 1194,
+      "workerPid": 25528
+    },
+    {
+      "pageNumber": 2,
+      "pageId": "f15a6035-148e-414d-898c-892f80f0ef71",
+      "title": "Trang 2: Tín hiệu bộ đàm trong màn mưa",
+      "composedImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/comic_page_1798214941819_3e9c65a6.jpg",
+      "rawComposedUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/comic_raw_1798214941819_3e9c65a6.jpg",
+      "composeMs": 865,
+      "workerPid": 25528
+    },
+    {
+      "pageNumber": 3,
+      "pageId": "bccebaaf-4f74-4cda-9dd9-875949b47715",
+      "title": "Trang 3: Trao vé đồng và vết thương cổ tay",
+      "composedImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/comic_page_1798214998349_2aa98463.jpg",
+      "rawComposedUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/comic_raw_1798214998349_2aa98463.jpg",
+      "composeMs": 1030,
+      "workerPid": 2952
+    },
+    {
+      "pageNumber": 4,
+      "pageId": "c7d8e4ec-ff95-4f8f-bf2a-967c21fae63d",
+      "title": "Trang 4: Lời cảnh báo của Trưởng ga Hải",
+      "composedImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/comic_page_1798215038300_2e18eaa9.jpg",
+      "rawComposedUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/comic_raw_1798215038300_2e18eaa9.jpg",
+      "composeMs": 717,
+      "workerPid": 2952
+    }
+  ],
+  "provenanceChain": [
+    {
+      "pageNumber": 1,
+      "pageId": "8206f5ea-618a-49a8-a1a9-950775dd4e78",
+      "sourceExcerpt": "Đêm mưa 00:17 tại Sân ga số 4, An nắm chiếc vé đồng cổ trong tay. Chiếc đồng hồ đồng treo trên tường ga vẫn đứng im.",
+      "composedImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/comic_page_1798214897981_64583813.jpg",
+      "panels": [
+        {
+          "panelNumber": 1,
+          "sourceExcerpt": "An đứng dưới mưa trên Sân ga số 4, giơ chiếc vé đồng cổ phát sáng nhẹ trong tay phải.",
+          "eventId": "d1_ch1_ev1",
+          "traceId": "d1_pid25528_p1_k1",
+          "workerPid": 25528,
+          "renderWallMs": 17908,
+          "resolvedPromptEn": "1girl, female focus, beautiful young woman, medium shot, character reference, simple, young Vietnamese woman, short dark brown bob hair, two warm amber eyes, yellow, holding brass ticket, young Vietnamese woman with brown bob hair two amber eyes wearing yellow raincoat holding a small glowing antique brass train ticket in right hand on rainy night railway platform 4, korean manhwa webtoon, 2d anime, cel shading, crisp lineart, vibrant lighting, absurdres, clean comic art, masterpiece, best quality, no text",
+          "referenceImageUrlsUsed": [
+            "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/char_1798214835556_0472e315.jpg"
+          ],
+          "outputImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/panel_1798214877414_327d6ca5.jpg",
+          "panelReview": []
+        },
+        {
+          "panelNumber": 2,
+          "sourceExcerpt": "Đồng hồ đồng cổ trên tường Sân ga số 4 đứng im ở 00:17 giữa màn mưa, không một bóng người.",
+          "eventId": "d1_ch1_ev2",
+          "traceId": "d1_pid25528_p1_k2",
+          "workerPid": 25528,
+          "renderWallMs": 19806,
+          "resolvedPromptEn": "no humans, object focus, still life, intricate detailed item, close-up, nobody, close-up of weathered antique brass railway station wall clock stuck at 00:17 under falling rain streaks, warm station lamp mist, korean manhwa webtoon, 2d anime, cel shading, crisp lineart, vibrant lighting, absurdres, clean comic art, masterpiece, best quality, no text",
+          "referenceImageUrlsUsed": [],
+          "outputImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/panel_1798214897427_1f2c4e96.jpg",
+          "panelReview": []
+        }
+      ]
+    },
+    {
+      "pageNumber": 2,
+      "pageId": "f15a6035-148e-414d-898c-892f80f0ef71",
+      "sourceExcerpt": "Giọng Minh vang lên từ bộ đàm ngoài khung hình cảnh báo phong tỏa; An áp máy lên tai nghe kỹ.",
+      "composedImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/comic_page_1798214941819_3e9c65a6.jpg",
+      "panels": [
+        {
+          "panelNumber": 3,
+          "sourceExcerpt": "An đứng một mình dưới mái ga mưa, áp bộ đàm đen nghe giọng Minh gọi từ xa.",
+          "eventId": "d1_ch1_ev2",
+          "traceId": "d1_pid25528_p2_k3",
+          "workerPid": 25528,
+          "renderWallMs": 22154,
+          "resolvedPromptEn": "1girl, female focus, beautiful young woman, medium shot, character reference, simple, young Vietnamese woman, short dark brown bob hair, two warm amber eyes, yellow, holding brass ticket, korean manhwa webtoon, 2d anime, cel shading, crisp lineart, vibrant lighting, absurdres, clean comic art, masterpiece, best quality, no text",
+          "referenceImageUrlsUsed": [
+            "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/char_1798214835556_0472e315.jpg"
+          ],
+          "outputImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/panel_1798214921018_8caab5c3.jpg",
+          "panelReview": []
+        },
+        {
+          "panelNumber": 4,
+          "sourceExcerpt": "Minh mặc áo khoác xanh navy chạy xuyên mưa lên bậc thềm sân ga, mắt hướng về phía An.",
+          "eventId": "d1_ch1_ev3",
+          "traceId": "d1_pid25528_p2_k4",
+          "workerPid": 25528,
+          "renderWallMs": 19989,
+          "resolvedPromptEn": "1boy, male focus, handsome young man, sharp jawline, medium action shot, character reference, simple, young Vietnamese man, short messy black hair, two blue eyes, dark navy blue zi, holding brass ticket, solo, young Vietnamese man with messy black hair blue eyes wearing dark navy blue zip jacket running urgently along wet rainy night train platform 4 under glowing lamps, korean manhwa webtoon, 2d anime, cel shading, crisp lineart, vibrant lighting, absurdres, clean comic art, masterpiece, best quality, no text",
+          "referenceImageUrlsUsed": [
+            "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/char_1798214847444_f96706f4.jpg"
+          ],
+          "outputImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/panel_1798214941304_18a99ef0.jpg",
+          "panelReview": []
+        }
+      ]
+    },
+    {
+      "pageNumber": 3,
+      "pageId": "bccebaaf-4f74-4cda-9dd9-875949b47715",
+      "sourceExcerpt": "An trao chiếc vé đồng cho Minh giữa cơn mưa, cổ tay trái của cô quấn băng gạc trắng sau cú va vào thanh chắn.",
+      "composedImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/comic_page_1798214998349_2aa98463.jpg",
+      "panels": [
+        {
+          "panelNumber": 5,
+          "sourceExcerpt": "An trao chiếc vé đồng sáng vàng sang tay Minh giữa cơn mưa trên sân ga.",
+          "eventId": "d1_ch1_ev3",
+          "traceId": "d1_pid2952_p3_k5",
+          "workerPid": 2952,
+          "renderWallMs": 32723,
+          "resolvedPromptEn": "medium two-shot, character reference, simple, young Vietnamese woman, short dark brown bob hair, two warm amber eyes, yellow, left wrist bandage, young Vietnamese man, short messy black hair, two blue eyes, dark navy blue zi, holding brass ticket, korean manhwa webtoon, 2d anime, cel shading, crisp lineart, vibrant lighting, absurdres, clean comic art, masterpiece, best quality, no text",
+          "referenceImageUrlsUsed": [
+            "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/char_1798214835556_0472e315.jpg",
+            "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/char_1798214847444_f96706f4.jpg"
+          ],
+          "outputImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/panel_1798214977572_3beba3a9.jpg",
+          "panelReview": [
+            {
+              "code": "TWO_PERSON_FACE_REVIEW",
+              "severity": "warning",
+              "panelIndex": 0,
+              "evidence": "Cảnh 2 người nhưng chỉ phát hiện 1 khuôn mặt; chuyển tác giả duyệt."
+            }
+          ]
+        },
+        {
+          "panelNumber": 6,
+          "sourceExcerpt": "An đứng dưới đèn ga, dải băng gạc trắng quấn quanh cổ tay trái thấm nước mưa.",
+          "eventId": "d1_ch1_ev3",
+          "traceId": "d1_pid2952_p3_k6",
+          "workerPid": 2952,
+          "renderWallMs": 19847,
+          "resolvedPromptEn": "1girl, female focus, beautiful young woman, medium close-up, character reference, simple, young Vietnamese woman, short dark brown bob hair, two warm amber eyes, yellow, left wrist bandage, korean manhwa webtoon, 2d anime, cel shading, crisp lineart, vibrant lighting, absurdres, clean comic art, masterpiece, best quality, no text",
+          "referenceImageUrlsUsed": [
+            "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/char_1798214835556_0472e315.jpg"
+          ],
+          "outputImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/panel_1798214997746_23cbaff9.jpg",
+          "panelReview": []
+        }
+      ]
+    },
+    {
+      "pageNumber": 4,
+      "pageId": "c7d8e4ec-ff95-4f8f-bf2a-967c21fae63d",
+      "sourceExcerpt": "Trưởng ga Hải bước ra từ màn sương với chiếc đèn bão ấm, cảnh báo chuyến tàu không tên đã vào ga.",
+      "composedImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/comic_page_1798215038300_2e18eaa9.jpg",
+      "panels": [
+        {
+          "panelNumber": 7,
+          "sourceExcerpt": "Trưởng ga Hải mặc đồng phục xám, râu bạc ngắn, giơ đèn bão nhìn thẳng về phía đường ray.",
+          "eventId": "d1_ch1_ev4",
+          "traceId": "d1_pid2952_p4_k7",
+          "workerPid": 2952,
+          "renderWallMs": 20263,
+          "resolvedPromptEn": "1boy, male focus, handsome young man, sharp jawline, medium shot, character reference, simple, older Vietnamese station master man in his 50s, short grey beard, dark charcoa, korean manhwa webtoon, 2d anime, cel shading, crisp lineart, vibrant lighting, absurdres, clean comic art, masterpiece, best quality, no text",
+          "referenceImageUrlsUsed": [
+            "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/char_1798214859201_158bbc98.jpg"
+          ],
+          "outputImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/panel_1798215019301_31aae10c.jpg",
+          "panelReview": []
+        },
+        {
+          "panelNumber": 8,
+          "sourceExcerpt": "Đèn pha đoàn tàu cổ rọi xuyên màn sương đêm trên đường ray ướt mưa tại Sân ga số 4.",
+          "eventId": "d1_ch1_ev4",
+          "traceId": "d1_pid2952_p4_k8",
+          "workerPid": 2952,
+          "renderWallMs": 18172,
+          "resolvedPromptEn": "no humans, scenery, wide establishing shot, atmospheric depth, nobody, dramatic wide shot of a vintage dark steel steam-era train emerging from dense night rain fog onto wet railway platform 4 with bright warm headlight beams cutting through rain, korean manhwa webtoon, 2d anime, cel shading, crisp lineart, vibrant lighting, absurdres, clean comic art, masterpiece, best quality, no text",
+          "referenceImageUrlsUsed": [],
+          "outputImageUrl": "/api/uploads/studio/7638a443-e9e3-4e10-aaa4-aadf926f73ff/panel_1798215037860_7c66cd4d.jpg",
+          "panelReview": []
+        }
+      ]
+    }
+  ],
+  "updatedAtUtc": "2026-12-25T16:10:38.863Z"
+}

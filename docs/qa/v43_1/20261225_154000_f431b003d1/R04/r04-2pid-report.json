@@ -1,0 +1,48 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "completedAt": "2026-12-25T16:16:17.548Z",
+  "realCrawlJobManagerAndUi": true,
+  "storyId": "7335867e-0178-4484-958d-7a7516b0593e",
+  "pidLifecycle": [
+    {
+      "phase": "start_pid1",
+      "pid": 2620,
+      "at": "2026-12-25T16:15:33.315Z"
+    },
+    {
+      "phase": "killed_pid1_mid_crawl",
+      "pid": 2620,
+      "chaptersInDbAtKill": 40,
+      "at": "2026-12-25T16:15:43.745Z"
+    },
+    {
+      "phase": "start_pid2",
+      "pid": 34132,
+      "at": "2026-12-25T16:15:44.967Z"
+    }
+  ],
+  "pid1": 2620,
+  "pid2": 34132,
+  "distinctPids": true,
+  "pid1DeadAfterKill": true,
+  "chaptersSavedBeforeKill": 40,
+  "originalSavedIdsAndHashesPreserved": true,
+  "hydratedStatusOnPid2": "PARTIAL",
+  "controlledFailChapters": [
+    55,
+    78
+  ],
+  "uiDisplayedMissingChapters": true,
+  "uiScreenshotPath": "docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R04\\scanner_ui_partial_missing2.png",
+  "retryOnlyMissingHttpFetches": [
+    55,
+    78
+  ],
+  "finalStatusAfterRetry": "COMPLETED",
+  "reimportDuplicates": 0,
+  "reimportHttpFetches": 0,
+  "singleChapterEditChangedNumbers": [
+    10
+  ],
+  "checkpointZeroCookieLeaks": true
+}

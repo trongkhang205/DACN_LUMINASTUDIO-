@@ -1,0 +1,94 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "completedAt": "2026-12-25T15:59:03.079Z",
+  "hypothesis": "Action-first early-token prompt for handover ticket + Deterministic Layout-First Composite + Single-Pass Img2Img Harmonization (strength=0.46, 18 steps) for 3-person group scenes",
+  "trioAvgHarmonizeMs": 7051,
+  "minPixels": 655360,
+  "sdxlFloorCompliant": true,
+  "results": [
+    {
+      "id": "forge_03_hai_portrait",
+      "wallMs": 31635,
+      "width": 768,
+      "height": 1024,
+      "pixels": 786432,
+      "facesDetected": 1,
+      "file": "frames\\forge_03_hai_portrait.jpg",
+      "absPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R14_R15\\frames\\forge_03_hai_portrait.jpg"
+    },
+    {
+      "id": "bg_platform4_rain_night",
+      "wallMs": 12778,
+      "width": 1024,
+      "height": 704,
+      "pixels": 720896,
+      "facesDetected": 0,
+      "file": "frames\\bg_platform4_rain_night.jpg",
+      "absPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R14_R15\\frames\\bg_platform4_rain_night.jpg"
+    },
+    {
+      "id": "c5_v2_probe_04_handover_ticket",
+      "wallMs": 13037,
+      "width": 1024,
+      "height": 640,
+      "pixels": 655360,
+      "facesDetected": 2,
+      "file": "frames\\c5_v2_probe_04_handover_ticket.jpg",
+      "absPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R14_R15\\frames\\c5_v2_probe_04_handover_ticket.jpg"
+    },
+    {
+      "id": "c5_v2_probe_04_handover_ticket_s4302",
+      "wallMs": 11110,
+      "width": 1024,
+      "height": 640,
+      "pixels": 655360,
+      "facesDetected": 2,
+      "file": "frames\\c5_v2_probe_04_handover_ticket_s4302.jpg",
+      "absPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R14_R15\\frames\\c5_v2_probe_04_handover_ticket_s4302.jpg"
+    },
+    {
+      "id": "c5_v2_trio_harmonized_s4333",
+      "wallMs": 7422,
+      "width": 1024,
+      "height": 704,
+      "pixels": 720896,
+      "facesDetected": 3,
+      "file": "frames\\c5_v2_trio_harmonized_s4333.jpg",
+      "absPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R14_R15\\frames\\c5_v2_trio_harmonized_s4333.jpg",
+      "guideFile": "frames\\c5_v2_trio_guide_s4333.jpg"
+    },
+    {
+      "id": "c5_v2_trio_harmonized_s4334",
+      "wallMs": 6946,
+      "width": 1024,
+      "height": 704,
+      "pixels": 720896,
+      "facesDetected": 3,
+      "file": "frames\\c5_v2_trio_harmonized_s4334.jpg",
+      "absPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R14_R15\\frames\\c5_v2_trio_harmonized_s4334.jpg",
+      "guideFile": "frames\\c5_v2_trio_guide_s4334.jpg"
+    },
+    {
+      "id": "c5_v2_trio_harmonized_s4335",
+      "wallMs": 6916,
+      "width": 1024,
+      "height": 704,
+      "pixels": 720896,
+      "facesDetected": 3,
+      "file": "frames\\c5_v2_trio_harmonized_s4335.jpg",
+      "absPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R14_R15\\frames\\c5_v2_trio_harmonized_s4335.jpg",
+      "guideFile": "frames\\c5_v2_trio_guide_s4335.jpg"
+    },
+    {
+      "id": "c5_v2_trio_harmonized_s4336",
+      "wallMs": 6920,
+      "width": 1024,
+      "height": 704,
+      "pixels": 720896,
+      "facesDetected": 3,
+      "file": "frames\\c5_v2_trio_harmonized_s4336.jpg",
+      "absPath": "D:\\ĐỒ ÁN CHUYÊN NGÀNH\\Sản Phẩm\\LuminaNovel1_src\\docs\\qa\\v43_1\\20261225_154000_f431b003d1\\R14_R15\\frames\\c5_v2_trio_harmonized_s4336.jpg",
+      "guideFile": "frames\\c5_v2_trio_guide_s4336.jpg"
+    }
+  ]
+}

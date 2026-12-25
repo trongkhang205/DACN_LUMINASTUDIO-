@@ -1,0 +1,63 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G17",
+  "completedAtUtc": "2026-12-25T11:53:58.236Z",
+  "buildMs": 28521,
+  "qaPidCleaned": 15452,
+  "portFreed": 3098,
+  "sourceDemosIntact": true,
+  "sourceDemosCombinedDigest": "c36f039f52418e5a5486fec0e7a514da374c0229211e7cb95b42815cba84b604",
+  "viewportsCheckedCount": 15,
+  "overflowCount": 0,
+  "pageErrors": 0,
+  "gpuAfter": {
+    "gpuUtilPct": 0,
+    "gpuPeakMiB": 0,
+    "gpuTempC": 48
+  },
+  "ramFreeMiB": 3615,
+  "acceptance": {
+    "decision": "NO-GO",
+    "blockingReasons": [
+      "REAL_HUMAN_EVAL_60MIN_AUDIO_30P_MANGA_50S_STUDIO:NOT_RUN"
+    ],
+    "reopenPackages": [
+      "G03(human-1-5)",
+      "G04(real-30p-ocr)",
+      "G05(real-60m-audio)",
+      "G06/G15(real-50-scene-gpu)"
+    ],
+    "matrix": [
+      {
+        "criterion": "G00_ISOLATED_QA_AND_DEMOS_INTACT",
+        "status": "PASS",
+        "mandatory": true,
+        "detail": "Source demos SHA-256 unchanged"
+      },
+      {
+        "criterion": "TECHNICAL_GATES_TSC_VITEST_PY_BUILD_E2E",
+        "status": "PASS",
+        "mandatory": true,
+        "detail": "tsc, vitest, python, lint, build, e2e all exit 0"
+      },
+      {
+        "criterion": "ZERO_OPEN_P0_P1_CODE_DEFECTS",
+        "status": "PASS",
+        "mandatory": true,
+        "detail": "0 open P0/P1 code defects"
+      },
+      {
+        "criterion": "GPU_SINGLE_FLIGHT_AND_CLEAN_EXIT",
+        "status": "PASS",
+        "mandatory": true,
+        "detail": "maxActive <= 1, 0 OOM, QA GPU cleaned"
+      },
+      {
+        "criterion": "REAL_HUMAN_EVAL_60MIN_AUDIO_30P_MANGA_50S_STUDIO",
+        "status": "NOT_RUN",
+        "mandatory": true,
+        "detail": "Pending real human evaluation / full 50-scene GPU & 60-min audio soak"
+      }
+    ]
+  }
+}

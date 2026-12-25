@@ -1,0 +1,52 @@
+INFO:     Started server process [6320]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8092 (Press CTRL+C to quit)
+INFO:     127.0.0.1:64005 - "GET /health HTTP/1.1" 200 OK
+[ComicRenderer] Dang nap Animagine XL 4.0 Low-RAM (ip=False)...
+D:\MyLocalAIGateway\venv_comic\Lib\site-packages\diffusers\utils\deprecation_utils.py:23: FutureWarning: `torch_dtype` is deprecated and will be removed in version 1.0.0. Please use `dtype` instead.
+  deprecate("torch_dtype", "1.0.0", _TORCH_DTYPE_DEPRECATION_MESSAGE)
+Loading pipeline components...:   0%|          | 0/7 [00:00<?, ?it/s]
+Loading weights:   0%|          | 0/196 [00:00<?, ?it/s][A
+Loading weights:   9%|▊         | 17/196 [00:00<00:01, 146.00it/s][ALoading weights: 100%|██████████| 196/196 [00:00<00:00, 1572.62it/s]
+Loading pipeline components...:  29%|██▊       | 2/7 [00:00<00:00,  6.31it/s]Loading pipeline components...:  71%|███████▏  | 5/7 [00:00<00:00,  7.00it/s]
+Loading weights:   0%|          | 0/517 [00:00<?, ?it/s][A
+Loading weights:   2%|▏         | 10/517 [00:00<00:09, 52.08it/s][A
+Loading weights:   3%|▎         | 16/517 [00:00<00:12, 38.66it/s][A
+Loading weights:   4%|▍         | 20/517 [00:00<00:12, 38.96it/s][A
+Loading weights:   5%|▍         | 25/517 [00:00<00:11, 42.23it/s][A
+Loading weights:   6%|▌         | 32/517 [00:00<00:10, 46.89it/s][A
+Loading weights:   8%|▊         | 41/517 [00:00<00:08, 54.20it/s][A
+Loading weights:   9%|▉         | 49/517 [00:00<00:07, 58.98it/s][ALoading weights: 100%|██████████| 517/517 [00:01<00:00, 485.48it/s]
+Loading pipeline components...:  86%|████████▌ | 6/7 [00:02<00:00,  2.31it/s]Loading pipeline components...: 100%|██████████| 7/7 [00:02<00:00,  3.37it/s]
+D:\MyLocalAIGateway\venv_comic\Lib\site-packages\torch\nn\modules\module.py:1323: UserWarning: expandable_segments not supported on this platform (Triggered internally at C:\actions-runner\_work\pytorch\pytorch\pytorch\c10/cuda/CUDAAllocatorConfig.h:28.)
+  return t.to(
+[ComicRenderer] Nap xong trong 7.8s (mode=gpu_unet, RSS=0MB, RAM_avail=4978MB).
+  0%|          | 0/16 [00:00<?, ?it/s]  6%|▋         | 1/16 [00:01<00:25,  1.70s/it] 12%|█▎        | 2/16 [00:01<00:11,  1.21it/s] 19%|█▉        | 3/16 [00:02<00:08,  1.59it/s] 25%|██▌       | 4/16 [00:02<00:06,  1.88it/s] 31%|███▏      | 5/16 [00:03<00:05,  2.08it/s] 38%|███▊      | 6/16 [00:03<00:04,  2.23it/s] 44%|████▍     | 7/16 [00:03<00:03,  2.32it/s] 50%|█████     | 8/16 [00:04<00:03,  2.39it/s] 56%|█████▋    | 9/16 [00:04<00:02,  2.42it/s] 62%|██████▎   | 10/16 [00:05<00:02,  2.47it/s] 69%|██████▉   | 11/16 [00:05<00:01,  2.50it/s] 75%|███████▌  | 12/16 [00:05<00:01,  2.50it/s] 81%|████████▏ | 13/16 [00:06<00:01,  2.53it/s] 88%|████████▊ | 14/16 [00:06<00:00,  2.54it/s] 94%|█████████▍| 15/16 [00:06<00:00,  2.54it/s]100%|██████████| 16/16 [00:07<00:00,  2.54it/s]100%|██████████| 16/16 [00:07<00:00,  2.16it/s]
+INFO:     127.0.0.1:64006 - "POST /api/v1/generate HTTP/1.1" 200 OK
+[ComicRenderer] Da giai phong sach VRAM & RAM (switch to IP-Adapter).
+[ComicRenderer] Dang nap Animagine XL 4.0 Low-RAM (ip=True)...
+Loading weights:   0%|          | 0/520 [00:00<?, ?it/s]Loading weights:   5%|▌         | 27/520 [00:00<00:01, 256.72it/s]Loading weights:  10%|█         | 53/520 [00:00<00:02, 194.32it/s]Loading weights:  15%|█▍        | 77/520 [00:00<00:02, 181.06it/s]Loading weights:  21%|██        | 107/520 [00:00<00:01, 206.68it/s]Loading weights:  25%|██▍       | 129/520 [00:00<00:01, 209.38it/s]Loading weights:  30%|███       | 156/520 [00:00<00:01, 192.98it/s]Loading weights:  38%|███▊      | 195/520 [00:00<00:01, 227.60it/s]Loading weights:  42%|████▏     | 219/520 [00:01<00:01, 230.54it/s]Loading weights:  47%|████▋     | 243/520 [00:01<00:01, 220.96it/s]Loading weights:  51%|█████     | 266/520 [00:01<00:01, 207.67it/s]Loading weights:  56%|█████▌    | 291/520 [00:01<00:01, 215.38it/s]Loading weights:  62%|██████▏   | 321/520 [00:01<00:00, 230.40it/s]Loading weights:  66%|██████▋   | 345/520 [00:01<00:00, 224.89it/s]Loading weights:  71%|███████   | 368/520 [00:01<00:00, 204.04it/s]Loading weights:  76%|███████▌  | 395/520 [00:01<00:00, 218.20it/s]Loading weights:  81%|████████  | 419/520 [00:01<00:00, 219.80it/s]Loading weights:  87%|████████▋ | 450/520 [00:02<00:00, 215.23it/s]Loading weights:  93%|█████████▎| 482/520 [00:02<00:00, 214.71it/s]Loading weights:  99%|█████████▉| 514/520 [00:02<00:00, 240.36it/s]Loading weights: 100%|██████████| 520/520 [00:02<00:00, 221.30it/s]
+Loading pipeline components...:   0%|          | 0/7 [00:00<?, ?it/s]
+Loading weights:   0%|          | 0/196 [00:00<?, ?it/s][A
+Loading weights:  10%|▉         | 19/196 [00:00<00:01, 161.12it/s][ALoading weights: 100%|██████████| 196/196 [00:00<00:00, 1439.58it/s]
+Loading pipeline components...:  29%|██▊       | 2/7 [00:00<00:00,  8.49it/s]Loading pipeline components...:  71%|███████▏  | 5/7 [00:00<00:00,  9.63it/s]
+Loading weights:   0%|          | 0/517 [00:00<?, ?it/s][A
+Loading weights:   2%|▏         | 8/517 [00:00<00:08, 63.40it/s][A
+Loading weights:   3%|▎         | 15/517 [00:00<00:08, 60.09it/s][A
+Loading weights:   4%|▍         | 23/517 [00:00<00:07, 63.28it/s][A
+Loading weights:   7%|▋         | 36/517 [00:00<00:08, 55.95it/s][A
+Loading weights:   8%|▊         | 42/517 [00:00<00:12, 38.28it/s][ALoading weights: 100%|██████████| 517/517 [00:00<00:00, 529.22it/s]
+Loading pipeline components...:  86%|████████▌ | 6/7 [00:01<00:00,  2.56it/s]Loading pipeline components...: 100%|██████████| 7/7 [00:01<00:00,  3.80it/s]
+There are modules in UNet2DConditionModel that should be kept in float32: []. Casting directly with `to()` can lead to inconsistent results; set `torch_dtype` in `from_pretrained()` instead to keep these modules in float32.
+[ComicRenderer] Da nap IP-Adapter Plus SDXL khoa khuon mat.
+[ComicRenderer] Nap xong trong 13.0s (mode=gpu_unet, RSS=0MB, RAM_avail=4435MB).
+  0%|          | 0/16 [00:00<?, ?it/s]  6%|▋         | 1/16 [00:01<00:23,  1.57s/it] 12%|█▎        | 2/16 [00:01<00:11,  1.25it/s] 19%|█▉        | 3/16 [00:02<00:08,  1.57it/s] 25%|██▌       | 4/16 [00:02<00:06,  1.79it/s] 31%|███▏      | 5/16 [00:03<00:05,  1.91it/s] 38%|███▊      | 6/16 [00:03<00:04,  2.01it/s] 44%|████▍     | 7/16 [00:04<00:04,  2.08it/s] 50%|█████     | 8/16 [00:04<00:03,  2.12it/s] 56%|█████▋    | 9/16 [00:04<00:03,  2.15it/s] 62%|██████▎   | 10/16 [00:05<00:02,  2.15it/s] 69%|██████▉   | 11/16 [00:05<00:02,  2.18it/s] 75%|███████▌  | 12/16 [00:06<00:01,  2.20it/s] 81%|████████▏ | 13/16 [00:06<00:01,  2.21it/s] 88%|████████▊ | 14/16 [00:07<00:00,  2.21it/s] 94%|█████████▍| 15/16 [00:07<00:00,  2.21it/s]100%|██████████| 16/16 [00:08<00:00,  2.21it/s]100%|██████████| 16/16 [00:08<00:00,  1.97it/s]
+INFO:     127.0.0.1:64012 - "POST /api/v1/generate HTTP/1.1" 200 OK
+  0%|          | 0/16 [00:00<?, ?it/s]  6%|▋         | 1/16 [00:00<00:03,  4.97it/s] 12%|█▎        | 2/16 [00:00<00:04,  3.19it/s] 19%|█▉        | 3/16 [00:00<00:04,  2.86it/s] 25%|██▌       | 4/16 [00:01<00:04,  2.72it/s] 31%|███▏      | 5/16 [00:01<00:04,  2.65it/s] 38%|███▊      | 6/16 [00:02<00:03,  2.59it/s] 44%|████▍     | 7/16 [00:02<00:03,  2.59it/s] 50%|█████     | 8/16 [00:02<00:03,  2.56it/s] 56%|█████▋    | 9/16 [00:03<00:02,  2.54it/s] 62%|██████▎   | 10/16 [00:03<00:02,  2.55it/s] 69%|██████▉   | 11/16 [00:04<00:01,  2.53it/s] 75%|███████▌  | 12/16 [00:04<00:01,  2.54it/s] 81%|████████▏ | 13/16 [00:04<00:01,  2.54it/s] 88%|████████▊ | 14/16 [00:05<00:00,  2.52it/s] 94%|█████████▍| 15/16 [00:05<00:00,  2.53it/s]100%|██████████| 16/16 [00:06<00:00,  2.52it/s]100%|██████████| 16/16 [00:06<00:00,  2.61it/s]
+INFO:     127.0.0.1:64015 - "POST /api/v1/generate HTTP/1.1" 200 OK
+  0%|          | 0/16 [00:00<?, ?it/s]  6%|▋         | 1/16 [00:00<00:03,  3.94it/s] 12%|█▎        | 2/16 [00:00<00:05,  2.71it/s] 19%|█▉        | 3/16 [00:01<00:05,  2.45it/s] 25%|██▌       | 4/16 [00:01<00:05,  2.36it/s] 31%|███▏      | 5/16 [00:02<00:04,  2.31it/s] 38%|███▊      | 6/16 [00:02<00:04,  2.28it/s] 44%|████▍     | 7/16 [00:02<00:03,  2.25it/s] 50%|█████     | 8/16 [00:03<00:03,  2.24it/s] 56%|█████▋    | 9/16 [00:03<00:03,  2.24it/s] 62%|██████▎   | 10/16 [00:04<00:02,  2.22it/s] 69%|██████▉   | 11/16 [00:04<00:02,  2.22it/s] 75%|███████▌  | 12/16 [00:05<00:01,  2.20it/s] 81%|████████▏ | 13/16 [00:05<00:01,  2.21it/s] 88%|████████▊ | 14/16 [00:06<00:00,  2.23it/s] 94%|█████████▍| 15/16 [00:06<00:00,  2.21it/s]100%|██████████| 16/16 [00:07<00:00,  2.21it/s]100%|██████████| 16/16 [00:07<00:00,  2.28it/s]
+[ComicRenderer] Face Detailer refined 1 face(s)
+INFO:     127.0.0.1:64020 - "POST /api/v1/generate HTTP/1.1" 200 OK
+[ComicRenderer] Da giai phong sach VRAM & RAM (manual/rotation unload).
+INFO:     127.0.0.1:64022 - "POST /api/v1/unload HTTP/1.1" 200 OK

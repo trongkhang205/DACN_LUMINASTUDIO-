@@ -1,0 +1,16 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G08",
+  "utc": "2026-12-25T11:46:00Z",
+  "head": "7a42f192035e5b4218bea35675126e08dff6946a",
+  "requestedProvider": "local_qa_validator",
+  "effectiveProvider": "local_qa_validator",
+  "model": null,
+  "modelHash": null,
+  "effectiveParams": { "packagesValidated": ["G00", "G01", "G02", "G03", "G04", "G05", "G06", "G07"] },
+  "flags": {},
+  "language": "vi",
+  "seed": null,
+  "fixtureHash": null,
+  "iterations": 1
+}

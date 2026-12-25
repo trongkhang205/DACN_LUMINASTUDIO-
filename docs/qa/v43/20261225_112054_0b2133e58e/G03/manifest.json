@@ -1,0 +1,16 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G03",
+  "utc": "2026-12-25T11:41:00Z",
+  "head": "7a42f192035e5b4218bea35675126e08dff6946a",
+  "requestedProvider": "sqlserver_qa_revision_audit",
+  "effectiveProvider": "sqlserver_qa_revision_audit",
+  "model": null,
+  "modelHash": null,
+  "effectiveParams": { "chapters": 10, "holdoutChapters": 2, "glossaryTerms": 20, "languages": ["zh-CN", "ja", "ko", "en"] },
+  "flags": { "AI_LOCAL_ONLY": "true", "V41_PERSONAL_MEMORY": "off" },
+  "language": "zh-ja-ko-en->vi",
+  "seed": "v43-g03-deterministic",
+  "fixtureHash": "synthetic-deterministic-seed-v43-g03-dev",
+  "iterations": 1
+}

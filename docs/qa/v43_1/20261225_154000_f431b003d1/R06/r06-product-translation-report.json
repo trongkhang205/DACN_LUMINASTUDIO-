@@ -1,0 +1,365 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "completedAt": "2026-12-25T16:17:51.695Z",
+  "productApiRoute": "/api/translation/translate/[chapterId]",
+  "model": "lumina-story:4b",
+  "koAliasExperiment": {
+    "withoutAliasText": "Sáu giờ mười bảy phút sáng, Lâm An nắm chặt chiếc vé đồng trong tay tại Sân ga số 4. \"Trần Minh, chúng ta phải qua cầu An Hải trước khi Đội tuần tra của Quốc gia Thủy trước khi trời tối. Đừng bao giờ dừng lại.\"",
+    "withoutAliasScore": {
+      "matchedCount": 4,
+      "expectedCount": 7,
+      "missedTerms": [
+        "00:17",
+        "Cục Canh Đêm",
+        "Sông Sương"
+      ],
+      "cjkHangulLeakCount": 0,
+      "cjkHangulLeaks": [],
+      "negationOk": true,
+      "numbersPreserved": false
+    },
+    "withAliasText": "Sáng sớm 00:17, Lâm An nắm chặt chiếc vé đồng trong tay tại Sân ga số 4. \"Trần Minh, chúng ta phải qua cầu sông Sương trước khi Đội tuần tra Cục Canh Đêm đến. Đừng bao giờ dừng lại.\"",
+    "withAliasScore": {
+      "matchedCount": 7,
+      "expectedCount": 7,
+      "missedTerms": [],
+      "cjkHangulLeakCount": 0,
+      "cjkHangulLeaks": [],
+      "negationOk": true,
+      "numbersPreserved": true
+    }
+  },
+  "totalSamples": 14,
+  "totalMatchedTermOccurrences": 62,
+  "totalExpectedTermOccurrences": 80,
+  "termHitRateOverTotalOccurrences": 0.775,
+  "totalCjkHangulLeaksAcross14": 4,
+  "negationPassCount": 13,
+  "numbersPreservedCount": 13,
+  "avgWallMs": 1512,
+  "humanReviewStatus": "PENDING_HUMAN_REVIEW",
+  "items": [
+    {
+      "chapterId": "5430b718-78ea-4bd9-9b96-7685cfe0a139",
+      "chapterNumber": 1,
+      "group": "ten_chapters",
+      "lang": "zh",
+      "title": "第一章：00:17的四号站台",
+      "httpStatus": 200,
+      "providerUsed": "local-ollama-product-route",
+      "wallMs": 3862,
+      "source": "午夜00:17，细雨落在四号站台的青石板上。林安紧握着手里的青铜车票，并没有退后半步。\n“姐，别靠近铁轨！”陈明举着对讲机大喊，“守夜局的封锁线还没解除，这趟车去年就停运了。”",
+      "translated": "{\"status\":\"connected\",\"msg\":\"NMT Batch Translator Active (zh -> vi)\"}\n{\"status\":\"title_translated\",\"title\":\"第一章：00:17的四号站台\",\"contextChapters\":0}\n{\"error\":\"Đoạn dịch AI chưa đủ hoặc cần kiểm tra nghĩa.\",\"failedIds\":[\"5430b718-78ea-4bd9-9b96-7685cfe0a139:1:20:0\",\"5430b718-78ea-4bd9-9b96-7685cfe0a139:1:20:1\"],\"provider\":\"ollama:lumina-story:4b\"}",
+      "score": {
+        "matchedCount": 1,
+        "expectedCount": 6,
+        "missedTerms": [
+          "Sân ga số 4",
+          "Lâm An",
+          "chiếc vé đồng",
+          "Trần Minh",
+          "Cục Canh Đêm"
+        ],
+        "cjkHangulLeakCount": 2,
+        "cjkHangulLeaks": [
+          "第一章",
+          "的四号站台"
+        ],
+        "negationOk": true,
+        "numbersPreserved": true
+      }
+    },
+    {
+      "chapterId": "319a676e-b71b-44f2-995c-8e0486f98cab",
+      "chapterNumber": 2,
+      "group": "ten_chapters",
+      "lang": "zh",
+      "title": "第二章：停摆的铜钟",
+      "httpStatus": 200,
+      "providerUsed": "ollama:lumina-story:4b",
+      "wallMs": 1897,
+      "source": "四号站台的铜钟停在00:17，整整三年没有走动。林安抬头看着雾江方向，低声对陈明说：“我不是来逃跑的，我是来把青铜车票交还给守夜局的。”\n陈明喘了口气，摇摇头：“姐，那张车票一旦离手，你就再也回不来了。”",
+      "translated": "Chiếc đồng hồ ở Sân ga số 4 chỉ dừng lại ở lúc 00:17, trọn vẹn ba năm không hề lắc động. Lâm An ngẩng đầu nhìn về hướng Sông Sương, nhẹ nhàng nói với Trần Minh:\n\n“Ta không đến đây để chạy trốn, mà là để giao chiếc vé đồng lại cho Cục Canh Đêm.”\n\nTrần Minh hít sâu một hơi, lắc đầu:\n\n“Chị ạ, chiếc vé đồng ấy một khi đã rời tay, chị sẽ mãi mãi không thể trở về nữa.”",
+      "score": {
+        "matchedCount": 7,
+        "expectedCount": 7,
+        "missedTerms": [],
+        "cjkHangulLeakCount": 0,
+        "cjkHangulLeaks": [],
+        "negationOk": true,
+        "numbersPreserved": true
+      }
+    },
+    {
+      "chapterId": "839efa00-a45e-4b67-90e7-8bc215770d52",
+      "chapterNumber": 3,
+      "group": "ten_chapters",
+      "lang": "zh",
+      "title": "第三章：手腕上的绷带",
+      "httpStatus": 200,
+      "providerUsed": "ollama:lumina-story:4b",
+      "wallMs": 1334,
+      "source": "雨越下越大，林安左手腕上的白色绷带已被雨水浸湿。她把青铜车票塞进黄色雨衣的口袋，对对讲机里的陈明说道：“不要再跟着我了，守夜局的人已经封住了雾江大桥。”",
+      "translated": "Mưa càng rơi càng lớn, chiếc bông băng trắng quanh cánh tay trái của Lâm An đã bị nước mưa ngấm ướt. Cô đẩy chiếc vé đồng vào trong túi áo mưa màu vàng, hướng về Trần Minh đang cầm máy phát thanh:\n\n“Đừng theo tôi nữa, người Cục Canh Đêm đã đóng chặt cầu Sông Sương.”",
+      "score": {
+        "matchedCount": 5,
+        "expectedCount": 5,
+        "missedTerms": [],
+        "cjkHangulLeakCount": 0,
+        "cjkHangulLeaks": [],
+        "negationOk": true,
+        "numbersPreserved": true
+      }
+    },
+    {
+      "chapterId": "6dcb13fe-ad25-43be-93ec-b9df6471e503",
+      "chapterNumber": 4,
+      "group": "ten_chapters",
+      "lang": "zh",
+      "title": "第四章：空车厢里的回声",
+      "httpStatus": 200,
+      "providerUsed": "ollama:lumina-story:4b",
+      "wallMs": 1491,
+      "source": "列车在00:17准时停靠四号站台，三节车厢里没有一名乘客。陈明顺着铁梯爬上车门，喊道：“姐，守夜局的档案写得很清楚，这列火车绝不会在雾江北岸停下！”",
+      "translated": "Toa tàu vào đúng giờ 00:17 dừng ở Sân ga số 4, trong cả ba toa không có một hành khách nào. Trần Minh dọc theo thang sắt leo lên cửa xe, quát lớn:\n\n“Chị, trong hồ sơ của Cục Canh Đêm viết rất rõ ràng, chuyến tàu này tuyệt đối sẽ không dừng lại ở bờ bắc Sông Sương!”",
+      "score": {
+        "matchedCount": 5,
+        "expectedCount": 5,
+        "missedTerms": [],
+        "cjkHangulLeakCount": 0,
+        "cjkHangulLeaks": [],
+        "negationOk": true,
+        "numbersPreserved": true
+      }
+    },
+    {
+      "chapterId": "73b92e13-f571-4d5f-8512-5a7d2bc16e36",
+      "chapterNumber": 5,
+      "group": "ten_chapters",
+      "lang": "zh",
+      "title": "第五章：检票员的影子",
+      "httpStatus": 200,
+      "providerUsed": "ollama:lumina-story:4b",
+      "wallMs": 1240,
+      "source": "车灯闪了两次，走廊尽头站着一名没有影子的检票员。林安亮出青铜车票，冷静地问：“守夜局派你守着四号站台，是为了拦住我们，还是为了保护雾江？”",
+      "translated": "Đèn xe chớp hai lần, ở đầu hành lang đứng một nhân viên kiểm vé không có bóng dáng. Lâm An lấy ra chiếc vé đồng, bình tĩnh hỏi:\n\n\"Cục Canh Đêm cử ngươi canh giữ Sân ga số 4, là để ngăn cản chúng ta hay để bảo vệ Sông Sương?\"",
+      "score": {
+        "matchedCount": 5,
+        "expectedCount": 5,
+        "missedTerms": [],
+        "cjkHangulLeakCount": 0,
+        "cjkHangulLeaks": [],
+        "negationOk": true,
+        "numbersPreserved": true
+      }
+    },
+    {
+      "chapterId": "b1853010-9d1a-4e5c-912e-17630a272929",
+      "chapterNumber": 6,
+      "group": "ten_chapters",
+      "lang": "zh",
+      "title": "第六章：雨夜交接",
+      "httpStatus": 200,
+      "providerUsed": "ollama:lumina-story:4b",
+      "wallMs": 1629,
+      "source": "车厢突然剧烈晃动，林安把青铜车票按进陈明掌心：“弟弟，拿着它去四号站台值班室，绝不能让守夜局毁掉这十二年的记录。”\n陈明咬紧牙关：“姐，我不会丢下你一个人。”",
+      "translated": "Toàn bộ toa tàu bỗng nhiên chấn động dữ dội, Lâm An đưa chiếc vé đồng vào lòng bàn tay Trần Minh:\n\n“Em trai, cầm nó đi báo cáo tại phòng canh gác Sân ga số 4, tuyệt đối không để Cục Canh Đêm phá hủy những ghi chép mười hai năm này.”\n\nTrần Minh nghiến răng:\n\n“Chị, anh sẽ không bỏ chị một mình.”",
+      "score": {
+        "matchedCount": 5,
+        "expectedCount": 5,
+        "missedTerms": [],
+        "cjkHangulLeakCount": 0,
+        "cjkHangulLeaks": [],
+        "negationOk": true,
+        "numbersPreserved": true
+      }
+    },
+    {
+      "chapterId": "ae3e4449-2172-485e-9e33-724e741ffe01",
+      "chapterNumber": 7,
+      "group": "ten_chapters",
+      "lang": "zh",
+      "title": "第七章：雾江铁桥",
+      "httpStatus": 200,
+      "providerUsed": "local-ollama-product-route",
+      "wallMs": 1442,
+      "source": "火车冲上雾江铁桥时，江面上的浓雾几乎吞没了车灯。陈明看着手里发烫的青铜车票，对林安喊道：“姐，仪表盘显示还有七分钟就要穿过守夜局的边界了！”",
+      "translated": "{\"status\":\"connected\",\"msg\":\"NMT Batch Translator Active (zh -> vi)\"}\n{\"status\":\"title_translated\",\"title\":\"第七章：雾江铁桥\",\"contextChapters\":4}\n{\"error\":\"Đoạn dịch AI chưa đủ hoặc cần kiểm tra nghĩa.\",\"failedIds\":[\"ae3e4449-2172-485e-9e33-724e741ffe01:1:20:0\"],\"provider\":\"ollama:lumina-story:4b\"}",
+      "score": {
+        "matchedCount": 0,
+        "expectedCount": 5,
+        "missedTerms": [
+          "Sông Sương",
+          "Trần Minh",
+          "chiếc vé đồng",
+          "Lâm An",
+          "Cục Canh Đêm"
+        ],
+        "cjkHangulLeakCount": 2,
+        "cjkHangulLeaks": [
+          "第七章",
+          "雾江铁桥"
+        ],
+        "negationOk": true,
+        "numbersPreserved": true
+      }
+    },
+    {
+      "chapterId": "dd769037-5850-47cc-9371-d0f214dffef9",
+      "chapterNumber": 8,
+      "group": "ten_chapters",
+      "lang": "zh",
+      "title": "第八章：停电三秒",
+      "httpStatus": 200,
+      "providerUsed": "ollama:lumina-story:4b",
+      "wallMs": 1411,
+      "source": "全车骤然停电三秒，只有四号站台方向的信号塔闪着红光。林安护住陈明的肩膀，低声说：“别慌，守夜局还没切断雾江的备用线路。”",
+      "translated": "Toàn bộ toa tàu bỗng nhiên mất điện trong chốc lát, chỉ có cột đèn tín hiệu hướng về phía Sân ga số 4 vẫn đang chớp đỏ. Lâm An vươn tay che cho vai Trần Minh, nhẹ nhàng nói:\n\n“Đừng hoảng, Cục Canh Đêm vẫn chưa ngắt đoạn đường dự phòng của Sông Sương.”",
+      "score": {
+        "matchedCount": 5,
+        "expectedCount": 5,
+        "missedTerms": [],
+        "cjkHangulLeakCount": 0,
+        "cjkHangulLeaks": [],
+        "negationOk": true,
+        "numbersPreserved": true
+      }
+    },
+    {
+      "chapterId": "59cce34e-07ca-41a1-a237-dc03d96bc0c7",
+      "chapterNumber": 9,
+      "group": "ten_chapters",
+      "lang": "zh",
+      "title": "第九章：母亲的字条",
+      "httpStatus": 200,
+      "providerUsed": "ollama:lumina-story:4b",
+      "wallMs": 1316,
+      "source": "青铜车票背面浮现出一行细字：“00:17并非终点，而是四号站台留给迷路者的归途。”林安眼眶微红，陈明轻声道：“姐，原来守夜局一直瞒着我们。”",
+      "translated": "Đằng sau chiếc vé đồng hiện lên một dòng chữ nhỏ:\n\n“00:17 không phải là điểm đến, mà là con đường đưa người lạc đường trở về Sân ga số 4.” Lâm An mắt đỏ hoe, Trần Minh nhẹ nhàng nói:\n\n“Chị, giờ mới biết Cục Canh Đêm luôn giấu giếm chúng ta.”",
+      "score": {
+        "matchedCount": 6,
+        "expectedCount": 6,
+        "missedTerms": [],
+        "cjkHangulLeakCount": 0,
+        "cjkHangulLeaks": [],
+        "negationOk": true,
+        "numbersPreserved": true
+      }
+    },
+    {
+      "chapterId": "daba6c0b-e547-4de4-bd34-ca19f36019af",
+      "chapterNumber": 10,
+      "group": "ten_chapters",
+      "lang": "zh",
+      "title": "第十章：破晓前的回程",
+      "httpStatus": 200,
+      "providerUsed": "ollama:lumina-story:4b",
+      "wallMs": 1294,
+      "source": "天边泛起微白，列车终于稳稳停回四号站台。林安与陈明并肩走出雾江的寒雨，将青铜车票轻轻放在守夜局的石阶上，再也没有回头。",
+      "translated": "Đời trời bắt đầu chuyển sang màu trắng nhạt, tàu hỏa cuối cùng cũng ổn định dừng lại tại Sân ga số 4. Lâm An và Trần Minh đồng hành bước ra khỏi mưa lạnh của Sông Sương, nhẹ nhàng đặt chiếc vé đồng xuống bậc thang đá của Cục Canh Đêm, mãi mãi không quay đầu nhìn lại.",
+      "score": {
+        "matchedCount": 6,
+        "expectedCount": 6,
+        "missedTerms": [],
+        "cjkHangulLeakCount": 0,
+        "cjkHangulLeaks": [],
+        "negationOk": true,
+        "numbersPreserved": true
+      }
+    },
+    {
+      "chapterId": "d8154a4a-cbf6-4f6b-b153-adad3e00fae8",
+      "chapterNumber": 101,
+      "group": "multilingual",
+      "lang": "zh",
+      "title": "ZH→VI",
+      "httpStatus": 200,
+      "providerUsed": "ollama:lumina-story:4b",
+      "wallMs": 1204,
+      "source": "凌晨00:17，林安在四号站台等了整整两小时，仍没有见到守夜局的列车。“陈明，千万别把青铜车票弄丢了。”她低声叮嘱。",
+      "translated": "Lúc 00:17 sáng, Lâm An vẫn đang đợi ở Sân ga số 4, đã trọn hai tiếng đồng hồ mà vẫn chưa thấy đoàn tàu nào của Cục Canh Đêm xuất hiện.\n\n“Trần Minh, tuyệt đối đừng làm mất chiếc vé đồng.” Cô cất lời nhắc nhở nhẹ nhàng.",
+      "score": {
+        "matchedCount": 6,
+        "expectedCount": 6,
+        "missedTerms": [],
+        "cjkHangulLeakCount": 0,
+        "cjkHangulLeaks": [],
+        "negationOk": true,
+        "numbersPreserved": true
+      }
+    },
+    {
+      "chapterId": "93200073-be08-4acb-806f-79f034617fa5",
+      "chapterNumber": 102,
+      "group": "multilingual",
+      "lang": "ja",
+      "title": "JA→VI",
+      "httpStatus": 200,
+      "providerUsed": "ollama:lumina-story:4b",
+      "wallMs": 1032,
+      "source": "午前00:17、林安は四番ホームで青銅の切符を握りしめた。「陳明、守夜局の警備が来る前に霧江の橋を渡ろう。決して後ろを振り返るな。」",
+      "translated": "Giữa trưa lúc 00:17, Lâm An nắm chặt chiếc vé đồng, nói:\n\n“Trần Minh, hãy qua cầu Sông Sương trước khi canh gác của Cục Canh Đêm đến. Đừng bao giờ quay lại nhìn sau.”",
+      "score": {
+        "matchedCount": 6,
+        "expectedCount": 7,
+        "missedTerms": [
+          "Sân ga số 4"
+        ],
+        "cjkHangulLeakCount": 0,
+        "cjkHangulLeaks": [],
+        "negationOk": true,
+        "numbersPreserved": true
+      }
+    },
+    {
+      "chapterId": "e63778ff-1c02-4cd5-8d49-5916135c8df7",
+      "chapterNumber": 103,
+      "group": "multilingual",
+      "lang": "ko",
+      "title": "KO→VI",
+      "httpStatus": 200,
+      "providerUsed": "local-ollama-product-route",
+      "wallMs": 1005,
+      "source": "새벽 00:17, 린안은 4번 승강장에서 청동 승차권을 꼭 쥐었다. \"천밍, 수야국 순찰대가 오기 전에 안개강 다리를 건너야 해. 절대 멈추지 마.\"",
+      "translated": "{\"status\":\"connected\",\"msg\":\"NMT Batch Translator Active (ko -> vi)\"}\n{\"status\":\"title_translated\",\"title\":\"KO→VI\",\"contextChapters\":4}\n{\"error\":\"Đoạn dịch AI chưa đủ hoặc cần kiểm tra nghĩa.\",\"failedIds\":[\"e63778ff-1c02-4cd5-8d49-5916135c8df7:1:20:0\"],\"provider\":\"ollama:lumina-story:4b\"}",
+      "score": {
+        "matchedCount": 0,
+        "expectedCount": 7,
+        "missedTerms": [
+          "00:17",
+          "Lâm An",
+          "Sân ga số 4",
+          "chiếc vé đồng",
+          "Trần Minh",
+          "Cục Canh Đêm",
+          "Sông Sương"
+        ],
+        "cjkHangulLeakCount": 0,
+        "cjkHangulLeaks": [],
+        "negationOk": false,
+        "numbersPreserved": false
+      }
+    },
+    {
+      "chapterId": "3bbf1add-058b-4538-932e-513c6b7851be",
+      "chapterNumber": 104,
+      "group": "multilingual",
+      "lang": "en",
+      "title": "EN→VI",
+      "httpStatus": 200,
+      "providerUsed": "ollama:lumina-story:4b",
+      "wallMs": 1009,
+      "source": "At 00:17, Lin An gripped the bronze ticket on Platform 4 without stepping back. \"Minh, the Nightwatch Bureau did not shut down the Fog River bridge yet—do not drop the radio.\"",
+      "translated": "Lúc 00:17, Lâm An nắm chặt chiếc vé đồng trên Sân ga số 4 mà không bước lại.\n\n\"Trần Minh, Cục Canh Đêm vẫn chưa đóng cửa Sông Sương; đừng để mất máy phát thanh.\"",
+      "score": {
+        "matchedCount": 5,
+        "expectedCount": 5,
+        "missedTerms": [],
+        "cjkHangulLeakCount": 0,
+        "cjkHangulLeaks": [],
+        "negationOk": true,
+        "numbersPreserved": true
+      }
+    }
+  ]
+}

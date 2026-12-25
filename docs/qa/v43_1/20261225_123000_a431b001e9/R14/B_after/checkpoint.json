@@ -1,0 +1,128 @@
+{
+  "runId": "20261225_123000_a431b001e9",
+  "mode": "r14-ab",
+  "tag": "B_after",
+  "startedAt": "2026-12-25T13:12:45.215Z",
+  "frames": {
+    "ab_01_object_cold": {
+      "ok": true,
+      "id": "ab_01_object_cold",
+      "split": "probe",
+      "category": "object",
+      "width": 896,
+      "height": 768,
+      "pixels": 688128,
+      "seed": 4301,
+      "model": "animagine-xl-4.0-dpm16",
+      "wallMs": 29412,
+      "usedIpAdapter": false,
+      "usedRegionalMask": false,
+      "facesDetected": 0,
+      "file": "frames\\ab_01_object_cold.jpg",
+      "gpuTempC": 58,
+      "gpuMemMiB": 6421
+    },
+    "ab_02_char_ip_switch": {
+      "ok": true,
+      "id": "ab_02_char_ip_switch",
+      "split": "probe",
+      "category": "character",
+      "width": 768,
+      "height": 1024,
+      "pixels": 786432,
+      "seed": 4301,
+      "model": "animagine-xl-4.0-dpm16",
+      "wallMs": 14076,
+      "usedIpAdapter": true,
+      "usedRegionalMask": false,
+      "facesDetected": 1,
+      "file": "frames\\ab_02_char_ip_switch.jpg",
+      "gpuTempC": 66,
+      "gpuMemMiB": 6404
+    },
+    "ab_03_object_warm": {
+      "ok": true,
+      "id": "ab_03_object_warm",
+      "split": "probe",
+      "category": "object",
+      "width": 896,
+      "height": 768,
+      "pixels": 688128,
+      "seed": 4302,
+      "model": "animagine-xl-4.0-dpm16",
+      "wallMs": 9015,
+      "usedIpAdapter": false,
+      "usedRegionalMask": false,
+      "facesDetected": 0,
+      "file": "frames\\ab_03_object_warm.jpg",
+      "gpuTempC": 61,
+      "gpuMemMiB": 6404
+    },
+    "ab_04_char_warm": {
+      "ok": true,
+      "id": "ab_04_char_warm",
+      "split": "probe",
+      "category": "character",
+      "width": 768,
+      "height": 1024,
+      "pixels": 786432,
+      "seed": 4302,
+      "model": "animagine-xl-4.0-dpm16",
+      "wallMs": 10783,
+      "usedIpAdapter": true,
+      "usedRegionalMask": false,
+      "facesDetected": 1,
+      "file": "frames\\ab_04_char_warm.jpg",
+      "gpuTempC": 69,
+      "gpuMemMiB": 6404
+    }
+  },
+  "gpuSamples": [
+    {
+      "stage": "before",
+      "util": 0,
+      "memUsed": 264,
+      "memTotal": 8188,
+      "temp": 42,
+      "at": "2026-12-25T13:12:45.269Z"
+    },
+    {
+      "stage": "ab_01_object_cold",
+      "util": 10,
+      "memUsed": 6421,
+      "memTotal": 8188,
+      "temp": 58,
+      "at": "2026-12-25T13:13:21.974Z"
+    },
+    {
+      "stage": "ab_02_char_ip_switch",
+      "util": 95,
+      "memUsed": 6404,
+      "memTotal": 8188,
+      "temp": 66,
+      "at": "2026-12-25T13:13:36.123Z"
+    },
+    {
+      "stage": "ab_03_object_warm",
+      "util": 5,
+      "memUsed": 6404,
+      "memTotal": 8188,
+      "temp": 61,
+      "at": "2026-12-25T13:13:45.211Z"
+    },
+    {
+      "stage": "ab_04_char_warm",
+      "util": 100,
+      "memUsed": 6404,
+      "memTotal": 8188,
+      "temp": 69,
+      "at": "2026-12-25T13:13:56.053Z"
+    }
+  ],
+  "oomCount": 0,
+  "refPaths": [
+    "backups\\20261223_111447_88b0c558e0\\qa-uploads\\studio\\02b64035-18f8-4a60-bdf3-043a32788f16\\panel_1797581744245_bc507e37.jpg",
+    "backups\\20261223_111447_88b0c558e0\\qa-uploads\\studio\\02b64035-18f8-4a60-bdf3-043a32788f16\\panel_1797581752894_aa3de064.jpg"
+  ],
+  "updatedAt": "2026-12-25T13:13:56.056Z"
+}

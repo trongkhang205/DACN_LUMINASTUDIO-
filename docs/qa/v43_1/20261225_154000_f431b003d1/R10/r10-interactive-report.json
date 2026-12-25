@@ -1,0 +1,73 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "completedAt": "2026-12-25T16:26:04.296Z",
+  "realKokoroTtsChunksCh1": 12,
+  "realKokoroTtsChunksCh2": 4,
+  "nonAlternatingSpeakersTested": [
+    "Minh",
+    "Minh",
+    "Hải",
+    "An",
+    "Minh",
+    "Hải"
+  ],
+  "speakerVoiceMapUsed": {
+    "Minh": "kokoro:manh_dung",
+    "Hải": "kokoro:hung_thinh",
+    "An": "kokoro:thao_vy"
+  },
+  "staleRevision409Verified": true,
+  "voiceChangeVerified": true,
+  "chapterSwitchesInPlayback": 2,
+  "playbackLog": {
+    "events": [
+      {
+        "id": "ch1_c0",
+        "chapterNumber": 1,
+        "voice": "kokoro:tuan_ngoc",
+        "playing": true,
+        "waiting": true,
+        "ended": true,
+        "seekTested": true,
+        "currentTimeEnd": 0.599,
+        "wallMs": 842
+      },
+      {
+        "id": "ch1_c1",
+        "chapterNumber": 1,
+        "voice": "kokoro:tuan_ngoc",
+        "playing": true,
+        "waiting": true,
+        "ended": true,
+        "seekTested": false,
+        "currentTimeEnd": 3.01,
+        "wallMs": 3100
+      },
+      {
+        "id": "ch2_c0",
+        "chapterNumber": 2,
+        "voice": "kokoro:tuan_ngoc",
+        "playing": true,
+        "waiting": true,
+        "ended": true,
+        "seekTested": false,
+        "currentTimeEnd": 0.476,
+        "wallMs": 539
+      },
+      {
+        "id": "ch1_return",
+        "chapterNumber": 1,
+        "voice": "kokoro:tuan_ngoc",
+        "playing": true,
+        "waiting": true,
+        "ended": true,
+        "seekTested": false,
+        "currentTimeEnd": 0.599,
+        "wallMs": 700
+      }
+    ],
+    "totalPlayedSec": 4.68
+  },
+  "continuous60MinWallClockSoakStatus": "NOT_RUN_WALLCLOCK_60M_REQUIRED_NEVER_FAKED",
+  "humanListeningReviewStatus": "PENDING_HUMAN_REVIEW"
+}

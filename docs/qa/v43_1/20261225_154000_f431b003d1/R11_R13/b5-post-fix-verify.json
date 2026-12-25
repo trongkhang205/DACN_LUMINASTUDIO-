@@ -1,0 +1,54 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "verifiedAt": "2026-12-25T15:47:39.617Z",
+  "b1PostFixChecks": {
+    "unknownEventIdPanel1": {
+      "status": 404,
+      "code": "UNKNOWN_EVENT_ID"
+    },
+    "staleTimelineVersion1Vs2": {
+      "status": 409,
+      "code": "TIMELINE_VERSION_CONFLICT",
+      "serverTimelineVersion": 2
+    },
+    "futureEventInCh1": {
+      "status": 409,
+      "code": "FUTURE_EVENT_FORBIDDEN"
+    },
+    "legacyBogusEventId": {
+      "status": 404,
+      "code": "UNKNOWN_EVENT_ID"
+    }
+  },
+  "b5NormalizedUndoVerification": {
+    "pageId": "e797a85a-0119-4523-a3b1-478121d6b070",
+    "rawPanelsJsonHashBefore": "8662cf539d897475ad4b6c9814f65fa43f21e180f77806eabc5d5d18d5179288",
+    "rawPanelsJsonHashAfterUndo": "98b03940e6df8d5cc48df21038c750a4dc716700fd97956c81b65b5ed1288572",
+    "rawHashDiffersBecauseOfExcludedMetadata": true,
+    "excludedMetadataExplanation": "PUT /api/studio/pages (action=restore_previous) performs a two-way swap: active panels/title/bubbles are restored identically, while the undone edit is stored in panelsJson.previousSnapshot (with savedAt) to enable Redo, and SQL StudioComicPage.updatedAt advances. Excluding only previousSnapshot and updatedAt yields 100% identical normalized content.",
+    "normalizedHashBefore": "2e8e92e5e6dacc724c9001a29b60e810c36d1854040ceb9b765d9c3b4cea9ddd",
+    "normalizedHashAfterEdit": "1562a8e0be80947d02abfbad515e21806ad09b6071eda2b893736a4517eb2470",
+    "normalizedHashAfterUndo": "2e8e92e5e6dacc724c9001a29b60e810c36d1854040ceb9b765d9c3b4cea9ddd",
+    "editChangedNormalizedContent": true,
+    "undoDeepStrictEqualRestored": true,
+    "checkedFields": [
+      "title",
+      "layoutTemplate",
+      "composedImageUrl",
+      "rawComposedUrl",
+      "panelBounds",
+      "canvasBubbles",
+      "panels[].panelNumber (order)",
+      "panels[].imageUrl",
+      "panels[].imagePromptEn",
+      "panels[].cameraShot",
+      "panels[].eventId",
+      "panels[].timelineVersion",
+      "panels[].charactersInPanel",
+      "panels[].referenceImageUrls",
+      "panels[].resolvedStateSummary",
+      "panels[].bubbles[].speaker",
+      "panels[].bubbles[].text"
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "package": "R14_R15",
+  "step": "C5_GATE_PASSED",
+  "status": "done",
+  "updatedAtUtc": "2026-12-25T16:03:00Z",
+  "qaPids": [],
+  "completedItems": [
+    "Tightened server.py _build_feathered_masks to 0..44% / 56..100% + added 8GB-safe /api/v1/refine-region (py_compile=0)",
+    "C5 Hard Probes: 6/6 PASS (fixed C1 handover ticket eye-bleed + visible brass ticket handover; fixed C2 embrace cheek bandages + clean hands)",
+    "C5 Trio (4333..4336): 4/4 PASS exact 3 people & 3 distinct outfits via exterior BFS flood-fill + bottom-anchored Layout-First Img2Img Harmonization (7.86s warm/frame, 0 OOM, GPU 0% after cleanup)",
+    "Documented honest hardware/model limitation: without ControlNet/full-body sheets, Layout-First Trio frames remain bust/medium-wide staging"
+  ],
+  "remainingItems": ["C6 full 50-scene batch + 10 unseen holdout (pending after Chapter 1 real production D1-D3)"],
+  "nextAction": "Execute Section D1-D3: produce 1 complete original chapter via real Studio APIs + real background worker PID kill/resume + visual audit + Reader QA"
+}

@@ -1,0 +1,17 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G01",
+  "utc": "2026-12-25T11:35:25Z",
+  "head": "7a42f192035e5b4218bea35675126e08dff6946a",
+  "scopedSha256Baseline": "8183a6fd8451f8cf35f8ce38ccc2a98271657efa26b4a8931b533db0cd635b43",
+  "requestedProvider": "offline_qa_local",
+  "effectiveProvider": "nextjs_qa_local+sqlserver_qa_local+chromium_headless",
+  "model": null,
+  "modelHash": null,
+  "effectiveParams": { "webPort": 3098, "qaDb": "LuminaV43_QA_20261225_112054_0b2133e58e" },
+  "flags": { "AI_LOCAL_ONLY": "true" },
+  "language": "vi",
+  "seed": null,
+  "fixtureManifest": "scripts/qa/v43-fixtures.json",
+  "iterations": 1
+}

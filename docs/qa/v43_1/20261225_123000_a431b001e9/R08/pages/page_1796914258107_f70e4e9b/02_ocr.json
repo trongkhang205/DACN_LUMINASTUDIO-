@@ -1,0 +1,897 @@
+{
+  "status": "SUCCESS",
+  "bubbles": [
+    {
+      "id": "bubble_8",
+      "x": 1598,
+      "y": 11,
+      "width": 122,
+      "height": 27,
+      "confidence": 0.761,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            1598,
+            11
+          ],
+          [
+            1720,
+            11
+          ],
+          [
+            1720,
+            38
+          ],
+          [
+            1598,
+            38
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": false,
+      "center_x": 1659,
+      "center_y": 24.5,
+      "readingOrder": 1
+    },
+    {
+      "id": "bubble_16",
+      "x": 41,
+      "y": 10,
+      "width": 292,
+      "height": 61,
+      "confidence": 0.604,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            41,
+            10
+          ],
+          [
+            333,
+            10
+          ],
+          [
+            333,
+            71
+          ],
+          [
+            41,
+            71
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": false,
+      "center_x": 187,
+      "center_y": 40.5,
+      "readingOrder": 2
+    },
+    {
+      "id": "bubble_22",
+      "x": 1726,
+      "y": 64,
+      "width": 76,
+      "height": 31,
+      "confidence": 0.409,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            1726,
+            64
+          ],
+          [
+            1802,
+            64
+          ],
+          [
+            1802,
+            95
+          ],
+          [
+            1726,
+            95
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": false,
+      "center_x": 1764,
+      "center_y": 79.5,
+      "readingOrder": 3
+    },
+    {
+      "id": "bubble_18",
+      "x": 18,
+      "y": 62,
+      "width": 301,
+      "height": 35,
+      "confidence": 0.599,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            18,
+            62
+          ],
+          [
+            319,
+            62
+          ],
+          [
+            319,
+            97
+          ],
+          [
+            18,
+            97
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": false,
+      "center_x": 168.5,
+      "center_y": 79.5,
+      "readingOrder": 4
+    },
+    {
+      "id": "bubble_17",
+      "x": 1783,
+      "y": 146,
+      "width": 27,
+      "height": 27,
+      "confidence": 0.66,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            1783,
+            146
+          ],
+          [
+            1810,
+            146
+          ],
+          [
+            1810,
+            173
+          ],
+          [
+            1783,
+            173
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:ctd",
+      "inBubble": true,
+      "bubbleBox": [
+        1770,
+        134,
+        1823,
+        186
+      ],
+      "center_x": 1796.5,
+      "center_y": 159.5,
+      "readingOrder": 5
+    },
+    {
+      "id": "bubble_6",
+      "x": 1659,
+      "y": 143,
+      "width": 84,
+      "height": 33,
+      "confidence": 0.781,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            1659,
+            143
+          ],
+          [
+            1743,
+            143
+          ],
+          [
+            1743,
+            176
+          ],
+          [
+            1659,
+            176
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": false,
+      "center_x": 1701,
+      "center_y": 159.5,
+      "readingOrder": 6
+    },
+    {
+      "id": "bubble_10",
+      "x": 1411,
+      "y": 146,
+      "width": 160,
+      "height": 26,
+      "confidence": 0.802,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            1411,
+            146
+          ],
+          [
+            1571,
+            146
+          ],
+          [
+            1571,
+            172
+          ],
+          [
+            1411,
+            172
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:ctd",
+      "inBubble": true,
+      "bubbleBox": [
+        1393,
+        133,
+        1586,
+        184
+      ],
+      "center_x": 1491,
+      "center_y": 159,
+      "readingOrder": 7
+    },
+    {
+      "id": "bubble_4",
+      "x": 940,
+      "y": 144,
+      "width": 168,
+      "height": 30,
+      "confidence": 0.808,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            940,
+            144
+          ],
+          [
+            1108,
+            144
+          ],
+          [
+            1108,
+            174
+          ],
+          [
+            940,
+            174
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": true,
+      "bubbleBox": [
+        922,
+        130,
+        1111,
+        187
+      ],
+      "center_x": 1024,
+      "center_y": 159,
+      "readingOrder": 8
+    },
+    {
+      "id": "bubble_5",
+      "x": 630,
+      "y": 143,
+      "width": 215,
+      "height": 31,
+      "confidence": 0.793,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            630,
+            143
+          ],
+          [
+            845,
+            143
+          ],
+          [
+            845,
+            174
+          ],
+          [
+            630,
+            174
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": false,
+      "center_x": 737.5,
+      "center_y": 158.5,
+      "readingOrder": 9
+    },
+    {
+      "id": "bubble_20",
+      "x": 518,
+      "y": 147,
+      "width": 84,
+      "height": 23,
+      "confidence": 0.565,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            518,
+            147
+          ],
+          [
+            602,
+            147
+          ],
+          [
+            602,
+            170
+          ],
+          [
+            518,
+            170
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:ctd",
+      "inBubble": false,
+      "center_x": 560,
+      "center_y": 158.5,
+      "readingOrder": 10
+    },
+    {
+      "id": "bubble_13",
+      "x": 381,
+      "y": 144,
+      "width": 99,
+      "height": 31,
+      "confidence": 0.769,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            381,
+            144
+          ],
+          [
+            480,
+            144
+          ],
+          [
+            480,
+            175
+          ],
+          [
+            381,
+            175
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:ctd",
+      "inBubble": true,
+      "bubbleBox": [
+        368,
+        135,
+        494,
+        183
+      ],
+      "center_x": 430.5,
+      "center_y": 159.5,
+      "readingOrder": 11
+    },
+    {
+      "id": "bubble_12",
+      "x": 171,
+      "y": 142,
+      "width": 159,
+      "height": 36,
+      "confidence": 0.771,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            171,
+            142
+          ],
+          [
+            330,
+            142
+          ],
+          [
+            330,
+            178
+          ],
+          [
+            171,
+            178
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:ctd",
+      "inBubble": false,
+      "center_x": 250.5,
+      "center_y": 160,
+      "readingOrder": 12
+    },
+    {
+      "id": "bubble_7",
+      "x": 217,
+      "y": 377,
+      "width": 108,
+      "height": 26,
+      "confidence": 0.771,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            217,
+            377
+          ],
+          [
+            325,
+            377
+          ],
+          [
+            325,
+            403
+          ],
+          [
+            217,
+            403
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": true,
+      "bubbleBox": [
+        201,
+        368,
+        343,
+        411
+      ],
+      "center_x": 271,
+      "center_y": 390,
+      "readingOrder": 13
+    },
+    {
+      "id": "bubble_1",
+      "x": 1341,
+      "y": 384,
+      "width": 126,
+      "height": 322,
+      "confidence": 0.917,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            1341,
+            384
+          ],
+          [
+            1467,
+            384
+          ],
+          [
+            1467,
+            706
+          ],
+          [
+            1341,
+            706
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": false,
+      "center_x": 1404,
+      "center_y": 545,
+      "readingOrder": 14
+    },
+    {
+      "id": "bubble_23",
+      "x": 806,
+      "y": 435,
+      "width": 221,
+      "height": 240,
+      "confidence": 0.358,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            806,
+            435
+          ],
+          [
+            1027,
+            435
+          ],
+          [
+            1027,
+            675
+          ],
+          [
+            806,
+            675
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": false,
+      "center_x": 916.5,
+      "center_y": 555,
+      "readingOrder": 15
+    },
+    {
+      "id": "bubble_2",
+      "x": 461,
+      "y": 435,
+      "width": 476,
+      "height": 160,
+      "confidence": 0.891,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            461,
+            435
+          ],
+          [
+            937,
+            435
+          ],
+          [
+            937,
+            595
+          ],
+          [
+            461,
+            595
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": false,
+      "center_x": 699,
+      "center_y": 515,
+      "readingOrder": 16
+    },
+    {
+      "id": "bubble_24",
+      "x": 207,
+      "y": 444,
+      "width": 265,
+      "height": 138,
+      "confidence": 0.65,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            207,
+            444
+          ],
+          [
+            472,
+            444
+          ],
+          [
+            472,
+            582
+          ],
+          [
+            207,
+            582
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:ctd-seg",
+      "inBubble": false,
+      "center_x": 339.5,
+      "center_y": 513,
+      "readingOrder": 17
+    },
+    {
+      "id": "bubble_21",
+      "x": 1726,
+      "y": 599,
+      "width": 26,
+      "height": 27,
+      "confidence": 0.471,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            1726,
+            599
+          ],
+          [
+            1752,
+            599
+          ],
+          [
+            1752,
+            626
+          ],
+          [
+            1726,
+            626
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": true,
+      "bubbleBox": [
+        1707,
+        581,
+        1771,
+        646
+      ],
+      "center_x": 1739,
+      "center_y": 612.5,
+      "readingOrder": 18
+    },
+    {
+      "id": "bubble_3",
+      "x": 558,
+      "y": 624,
+      "width": 466,
+      "height": 58,
+      "confidence": 0.846,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            558,
+            624
+          ],
+          [
+            1024,
+            624
+          ],
+          [
+            1024,
+            682
+          ],
+          [
+            558,
+            682
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": false,
+      "center_x": 791,
+      "center_y": 653,
+      "readingOrder": 19
+    },
+    {
+      "id": "bubble_19",
+      "x": 161,
+      "y": 597,
+      "width": 32,
+      "height": 33,
+      "confidence": 0.599,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            161,
+            597
+          ],
+          [
+            193,
+            597
+          ],
+          [
+            193,
+            630
+          ],
+          [
+            161,
+            630
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:ctd",
+      "inBubble": true,
+      "center_x": 177,
+      "center_y": 613.5,
+      "readingOrder": 20
+    },
+    {
+      "id": "bubble_25",
+      "x": 205,
+      "y": 637,
+      "width": 349,
+      "height": 54,
+      "confidence": 0.65,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            205,
+            637
+          ],
+          [
+            554,
+            637
+          ],
+          [
+            554,
+            691
+          ],
+          [
+            205,
+            691
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:ctd-seg",
+      "inBubble": false,
+      "center_x": 379.5,
+      "center_y": 664,
+      "readingOrder": 21
+    },
+    {
+      "id": "bubble_15",
+      "x": 1344,
+      "y": 707,
+      "width": 115,
+      "height": 25,
+      "confidence": 0.699,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            1344,
+            707
+          ],
+          [
+            1459,
+            707
+          ],
+          [
+            1459,
+            732
+          ],
+          [
+            1344,
+            732
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:ctd",
+      "inBubble": false,
+      "center_x": 1401.5,
+      "center_y": 719.5,
+      "readingOrder": 22
+    },
+    {
+      "id": "bubble_14",
+      "x": 199,
+      "y": 731,
+      "width": 385,
+      "height": 35,
+      "confidence": 0.676,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            199,
+            731
+          ],
+          [
+            584,
+            731
+          ],
+          [
+            584,
+            766
+          ],
+          [
+            199,
+            766
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": false,
+      "center_x": 391.5,
+      "center_y": 748.5,
+      "readingOrder": 23
+    },
+    {
+      "id": "bubble_11",
+      "x": 1413,
+      "y": 842,
+      "width": 190,
+      "height": 34,
+      "confidence": 0.798,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            1413,
+            842
+          ],
+          [
+            1603,
+            842
+          ],
+          [
+            1603,
+            876
+          ],
+          [
+            1413,
+            876
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:ctd",
+      "inBubble": false,
+      "center_x": 1508,
+      "center_y": 859,
+      "readingOrder": 24
+    },
+    {
+      "id": "bubble_9",
+      "x": 222,
+      "y": 812,
+      "width": 122,
+      "height": 29,
+      "confidence": 0.817,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            222,
+            812
+          ],
+          [
+            344,
+            812
+          ],
+          [
+            344,
+            841
+          ],
+          [
+            222,
+            841
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:ctd",
+      "inBubble": true,
+      "bubbleBox": [
+        199,
+        799,
+        371,
+        854
+      ],
+      "center_x": 283,
+      "center_y": 826.5,
+      "readingOrder": 25
+    }
+  ]
+}

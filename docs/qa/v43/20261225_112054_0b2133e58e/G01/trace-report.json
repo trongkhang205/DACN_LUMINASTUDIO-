@@ -1,0 +1,43 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G01",
+  "traceId": "v43-g01-trace-20261225_112054_0b2133e58e",
+  "completedAtUtc": "2026-12-25T11:34:53.605Z",
+  "executionMode": "offline",
+  "tokenCostUsd": null,
+  "qaPidCleaned": 19148,
+  "portFreed": 3098,
+  "sourceDemosIntact": true,
+  "gpuAfter": {
+    "gpuUtilPct": 0,
+    "gpuPeakMiB": 253,
+    "gpuTempC": 45
+  },
+  "summary": {
+    "count": 6,
+    "errorCount": 0,
+    "acceptedCount": 6,
+    "retryCount": 0,
+    "timeoutCount": 0,
+    "fallbackCount": 0,
+    "missingProviderCount": 1,
+    "totalMs": 2013,
+    "medianMs": 65.5,
+    "p95Ms": null,
+    "minMs": 39,
+    "maxMs": 1066,
+    "msPerAccepted": 335.5,
+    "firstPassAcceptedCount": 6,
+    "firstPassRate": 1,
+    "providers": [
+      "chromium_headless",
+      "nextjs_api_search",
+      "nextjs_qa_local",
+      "sqlserver_qa_local"
+    ],
+    "executionModes": [
+      "offline"
+    ],
+    "status": "OK"
+  }
+}

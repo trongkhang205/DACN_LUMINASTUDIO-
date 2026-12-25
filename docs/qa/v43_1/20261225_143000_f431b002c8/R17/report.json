@@ -1,0 +1,158 @@
+{
+  "runId": "20261225_143000_f431b002c8",
+  "completedAt": "2026-12-25T14:48:47.528Z",
+  "authenticatedAs": "qa_v43_1_admin@lumina.local",
+  "totalJourneys": 16,
+  "passedJourneys": 16,
+  "totalPageErrors": 0,
+  "totalHttp5xx": 0,
+  "maxOverflowPx": 0,
+  "gpuSnapshot": {
+    "utilPct": 0,
+    "memUsedMiB": 177,
+    "memTotalMiB": 8188,
+    "tempC": 47
+  },
+  "journeys": [
+    {
+      "viewport": "mobile_390",
+      "theme": "light",
+      "journey": "home_focus_overflow",
+      "overflowPx": 0,
+      "focusedTag": "BUTTON",
+      "bodyLen": 2579,
+      "ok": true
+    },
+    {
+      "viewport": "mobile_390",
+      "theme": "light",
+      "journey": "create_authenticated_project",
+      "overflowPx": 0,
+      "hasStudioTitle": true,
+      "seesQaProject": false,
+      "ok": true
+    },
+    {
+      "viewport": "mobile_390",
+      "theme": "dark",
+      "journey": "home_focus_overflow",
+      "overflowPx": 0,
+      "focusedTag": "BUTTON",
+      "bodyLen": 2579,
+      "ok": true
+    },
+    {
+      "viewport": "mobile_390",
+      "theme": "dark",
+      "journey": "create_authenticated_project",
+      "overflowPx": 0,
+      "hasStudioTitle": true,
+      "seesQaProject": false,
+      "ok": true
+    },
+    {
+      "viewport": "tablet_768",
+      "theme": "light",
+      "journey": "home_focus_overflow",
+      "overflowPx": 0,
+      "focusedTag": "INPUT",
+      "bodyLen": 2573,
+      "ok": true
+    },
+    {
+      "viewport": "tablet_768",
+      "theme": "light",
+      "journey": "create_authenticated_project",
+      "overflowPx": 0,
+      "hasStudioTitle": true,
+      "seesQaProject": false,
+      "ok": true
+    },
+    {
+      "viewport": "tablet_768",
+      "theme": "dark",
+      "journey": "home_focus_overflow",
+      "overflowPx": 0,
+      "focusedTag": "INPUT",
+      "bodyLen": 2573,
+      "ok": true
+    },
+    {
+      "viewport": "tablet_768",
+      "theme": "dark",
+      "journey": "create_authenticated_project",
+      "overflowPx": 0,
+      "hasStudioTitle": true,
+      "seesQaProject": false,
+      "ok": true
+    },
+    {
+      "viewport": "desktop_1440",
+      "theme": "light",
+      "journey": "home_focus_overflow",
+      "overflowPx": 0,
+      "focusedTag": "A",
+      "bodyLen": 2646,
+      "ok": true
+    },
+    {
+      "viewport": "desktop_1440",
+      "theme": "light",
+      "journey": "create_authenticated_project",
+      "overflowPx": 0,
+      "hasStudioTitle": true,
+      "seesQaProject": false,
+      "ok": true
+    },
+    {
+      "viewport": "desktop_1440",
+      "theme": "light",
+      "journey": "translate_interactive",
+      "hasTextarea": true,
+      "overflowPx": 0,
+      "ok": true
+    },
+    {
+      "viewport": "desktop_1440",
+      "theme": "light",
+      "journey": "admin_scanner_authenticated",
+      "overflowPx": 0,
+      "hasScannerUi": true,
+      "ok": true
+    },
+    {
+      "viewport": "desktop_1440",
+      "theme": "dark",
+      "journey": "home_focus_overflow",
+      "overflowPx": 0,
+      "focusedTag": "A",
+      "bodyLen": 2646,
+      "ok": true
+    },
+    {
+      "viewport": "desktop_1440",
+      "theme": "dark",
+      "journey": "create_authenticated_project",
+      "overflowPx": 0,
+      "hasStudioTitle": true,
+      "seesQaProject": false,
+      "ok": true
+    },
+    {
+      "viewport": "desktop_1440",
+      "theme": "dark",
+      "journey": "translate_interactive",
+      "hasTextarea": true,
+      "overflowPx": 0,
+      "ok": true
+    },
+    {
+      "viewport": "desktop_1440",
+      "theme": "dark",
+      "journey": "admin_scanner_authenticated",
+      "overflowPx": 0,
+      "hasScannerUi": true,
+      "ok": true
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"traceId":"v43-g06-audit-20261225_112054_0b2133e58e","stage":"studio_code_and_log_audit","itemId":"50_scenes_plus_6_probes","attempt":1,"startedUtc":"2026-12-25T11:45:00Z","elapsedMs":620,"cache":"miss","status":"OK","accepted":true,"errorCode":null,"provider":"local_qa_studio_audit","executionMode":"offline","fallback":false,"gpuPeakMiB":253,"gpuTempC":45,"ramFreeMiB":5200}

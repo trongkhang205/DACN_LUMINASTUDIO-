@@ -1,0 +1,1812 @@
+Bạn đang tiếp quản dự án LuminaNovel & Lumina Creative Studio sau đợt triển khai V43.
+
+Bạn đảm nhiệm vai trò Principal Software Engineer, Senior AI Engineer, System Architect, Performance Engineer, Database Engineer và Independent QA Engineer.
+
+Nhiệm vụ lần này là V43.1 — HOÀN THIỆN TÍCH HỢP, KHẮC PHỤC THIẾU SÓT VÀ NGHIỆM THU SẢN PHẨM THỰC TẾ.
+
+Hãy thực hiện công việc với tư duy của một kỹ sư chịu trách nhiệm trực tiếp về chất lượng sản phẩm trước khi đưa vào sử dụng.
+
+================================================================
+PHẦN 1. BỐI CẢNH VÀ NGUYÊN NHÂN CỦA ĐỢT V43.1
+================================================================
+
+Dự án vừa hoàn thành một phần kế hoạch V43 gồm 18 gói từ G00 đến G17.
+
+Một đợt kiểm tra độc lập của Codex đã phát hiện nhiều vấn đề tồn tại giữa kết quả được báo cáo và mức độ tích hợp thực tế.
+
+Kết quả kiểm tra độc lập gần nhất:
+
+- TypeScript 0 lỗi.
+- Vitest 82/82 tệp.
+- Vitest 443/443 test PASS.
+- Riêng V43 có 59/59 test PASS.
+- Checklist đã đánh dấu 85/90 bước.
+- G17 đang ở trạng thái NO-GO.
+- Thiếu hồ sơ nghiệm thu riêng G09–G16 trong thư mục run đã kiểm tra.
+- Một số module đã viết và có unit test nhưng chưa thấy được gọi trong luồng sản xuất chính.
+- Một số giá trị nghiệm thu được truyền bằng hằng số.
+- Nhiều bài kiểm thử AI thực tế chưa được thực hiện.
+- Chưa có đủ bằng chứng chứng minh tốc độ và chất lượng sản phẩm đã được cải thiện.
+
+Các kết quả trên là thông tin xuất phát.
+
+Bạn phải tự kiểm chứng lại bằng mã nguồn và bằng chứng mới nhất.
+
+Không tự động tin tất cả kết luận của Codex.
+Không tự động tin tất cả báo cáo của Gemini trước đó.
+Không bảo vệ mã nguồn cũ chỉ vì chính bạn hoặc Agent trước đã viết.
+Không phủ nhận công việc cũ nếu nó thực sự hoạt động tốt.
+
+Mọi quyết định phải dựa trên bằng chứng kỹ thuật.
+
+================================================================
+PHẦN 2. TÀI LIỆU BẮT BUỘC PHẢI ĐỌC
+================================================================
+
+Thư mục dự án:
+
+D:\ĐỒ ÁN CHUYÊN NGÀNH\Sản Phẩm\LuminaNovel1_src
+
+Đọc đầy đủ:
+
+1. AGENTS.md
+
+2. docs/superpowers/plans/2026-12-25-lumina-v43.md
+
+3. docs/superpowers/specs/2026-12-25-lumina-v43-design.md
+
+4. docs/TIEN_DO_THUC_HIEN_LUMINA_V43.md
+
+5. docs/NHAT_KY_BAN_GIAO_LUMINA_V43.md
+
+6. docs/BAO_CAO_KIEM_TOAN_TOAN_DIEN_LUMINA_V43.md
+
+7. docs/qa/v43/RELEASE.md
+
+8. docs/qa/v43/REVIEW-20261225-1911.md
+
+ĐẶC BIỆT QUAN TRỌNG:
+Tệp REVIEW-20261225-1911.md là báo cáo kiểm tra độc lập mới nhất của Codex.
+Phải đọc kỹ từng phát hiện, tự tái hiện và xử lý.
+
+9. Toàn bộ hồ sơ trong:
+
+docs/qa/v43/20261225_112054_0b2133e58e/
+
+10. docs/qa/v42/README.md
+
+11. docs/qa/v41/baseline.md
+
+12. docs/KE_HOACH_V38_CHUAN_HOA_SAN_XUAT_CHAP_VA_TOI_UU_GPU.md
+
+13. docs/KE_HOACH_TRAIN_LUMINA_V4_VA_LORA.md
+
+Đọc thêm các tài liệu kế hoạch, mã nguồn và hồ sơ thực nghiệm có liên quan.
+
+Sau đó chạy:
+
+git status --short
+git diff --stat
+git rev-parse HEAD
+node scripts/qa/v43-inventory.mjs
+
+Kiểm tra cả những file chưa commit và chưa được Git theo dõi.
+
+Không bắt đầu lại toàn bộ V43 từ đầu.
+Không bỏ qua những phần V43 chưa thực hiện đầy đủ.
+Không chuyển sang V44 khi V43 chưa được nghiệm thu hợp lệ.
+
+================================================================
+PHẦN 3. TẠO KẾ HOẠCH V43.1 VÀ CHECKPOINT
+================================================================
+
+Ngay khi bắt đầu, tạo các tệp sau nếu chưa tồn tại:
+
+1. docs/KE_HOACH_HOAN_THIEN_LUMINA_V43_1.md
+
+2. docs/TIEN_DO_LUMINA_V43_1.md
+
+3. docs/NHAT_KY_BAN_GIAO_LUMINA_V43_1.md
+
+4. docs/MA_TRAN_TICH_HOP_THUC_TE_V43_1.md
+
+5. docs/BAO_CAO_NGHIEM_THU_LUMINA_V43_1.md
+
+6. docs/qa/v43_1/
+
+Tiếp tục liên kết với tài liệu V43 gốc.
+
+Không xóa lịch sử hoặc viết lại bằng chứng cũ để che giấu kết quả chưa đạt.
+
+Nếu một bước V43 đã được đánh dấu [x] nhưng chưa đủ bằng chứng:
+
+- Ghi nhận trong ma trận kiểm toán.
+- Điều chỉnh trạng thái bước đó thành [?] hoặc [!].
+- Ghi rõ lý do mở lại bước.
+- Giữ nguyên lịch sử kết quả trước đó.
+- Liên kết tới bằng chứng V43.1 khi hoàn thiện.
+
+Sử dụng mã gói V43.1 từ R00 đến R18.
+
+Mỗi gói phải có các bước con với ID ổn định.
+
+Ví dụ:
+
+R00-S01
+R00-S02
+R00-S03
+
+R01-S01
+R01-S02
+
+Không thay đổi mã bước đã cấp khi bổ sung nhiệm vụ mới.
+
+Quy ước:
+
+[ ] Chưa thực hiện.
+[~] Đang thực hiện.
+[?] Đã triển khai nhưng chưa đủ bằng chứng.
+[!] Gặp lỗi hoặc bị chặn.
+[x] Hoàn thành và đã kiểm chứng.
+
+================================================================
+PHẦN 4. QUY TẮC BẢO VỆ DỮ LIỆU
+================================================================
+
+Phải bảo vệ toàn bộ dữ liệu người dùng, tác phẩm và những thay đổi chưa commit.
+
+Đặc biệt bảo vệ:
+
+1. Phá Vây Hủy Diệt (Breakout Protocol)
+
+348ce9d3-e705-4555-ae68-16de7b09b625
+
+2. Thanh Vân Tử Lôi Kiếm (Demo V30)
+
+77913623-5454-4f11-a7e6-a581d3ba68a6
+
+3. Chuyến tàu lúc 0 giờ 17
+
+817374c0-1f13-4e81-a0aa-8a0b5030c7c0
+
+4. Bến Đêm 00:17 — Bản V42
+
+069c6237-49fe-4ffc-9f78-62f8489b195e
+
+Và toàn bộ những tác phẩm khác đang tồn tại.
+
+Không được:
+
+- Xóa dữ liệu production.
+- Reset database.
+- Xóa hoặc ghi đè tác phẩm thật.
+- Thay thế ảnh gốc của người dùng.
+- Xóa public/uploads.
+- Ghi đè file .env đang hoạt động.
+- Xóa model AI.
+- Xóa nội dung trong Git working tree.
+- Chạy git reset --hard hoặc git clean.
+- Tự động commit, push hoặc deploy production.
+- Ghi secret vào báo cáo.
+- Dùng database production để thử nghiệm ghi dữ liệu.
+- Gửi nội dung riêng tư đến dịch vụ bên ngoài khi chưa được phép.
+
+Mọi thay đổi database phải có phương án backup, kiểm tra khôi phục và thử nghiệm trên database QA trước.
+
+Kiểm tra môi trường QA cũ:
+
+LuminaV43_QA_20261225_112054_0b2133e58e
+
+Chỉ sử dụng nếu xác minh được danh tính, trạng thái, quyền và mức độ cô lập.
+
+Nếu không đáp ứng, chuẩn bị môi trường QA mới trong phạm vi được phép.
+
+================================================================
+PHẦN 5. PHẦN CỨNG VÀ GIỚI HẠN AI
+================================================================
+
+Thiết bị hiện tại:
+
+- Windows
+- RTX 4060 Laptop 8GB VRAM
+- RAM 16GB
+
+Dịch vụ:
+
+- Next.js :3000
+- AI Service :8001
+- GPU Comic Renderer :8002
+- Ollama :11434
+- SQL Server :1433
+
+Python AI Service:
+
+.\ai-service\venv\Scripts\python.exe
+
+GPU Renderer:
+
+D:\MyLocalAIGateway\comic_renderer\server.py
+D:\MyLocalAIGateway\comic_renderer\face_detector.py
+
+Python Renderer:
+
+D:\MyLocalAIGateway\venv_comic\Scripts\python.exe
+
+Quy tắc bắt buộc:
+
+- GPU Single-Flight = 1 tác vụ nặng.
+- Không chạy đồng thời nhiều model chiếm GPU ngoài khả năng phần cứng.
+- SDXL tối thiểu 520.000 pixel sau căn kích thước.
+- Cấm 512x512.
+- Chỉ cache prompt_embeds trên CPU RAM theo quy định dự án.
+- Không cache IP-Adapter masks.
+- Không tắt cơ chế bảo vệ nhiệt độ.
+- Không chủ động gây OOM.
+- Theo dõi RAM, VRAM và nhiệt độ khi benchmark.
+- Không dừng tiến trình của người dùng.
+- Ghi nhận PID do Agent khởi động.
+- Dọn sạch những tiến trình QA thuộc phiên làm việc.
+- Kiểm tra GPU sau khi kết thúc.
+- Không thay model mặc định hoặc huấn luyện hàng loạt trước khi có bằng chứng và quyền phù hợp.
+
+Tất cả kỹ thuật tối ưu phải được đánh giá đồng thời về tốc độ, chất lượng và độ ổn định.
+
+================================================================
+PHẦN 6. DANH SÁCH GÓI V43.1
+================================================================
+
+Thực hiện tuần tự từ R00 đến R18.
+
+---------------------------------------------------------------
+R00 — TÁI KIỂM TOÁN 90 BƯỚC V43
+---------------------------------------------------------------
+
+Đọc lại toàn bộ 90 bước thuộc G00–G17.
+
+Với từng bước xác định:
+
+- Mục tiêu ban đầu.
+- File liên quan.
+- Những thay đổi thực tế.
+- Hàm và class đã triển khai.
+- Nơi gọi trong hệ thống.
+- Test hiện có.
+- Bằng chứng thực nghiệm.
+- Trạng thái thực tế.
+- Những phần còn thiếu.
+- Phương án hoàn thiện.
+
+Tạo bảng:
+
+| ID | Yêu cầu | Code | Unit Test | API | UI | Worker |
+| Kiểm thử thật | Kết quả | Thiếu sót | Trạng thái |
+
+Phân loại thành:
+
+- Chưa triển khai.
+- Mới viết module.
+- Đã có unit test.
+- Đã tích hợp một phần.
+- Đã tích hợp đầy đủ.
+- Đã được kiểm thử thực tế.
+- Đã nghiệm thu.
+
+Không gộp các mức này thành một trạng thái hoàn thành duy nhất.
+
+Tìm lại hồ sơ G09–G16.
+
+Nếu không có bằng chứng, ghi rõ thiếu hồ sơ và kiểm thử lại phần cần thiết.
+
+Không tạo báo cáo giả cho những lần chạy chưa từng thực hiện.
+
+---------------------------------------------------------------
+R01 — SỬA HỆ THỐNG NGHIỆM THU VÀ LOẠI BỎ PASS GIẢ
+---------------------------------------------------------------
+
+Kiểm tra đặc biệt:
+
+scripts/qa/v43-g17-verify.mjs
+scripts/qa/v43-acceptance.mjs
+scripts/qa/v43-validate.mjs
+scripts/qa/v43-recovery.mjs
+
+Kiểm tra những giá trị:
+
+technicalGatesAllPass: true
+openP0P1CodeCount: 0
+gpuCleanAndSingleFlight: true
+humanAndFullGpuSoakComplete
+
+Không được dùng hằng số để thay thế kết quả đo thực tế.
+
+Thiết kế cơ chế đọc bằng chứng từ:
+
+- Exit code.
+- Test report.
+- Build log.
+- Chromium report.
+- GPU telemetry.
+- Database verification.
+- Artifact manifest.
+- Danh sách lỗi.
+- Kết quả đánh giá sản phẩm.
+
+Mọi kết quả phải liên kết chính xác:
+
+- Run ID.
+- Source hash.
+- Fixture hash.
+- Model version.
+- Cấu hình thực tế.
+- Thời gian chạy.
+- Kết quả.
+
+Bổ sung test âm:
+
+1. Thiếu log.
+2. Thiếu artifact.
+3. Test chạy 0 case.
+4. Exit code khác 0.
+5. GPU overlap.
+6. Còn lỗi P0.
+7. Còn lỗi P1.
+8. Log thuộc phiên bản mã nguồn khác.
+9. Mock bị khai báo thành real.
+10. Chưa có đánh giá AI thực tế.
+11. Kết quả bị thiếu mẫu số.
+12. Model dự phòng được dùng nhưng không khai báo.
+
+Các trường hợp trên phải trả về FAIL, BLOCKED hoặc NOT_RUN phù hợp.
+
+Không được trả GO nếu tiêu chí bắt buộc còn thiếu.
+
+---------------------------------------------------------------
+R02 — KIỂM TRA TÍCH HỢP TOÀN BỘ MODULE V43
+---------------------------------------------------------------
+
+Tìm kiếm và kiểm tra các module:
+
+src/lib/content-coverage.ts
+src/lib/content-revision.ts
+src/lib/story-context.ts
+src/lib/audio-segment.ts
+src/lib/bubble-translation.ts
+src/lib/studio/character-state.ts
+src/lib/studio/frame-plan.ts
+src/lib/studio/panel-direction.ts
+src/lib/studio/panel-quality.ts
+src/lib/studio/panel-review.ts
+src/lib/studio/panel-rhythm.ts
+src/services/crawl-progress.ts
+
+Kiểm tra những hàm:
+
+assessCoverage()
+sameRevision()
+buildContext()
+resolveVoice()
+resumeAt()
+stateAt()
+buildFramePlan()
+planShot()
+inspectPanel()
+suggestRhythm()
+summarizeCrawl()
+chooseSource()
+mergeBubbleResults()
+
+Với từng hàm:
+
+- Tìm tất cả nơi import.
+- Phân biệt import type và runtime.
+- Phân biệt test với production.
+- Xác định API nào gọi.
+- Xác định giao diện nào sử dụng.
+- Xác định worker nào sử dụng.
+- Kiểm tra dữ liệu đầu vào thực tế.
+- Kiểm tra kết quả đầu ra có được sử dụng không.
+- Kiểm tra feature flag có đang vô hiệu hóa không.
+- Gắn trace phù hợp để chứng minh luồng thực sự chạy.
+
+Nếu một module chỉ được gọi trong unit test, đánh dấu CHƯA TÍCH HỢP.
+
+Không được lách yêu cầu bằng cách thêm import nhưng không sử dụng kết quả.
+
+Không được tạo code chết, placeholder hoặc TODO rồi đánh dấu hoàn thành.
+
+---------------------------------------------------------------
+R03 — HOÀN THIỆN HỢP ĐỒNG DỮ LIỆU VÀ PHIÊN BẢN
+---------------------------------------------------------------
+
+Hoàn thiện cơ chế liên kết:
+
+Nguyên tác
+→ Bản dịch
+→ Audio
+→ Kịch bản
+→ Storyboard
+→ Hình ảnh
+→ Trang truyện
+→ Bản dịch truyện tranh
+
+Mỗi dữ liệu cần có định danh ổn định và phiên bản thích hợp.
+
+Kiểm tra và xử lý:
+
+- Content revision.
+- Glossary revision.
+- Edit revision.
+- Audio revision.
+- Character appearance version.
+- Timeline version.
+- Panel revision.
+- Model version.
+- Cache key.
+
+Khi người dùng chỉnh một câu, hệ thống chỉ đánh dấu những dữ liệu phụ thuộc có liên quan.
+
+Không tự động ghi đè bản đã duyệt.
+
+Kiểm tra trường hợp:
+
+- Hai tab cùng chỉnh sửa.
+- Phản hồi AI về muộn.
+- Người dùng đổi bản dịch trong quá trình tạo Audio.
+- Chỉnh ngoại hình khi đang render.
+- Lưu lại kết quả của phiên bản cũ.
+- Khôi phục phiên bản trước.
+
+Bắt buộc có test tích hợp database QA và UI thật.
+
+---------------------------------------------------------------
+R04 — ĐẠI TU SCANNER AI
+---------------------------------------------------------------
+
+Kiểm tra:
+
+src/services/CrawlJobManager.ts
+src/services/crawl-progress.ts
+src/views/AdminScannerView.tsx
+src/app/api/admin/scanner/
+src/lib/scraper.ts
+ai-service/crawler_engine.py
+
+Khắc phục triệt để tình trạng backend trả PARTIAL nhưng UI chưa hỗ trợ.
+
+Đồng bộ trạng thái tác vụ:
+
+- QUEUED
+- RUNNING
+- PAUSED
+- PARTIAL
+- COMPLETED
+- FAILED
+- CANCELLED
+
+Hoặc ánh xạ tương thích với kiến trúc hiện hành nhưng phải thể hiện đầy đủ ý nghĩa.
+
+Hoàn thiện:
+
+- Quản lý tiến trình bền vững.
+- Lưu checkpoint theo chương.
+- Khôi phục khi Restart.
+- Phân biệt chương đã tồn tại với chương bị lỗi.
+- Phát hiện chương thiếu.
+- Phát hiện chương trùng.
+- Phát hiện nội dung rỗng.
+- Chuẩn hóa chương 10, 10.5, 11 và ngoại truyện.
+- Kiểm tra ảnh lỗi.
+- Đối soát mục lục.
+- Chỉ nhập phần mới hoặc đã thay đổi.
+- Cho phép thử lại riêng mục lỗi.
+- Bảo vệ dữ liệu người dùng đã chỉnh sửa.
+- Không tự công khai truyện thiếu dữ liệu.
+- Không lưu cookie nhạy cảm trong checkpoint.
+
+Phải kiểm chứng bằng bộ 100 mục có quyền sử dụng.
+
+Thử nghiệm thực tế:
+
+1. Nhập 100 chương.
+2. Dừng worker khi hoàn thành 40 chương.
+3. Khởi động lại worker.
+4. Xác nhận 40 chương cũ giữ nguyên.
+5. Tiếp tục phần còn lại.
+6. Tạo lỗi hai chương có kiểm soát trong fixture QA.
+7. Kiểm tra UI hiển thị đúng PARTIAL.
+8. Thử lại hai chương lỗi.
+9. Nhập lại toàn bộ nguồn.
+10. Xác nhận không tạo chương trùng.
+11. Sửa một chương nguồn.
+12. Kiểm tra cập nhật đúng phần thay đổi.
+
+Không được chỉ mô phỏng bằng mảng JavaScript rồi báo đã kiểm chứng khả năng phục hồi của ứng dụng thật.
+
+---------------------------------------------------------------
+R05 — HOÀN THIỆN DỊCH VĂN BẢN VÀ TIỂU THUYẾT
+---------------------------------------------------------------
+
+Tích hợp thực tế buildContext() hoặc cơ chế tương đương vào luồng dịch đang hoạt động.
+
+Kiểm tra:
+
+src/views/TranslateView.tsx
+src/app/api/translate/text/route.ts
+src/app/api/translation/translate/[chapterId]/route.ts
+src/lib/story-context.ts
+src/lib/translation-quality.ts
+src/lib/chapter-translation-cache.ts
+
+Hoàn thiện:
+
+- Từ điển riêng từng tác phẩm.
+- Tên nhân vật.
+- Biệt danh.
+- Địa danh.
+- Tông môn.
+- Vũ khí.
+- Cảnh giới.
+- Danh xưng.
+- Quan hệ nhân vật.
+- Đại từ xưng hô.
+- Ngữ cảnh chương trước.
+- Ngữ cảnh đoạn trước.
+- Phong cách dịch.
+- Bản dịch đã chỉnh sửa.
+- Phân biệt sổ cá nhân và từ điển chung.
+- Phát hiện thiếu đoạn.
+- Phát hiện lặp đoạn.
+- Phát hiện sai số liệu.
+- Phát hiện sai câu phủ định.
+- Phát hiện nội dung chưa dịch.
+- Phát hiện AI tự thêm tình tiết.
+- Chỉ dịch lại phần lỗi.
+
+Đảm bảo không sử dụng nội dung tương lai làm lộ tình tiết khi dịch chương trước.
+
+Kiểm tra fast mode, AI mode và fallback.
+
+Ghi provider thực tế cho từng đoạn.
+
+Không khai báo AI dịch nếu thực tế đang dùng NMT hoặc trả lại nguyên văn.
+
+---------------------------------------------------------------
+R06 — THỰC NGHIỆM DỊCH TIỂU THUYẾT
+---------------------------------------------------------------
+
+Chuẩn bị bộ dữ liệu QA hợp lệ.
+
+- 10 chương liên tiếp cùng một tác phẩm.
+- Mẫu Trung → Việt.
+- Mẫu Nhật → Việt.
+- Mẫu Hàn → Việt.
+- Mẫu Anh → Việt.
+
+Có tên riêng, hội thoại, thành ngữ, quan hệ, đại từ, số liệu và những tình huống khó.
+
+Thiết kế phép thử A/B:
+
+A. Model hiện tại không bổ sung ngữ cảnh mới.
+B. Cùng model với bộ nhớ và ngữ cảnh tác phẩm.
+
+Giữ các thông số còn lại tương đương.
+
+Đo:
+
+- Ký tự mỗi giây.
+- Thời gian trung bình mỗi chương.
+- Thời gian nhận đoạn đầu.
+- Tỷ lệ thuật ngữ đúng.
+- Tỷ lệ thiếu đoạn.
+- Tỷ lệ lặp đoạn.
+- Tỷ lệ sai xưng hô.
+- Tỷ lệ lỗi provider.
+- Số lần fallback.
+- Cache hit.
+- RAM và VRAM.
+
+Tạo tài liệu so sánh song ngữ để người thật có thể chấm mù.
+
+Có thể sử dụng AI để hỗ trợ rà soát, nhưng không tự ghi điểm chấm người thật khi chưa có người đánh giá.
+
+Nếu chưa thể chấm người thật, vẫn phải hoàn thành phần chạy dịch, lưu sản phẩm và chuẩn bị phiếu đánh giá.
+
+Không được trì hoãn toàn bộ thử nghiệm chỉ vì thiếu người chấm.
+
+---------------------------------------------------------------
+R07 — HOÀN THIỆN DỊCH MANGA VÀ OCR
+---------------------------------------------------------------
+
+Kiểm tra toàn bộ luồng:
+
+- scan-page.
+- scan-batch.
+- dịch manga nhiều trang.
+- dịch bóng thoại Studio.
+- dịch lại trang.
+- dịch trước chương.
+- cache ảnh dịch.
+
+Tích hợp thống nhất cơ chế kiểm tra độ đầy đủ.
+
+Bắt buộc xử lý:
+
+- OCR tiếng Nhật dọc.
+- OCR tiếng Trung.
+- OCR tiếng Hàn.
+- Tiếng Anh.
+- Bóng thoại.
+- Độc thoại.
+- Lời dẫn.
+- Chữ hiệu ứng SFX.
+- Chữ ngoài bóng thoại.
+- Bong bóng không có chữ.
+- Trang không có hội thoại.
+- Chữ trên nền phức tạp.
+- Thứ tự đọc manga.
+- Thứ tự đọc webtoon.
+
+Bảo toàn:
+
+- Ảnh gốc.
+- Vùng chữ.
+- OCR nguyên bản.
+- OCR được sửa.
+- Bản dịch.
+- Bản dịch được sửa.
+- Mask.
+- Thứ tự đọc.
+- Phiên bản.
+
+Khi dịch lại, mặc định lấy nguyên văn hoặc OCR nguồn đã được sửa và duyệt.
+
+Không tự động dịch chồng qua bản dịch trung gian.
+
+Tình huống bắt buộc:
+
+Trang có 5 bóng thoại, dịch được 3 bóng.
+
+Kết quả phải là PARTIAL.
+
+UI hiển thị 3/5.
+
+Hai bóng lỗi được đánh dấu.
+
+Cho phép thử lại riêng hai bóng lỗi.
+
+Giữ nguyên ba bóng đã duyệt.
+
+Không lưu cache hoàn chỉnh khi vẫn thiếu nội dung.
+
+---------------------------------------------------------------
+R08 — THỰC NGHIỆM 30 TRANG MANGA THẬT
+---------------------------------------------------------------
+
+Thực hiện pipeline OCR, Translation, Inpainting và Typesetting trên 30 trang ảnh thực có quyền sử dụng.
+
+- 10 trang tiếng Nhật.
+- 10 trang tiếng Trung.
+- 10 trang tiếng Hàn.
+
+Có đủ:
+
+- Trang trắng đen.
+- Trang màu.
+- Chữ dọc.
+- Chữ ngang.
+- Trang nhiều thoại.
+- Trang không thoại.
+- SFX.
+- Chữ đè lên nhân vật.
+- Nền phức tạp.
+- Webtoon dài.
+
+Dùng AI Service thực tế trong môi trường QA cô lập.
+
+Với từng trang lưu:
+
+1. Ảnh gốc.
+2. Ảnh đánh dấu vùng detection.
+3. Kết quả OCR.
+4. Bản dịch.
+5. Mask.
+6. Ảnh sau phục hồi.
+7. Ảnh sau dàn chữ.
+8. Báo cáo lỗi.
+9. Thời gian từng bước.
+
+Tạo trang compare.html để so sánh trực quan nếu phù hợp.
+
+Đo:
+
+- Tỷ lệ phát hiện vùng chữ.
+- Tỷ lệ bỏ sót.
+- CER.
+- Thứ tự đọc.
+- Tỷ lệ tràn chữ.
+- Tỷ lệ mất nét nền.
+- Tỷ lệ bóng thoại được dịch.
+- Thời gian mỗi trang.
+- Thời gian cả lô.
+- GPU và RAM peak.
+
+Mục tiêu đề xuất:
+
+- CER chữ in rõ ≤ 5%.
+- Ít nhất 98% vùng cần dịch có bản dịch đạt.
+- Không báo trang hoàn thành khi còn bóng lỗi.
+- Không tràn chữ trong bản đã duyệt.
+
+Nếu không đủ nguồn ảnh thực hợp lệ, ghi rõ số lượng hiện có, chạy phần khả thi, chuẩn bị công cụ bổ sung mẫu và đánh dấu phần thiếu BLOCKED.
+
+Không dùng ảnh giả lập để thay thế kết quả 30 trang thật.
+
+---------------------------------------------------------------
+R09 — HOÀN THIỆN AUDIO VÀ PHÂN VAI
+---------------------------------------------------------------
+
+Kiểm tra:
+
+src/lib/audio-segment.ts
+src/lib/audio-emotion.ts
+src/app/api/translation/audio/[chapterId]/route.ts
+src/context/GlobalAudioContext.tsx
+src/components/GlobalAudioHost.tsx
+src/components/AudioPlayer.tsx
+src/views/ChapterReadView.tsx
+ai-service/tts_engine.py
+
+Tích hợp thực tế:
+
+resolveVoice()
+resumeAt()
+
+Hoặc cơ chế hiện có tương đương được chứng minh hiệu quả.
+
+Khắc phục trường hợp hai nhân vật nam đều dùng cùng một giọng vì chỉ dựa vào giới tính.
+
+Thiết kế phân vai theo:
+
+- Story ID.
+- Character ID.
+- Speaker ID.
+- Voice ID.
+- Voice configuration version.
+
+Mỗi nhân vật có thể được gán một giọng riêng từ những giọng được phép sử dụng.
+
+Hỗ trợ:
+
+- Người dẫn chuyện.
+- Nhân vật nam.
+- Nhân vật nữ.
+- Hai nhân vật cùng giới tính.
+- Độc thoại nội tâm.
+- Câu chưa xác định người nói.
+- Từ điển phát âm.
+- Tên riêng.
+- Số La Mã.
+- Ngày tháng.
+- Đơn vị đo.
+- Cảm xúc phù hợp model.
+- Tốc độ đọc.
+- Ngắt nghỉ.
+- Chuyển chương.
+- Hẹn giờ ngủ.
+- Nghe tiếp.
+- Tô sáng văn bản.
+- Tua đến câu.
+- Prefetch có kiểm soát.
+- Khôi phục khi mất mạng.
+- Cache theo nội dung và cấu hình thực đọc.
+
+Khi sửa một câu, chỉ tạo lại phần audio thực sự bị ảnh hưởng.
+
+Không đọc sai phiên bản bản dịch.
+
+---------------------------------------------------------------
+R10 — THỰC NGHIỆM AUDIO 60 PHÚT
+---------------------------------------------------------------
+
+Thực hiện thử nghiệm Audio thực tế trên phiên bản QA.
+
+Phải tạo Audio thật bằng TTS.
+
+Phải phát qua trình duyệt thật.
+
+Thời gian phát liên tục tối thiểu 60 phút với ít nhất hai lần chuyển chương.
+
+Ghi checkpoint và telemetry theo từng đoạn.
+
+Kiểm tra:
+
+- Thời gian bắt đầu phát.
+- Thời gian tạo audio.
+- Real-time factor.
+- Khoảng trống giữa đoạn.
+- Độ lệch tô sáng.
+- Số câu bỏ sót.
+- Số câu bị lặp.
+- Sai người nói.
+- Sai giọng.
+- Lỗi phát âm.
+- Lỗi cache.
+- Mức sử dụng CPU, RAM và GPU.
+
+Thử các trường hợp:
+
+1. Pause và Resume.
+2. Tua.
+3. Chuyển tốc độ.
+4. Chuyển chương.
+5. Tải lại trang.
+6. Ngắt kết nối QA có kiểm soát.
+7. Thay đổi bản dịch.
+8. Thay đổi giọng.
+9. Khôi phục đúng đoạn đang nghe.
+
+Nếu không thể nghe và đánh giá chủ quan, vẫn chạy kiểm thử phát 60 phút thật, ghi telemetry và lưu Audio để người dùng nghe đánh giá.
+
+Phân biệt rõ:
+
+- TTS đã tạo file.
+- Trình duyệt đã phát.
+- Người thật đã nghe và đánh giá.
+
+Không được gộp ba điều này thành một kết quả PASS.
+
+---------------------------------------------------------------
+R11 — HOÀN THIỆN CHARACTER DESIGN STUDIO
+---------------------------------------------------------------
+
+Đây là một trong những nhiệm vụ quan trọng nhất.
+
+Đọc và kiểm tra:
+
+src/components/studio/CharacterForgePanel.tsx
+src/lib/studio/character-state.ts
+src/lib/studio/panel-cast.ts
+src/lib/studio/chapter-beat-planner.ts
+src/lib/studio/chapter-production.ts
+prisma/schema.prisma
+
+Tích hợp stateAt() hoặc cơ chế tương đương vào hệ thống sản xuất.
+
+Xây dựng hồ sơ nhân vật có cấu trúc rõ ràng.
+
+Nhóm 1 — Nhận diện cố định:
+
+- ID.
+- Tên.
+- Biệt danh.
+- Tuổi.
+- Khuôn mặt.
+- Đặc điểm nhận dạng.
+- Màu mắt.
+- Kiểu tóc.
+- Màu tóc.
+- Dáng người.
+- Tỷ lệ cơ thể.
+
+Nhóm 2 — Thay đổi theo diễn biến:
+
+- Trang phục.
+- Vũ khí.
+- Phụ kiện.
+- Thương tích.
+- Tuổi tác.
+- Năng lực.
+- Quan hệ.
+- Trạng thái hiện tại.
+
+Nhóm 3 — Thay đổi theo cảnh:
+
+- Biểu cảm.
+- Tư thế.
+- Hướng nhìn.
+- Hành động.
+- Vị trí.
+- Ánh sáng.
+
+Hỗ trợ xây dựng Character Sheet:
+
+- Chính diện.
+- Góc nghiêng 45 độ.
+- Góc nghiêng 90 độ.
+- Toàn thân.
+- Phía sau.
+- Biểu cảm.
+- Trang phục.
+- Vũ khí.
+
+Tạo theo nhu cầu để tiết kiệm GPU.
+
+Người dùng phải có khả năng:
+
+- Chọn phương án tạo hình.
+- Chỉnh sửa.
+- Khóa nhận diện.
+- Lưu phiên bản.
+- Tạo trang phục mới.
+- Xem lịch sử.
+- Khôi phục.
+- Áp dụng vào chương cụ thể.
+- Xem trước khung hình bị ảnh hưởng.
+
+Không được chỉ lưu dữ liệu nhân vật mà không đưa vào payload render.
+
+---------------------------------------------------------------
+R12 — HOÀN THIỆN STORY MEMORY VÀ LOGIC CHƯƠNG
+---------------------------------------------------------------
+
+Xây dựng hoặc hoàn thiện cơ chế dùng chung cho:
+
+- Thế giới truyện.
+- Nhân vật.
+- Địa điểm.
+- Vật phẩm.
+- Quan hệ.
+- Hệ thống sức mạnh.
+- Cốt truyện.
+- Arc.
+- Chương.
+- Dòng thời gian.
+- Sự kiện.
+- Những tình tiết chưa giải quyết.
+
+Mỗi chương phải có:
+
+- Trạng thái đầu chương.
+- Danh sách sự kiện.
+- Nhân vật tham gia.
+- Địa điểm.
+- Mâu thuẫn.
+- Cao trào.
+- Kết quả.
+- Trạng thái cuối chương.
+- Dữ liệu chuyển tiếp chương sau.
+
+Áp dụng cơ chế kế thừa trạng thái.
+
+Thử nghiệm bắt buộc:
+
+Chương 1:
+An mặc áo vàng, hai mắt hổ phách, giữ vé đồng.
+Minh chỉ nói qua radio.
+
+Chương 2:
+An trao vé cho Minh.
+An bị thương cổ tay trái.
+
+Chương 3:
+Minh giữ vé.
+An vẫn băng tay trái.
+
+Cảnh hồi tưởng:
+An chưa bị thương.
+
+Cảnh không có người:
+Không đưa ảnh tham chiếu nhân vật vào.
+
+Cảnh hai người ôm:
+Không trộn màu mắt, quần áo và nhận diện.
+
+Khi thay đổi một sự kiện quá khứ, hiển thị những sự kiện và khung hình bị ảnh hưởng.
+
+Không tự động ghi đè sản phẩm đã duyệt.
+
+---------------------------------------------------------------
+R13 — CHUYỂN THỂ TIỂU THUYẾT VÀ STORYBOARD
+---------------------------------------------------------------
+
+Hoàn thiện toàn bộ quy trình:
+
+Tiểu thuyết
+→ Phân tích chương
+→ Sự kiện
+→ Nhịp truyện
+→ Phân cảnh
+→ Bố cục trang
+→ Khung hình
+→ Tư thế
+→ Lời thoại
+→ Render
+→ Kiểm duyệt
+→ Xuất bản.
+
+Kiểm tra:
+
+src/lib/studio/frame-plan.ts
+src/lib/studio/panel-direction.ts
+src/lib/studio/panel-rhythm.ts
+src/lib/studio/panel-quality.ts
+src/lib/studio/panel-review.ts
+src/lib/studio/page-plan.ts
+src/lib/studio/chapter-execution.ts
+src/lib/studio/chapter-worker.ts
+src/components/studio/NovelToComicPanel.tsx
+src/app/api/studio/novel-to-comic/analyze/route.ts
+src/app/api/studio/novel-to-comic/render-panel/route.ts
+
+Tích hợp thực tế:
+
+buildFramePlan()
+planShot()
+suggestRhythm()
+inspectPanel()
+
+Bảo đảm mỗi khung hình có:
+
+- Source segment IDs.
+- Chapter ID.
+- Scene ID.
+- Page ID.
+- Panel ID.
+- Character IDs.
+- Nhân vật xuất hiện.
+- Nhân vật chỉ nói ngoài khung.
+- Reference IDs.
+- Outfit version.
+- Location ID.
+- Timeline event.
+- Camera.
+- Action.
+- Emotion.
+- Dialogue.
+- Revision.
+
+Không chia trang máy móc chỉ theo số lượng ký tự.
+
+Phân tích sự kiện toàn chương trước khi chia trang.
+
+Không bỏ sót cao trào.
+
+Không thêm tình tiết ngoài nguyên tác khi người dùng chọn bám sát nguyên tác.
+
+Cho phép người dùng xem storyboard trước khi render.
+
+Hỗ trợ:
+
+- Sửa từng cảnh.
+- Thêm, xóa và sắp xếp khung nháp.
+- Chọn góc máy.
+- Thay đổi biểu cảm.
+- Khóa bố cục.
+- Tạo lại một khung.
+- Khôi phục phiên bản.
+- Tiếp tục từ trang bị lỗi.
+
+Phải bảo đảm luồng tạo trực tiếp từ UI và luồng sản xuất nền sử dụng cùng hợp đồng dữ liệu phù hợp.
+
+---------------------------------------------------------------
+R14 — TỐI ƯU MODEL AI, TỐC ĐỘ VÀ CHẤT LƯỢNG HÌNH ẢNH
+---------------------------------------------------------------
+
+Đây là gói đặc biệt quan trọng.
+
+Không chấp nhận kết luận tối ưu chỉ dựa vào việc đổi một giá trị cấu hình.
+
+Kiểm tra toàn bộ:
+
+- Animagine XL hiện tại.
+- SDXL pipeline.
+- Scheduler.
+- Số bước suy luận.
+- IP-Adapter.
+- Face Detailer.
+- Prompt encoding.
+- Model loading.
+- Model unloading.
+- CPU offload.
+- VRAM.
+- Caching.
+- Regional conditioning.
+- Xử lý nhiều nhân vật.
+- Chuyển đổi Ollama và SDXL.
+- Thời gian nghỉ nhiệt.
+- Xử lý ảnh sau render.
+
+Kiểm tra điều kiện unloadAfter=false đã thực sự được áp dụng tới renderer chưa.
+
+Đọc mã nguồn thực tế tại GPU renderer khi được phép.
+
+Xác định nguyên nhân reload model khi thay đổi cấu hình tham chiếu.
+
+Đo riêng từng công đoạn.
+
+Thử nghiệm những phương án phù hợp với model và tài nguyên hiện có:
+
+- Giảm số bước suy luận có đối chứng.
+- Scheduler khác.
+- Tối ưu prompt trong giới hạn token thực tế.
+- Điều chỉnh ảnh tham chiếu.
+- Cấu hình theo loại cảnh.
+- Face Detailer chọn lọc.
+- Tái sử dụng dữ liệu đã tính hợp lệ.
+- Tái sử dụng bối cảnh khi phù hợp.
+- Chỉnh sửa cục bộ.
+- Điều khiển tư thế.
+- Các model tăng tốc tương thích nếu đã có và được phép.
+
+Không tự ý tải model dung lượng lớn.
+Không tự ý thêm dịch vụ trả phí.
+Không thay model chỉ dựa trên thông tin quảng cáo.
+
+Mỗi phép thử thay đổi một biến chính.
+
+Sử dụng cùng prompt, seed, kích thước và điều kiện kiểm thử tương đương.
+
+So sánh A/B và B/A.
+
+Tách cold start, warm start và cache hit.
+
+Đo chất lượng cùng tốc độ.
+
+Chỉ giữ thay đổi có lợi ích đo được và không làm giảm chất lượng bắt buộc.
+
+---------------------------------------------------------------
+R15 — BENCHMARK 50 CẢNH GPU THỰC TẾ
+---------------------------------------------------------------
+
+Không được tiếp tục đánh dấu DEFERRED rồi báo gói đã hoàn thành.
+
+Chạy 6 cảnh khó trước để phát hiện lỗi:
+
+1. An cầm vé.
+2. Minh nói qua radio.
+3. Đồng hồ nhà ga.
+4. An trao vé cho Minh.
+5. Hai nhân vật ôm nhau.
+6. Cảnh hồi tưởng.
+
+Sau khi bảo đảm an toàn tài nguyên, thực hiện bộ 50 cảnh chuẩn:
+
+- 8 cảnh nhiều góc khuôn mặt.
+- 6 cảnh biểu cảm.
+- 5 cảnh toàn thân.
+- 8 cảnh hai người hội thoại.
+- 5 cảnh hai người tương tác.
+- 4 cảnh ba nhân vật.
+- 5 cảnh hành động.
+- 5 cảnh phong cảnh hoặc đồ vật.
+- 4 cảnh thay đổi trang phục.
+
+Tổng 50 cảnh.
+
+Chia 40 cảnh phát triển và 10 cảnh kiểm tra giữ lại.
+
+Không dùng 10 cảnh giữ lại để tinh chỉnh cấu hình.
+
+Với mỗi ảnh lưu:
+
+- ID cảnh.
+- Seed.
+- Prompt đầu vào.
+- Prompt hiệu lực sau xử lý.
+- Model.
+- Scheduler.
+- Steps.
+- CFG.
+- Kích thước.
+- Reference IDs.
+- Cấu hình IP-Adapter.
+- Face Detailer.
+- Thời gian render.
+- RAM.
+- VRAM.
+- Nhiệt độ.
+- Số lần thử lại.
+- Lý do bị loại.
+- Đường dẫn ảnh.
+
+Lưu checkpoint ngay sau từng khung thành công hoặc thất bại.
+
+Nếu hết hạn mức ở ảnh thứ 23, AI tiếp theo có thể kiểm tra 23 kết quả và tiếp tục từ ảnh còn thiếu.
+
+Không tạo lại ảnh đã hợp lệ nếu cấu hình không thay đổi.
+
+Tạo trang HTML so sánh ảnh tham chiếu, ảnh gốc, ảnh cải tiến và ảnh cuối.
+
+Chấm các tiêu chí:
+
+- Đúng danh tính.
+- Đúng màu mắt.
+- Đúng màu tóc.
+- Đúng trang phục.
+- Đúng giới tính và đặc điểm nhận dạng.
+- Đúng số người.
+- Đúng hành động.
+- Đúng bối cảnh.
+- Giải phẫu.
+- Bàn tay.
+- Bố cục.
+- Độ sắc nét.
+- Tính nhất quán giữa các khung.
+- Chất lượng sử dụng được.
+
+Mục tiêu đề xuất:
+
+- Nhận diện ≥90%.
+- Trang phục ≥90%.
+- Đúng số người ≥95%.
+- Đúng hành động ≥80%.
+- Khung sử dụng được ngay ≥75%.
+- Trung bình ≤15 giây/khung đạt.
+- Mục tiêu tốt hơn ≤10 giây/khung đạt.
+- OOM = 0.
+
+Nếu chưa đạt thì ghi rõ thiếu bao nhiêu, nguyên nhân và phương án tối ưu tiếp theo.
+
+Không loại các ảnh xấu khỏi mẫu số để làm đẹp số liệu.
+
+Không tự khai báo đã được người thật chấm nếu chưa có đánh giá người thật.
+
+---------------------------------------------------------------
+R16 — SẢN XUẤT MỘT BỘ TRUYỆN THỰC NGHIỆM HOÀN CHỈNH
+---------------------------------------------------------------
+
+Sử dụng tác phẩm QA mới, không sửa tác phẩm demo hiện có.
+
+Quy mô:
+
+- 3 chương liên tục.
+- 5 nhân vật.
+- 3 địa điểm.
+- Khoảng 45 trang.
+- Khoảng 90 khung hình.
+
+Phải tạo thông qua luồng sản phẩm thực tế.
+
+Không viết một script riêng dựng toàn bộ truyện rồi bỏ qua những chức năng mà người dùng phải sử dụng.
+
+Có thể dùng automation để thao tác UI hoặc gọi API sản phẩm thực tế.
+
+Yêu cầu:
+
+- Có nguyên tác.
+- Có hồ sơ nhân vật.
+- Có Character Sheet.
+- Có địa điểm.
+- Có timeline.
+- Có kịch bản.
+- Có storyboard.
+- Có đối thoại.
+- Có cảnh hành động.
+- Có cảnh nhiều nhân vật.
+- Có cảnh không người.
+- Có thay đổi trạng thái nhân vật.
+- Có hồi tưởng.
+- Có cao trào.
+- Có sự liên kết giữa các chương.
+- Có trang truyện hoàn chỉnh mở được trên web QA.
+
+Thử dừng giữa chương rồi tiếp tục.
+
+Kiểm tra không mất trang, không trùng trang và không tạo lại khung đã duyệt.
+
+Thử sửa riêng một khung và hoàn tác.
+
+Thử thay đổi một lời thoại.
+
+Thử thay đổi một thuộc tính nhân vật.
+
+Thử chuyển thể lại một cảnh.
+
+Đo riêng:
+
+- Thời gian tạo hồ sơ.
+- Thời gian lập kịch bản.
+- Thời gian phân cảnh.
+- Thời gian trang đầu.
+- Thời gian render.
+- Thời gian tạo một chương.
+- Thời gian sửa ảnh lỗi.
+- Tổng thời gian sản xuất.
+- Tỷ lệ ảnh sử dụng được.
+- Tỷ lệ phải render lại.
+- RAM và VRAM đỉnh.
+
+Lưu sản phẩm trong môi trường QA và cung cấp đường dẫn xem cho người dùng.
+
+Không công khai lên production khi chưa được phép.
+
+---------------------------------------------------------------
+R17 — KIỂM THỬ TOÀN HỆ THỐNG VÀ TRẢI NGHIỆM
+---------------------------------------------------------------
+
+Kiểm tra toàn bộ luồng người dùng:
+
+- Đăng nhập.
+- Thư viện.
+- Tìm kiếm.
+- Đọc truyện tranh.
+- Đọc tiểu thuyết.
+- Dịch văn bản.
+- Dịch truyện.
+- Audio.
+- Scanner.
+- Creative Studio.
+- Quản lý tác phẩm.
+- Character Forge.
+- Chuyển thể.
+- Biên tập.
+- Quản trị.
+
+Kiểm thử bằng Chromium thật:
+
+Desktop 1440x900.
+Tablet 768x1024.
+Mobile 390x844.
+
+Kiểm tra cả Light và Dark.
+
+Không chỉ mở URL và kiểm tra HTTP 200.
+
+Phải thực hiện các hành động nghiệp vụ thật:
+
+- Bấm nút.
+- Nhập liệu.
+- Lưu.
+- Chỉnh sửa.
+- Tạo dữ liệu QA.
+- Dịch.
+- Phát audio.
+- Tạo nhân vật.
+- Duyệt storyboard.
+- Render.
+- Dừng.
+- Tiếp tục.
+- Tải lại trang.
+- Khôi phục.
+
+Kiểm tra:
+
+- Console errors.
+- Network failures.
+- Nút không hoạt động.
+- Modal.
+- Overflow.
+- Layout shift.
+- Trạng thái loading.
+- Trạng thái lỗi.
+- Thông báo.
+- Accessibility.
+- Keyboard navigation.
+- Phục hồi vị trí đọc.
+- Chuyển chương.
+- Chuyển tab.
+- Cache stale.
+
+Nếu có điều kiện, lưu screenshot trước và sau theo từng luồng.
+
+Kiểm tra điều phối tài nguyên khi:
+
+- Đang nghe Audio.
+- Người dùng yêu cầu dịch trang.
+- Studio có công việc render nền.
+- Scanner đang nhập dữ liệu.
+
+GPU không được chạy đồng thời nhiều tác vụ nặng.
+
+Kiểm thử thêm:
+
+- Mất kết nối.
+- Restart worker.
+- AI Service không phản hồi.
+- Model bị thiếu.
+- Đổi cấu hình.
+- Thao tác trùng.
+- Hai tab cùng chỉnh sửa.
+- Cache lỗi.
+- Khôi phục dữ liệu QA từ bản sao.
+
+---------------------------------------------------------------
+R18 — NGHIỆM THU CUỐI CÙNG
+---------------------------------------------------------------
+
+Rà soát lại toàn bộ:
+
+- 90 bước V43.
+- Toàn bộ gói R00–R18.
+- Các báo cáo phát hiện lỗi.
+- Các file đã thay đổi.
+- Các test chống hồi quy.
+- Bằng chứng sản phẩm thực tế.
+- Các chỉ số trước và sau.
+- Tình trạng database.
+- Tình trạng GPU.
+- Những giới hạn còn tồn tại.
+
+Chạy đầy đủ các cổng:
+
+- TypeScript.
+- Vitest.
+- Python py_compile.
+- Python unittest.
+- ESLint.
+- Next.js production build.
+- E2E Chromium.
+- Kiểm thử nghiệp vụ thật.
+- Kiểm tra AI thật.
+- Kiểm tra Git diff.
+- Kiểm tra dữ liệu được bảo vệ.
+- Kiểm tra tiến trình QA.
+
+Tạo:
+
+docs/qa/v43_1/RELEASE.md
+
+docs/BAO_CAO_NGHIEM_THU_LUMINA_V43_1.md
+
+Báo cáo cuối cùng phải có ma trận:
+
+| Chức năng | Trước | Sau | Bằng chứng | Trạng thái |
+
+Sử dụng các trạng thái:
+
+PASS
+FAIL
+BLOCKED
+NOT_RUN
+PENDING_HUMAN_REVIEW
+
+Chỉ cho phép GO khi:
+
+1. Tất cả cổng kỹ thuật bắt buộc đạt.
+2. Không còn lỗi P0/P1 chưa xử lý.
+3. Có bằng chứng tích hợp runtime.
+4. Có sản phẩm AI thực tế theo yêu cầu.
+5. Không có mất dữ liệu.
+6. Không có kết quả giả định được dùng thay kết quả thật.
+7. Các tiêu chí chất lượng bắt buộc được đáp ứng.
+8. Các đánh giá cần người thật đã được thực hiện.
+9. Các tác phẩm được bảo vệ không bị ảnh hưởng.
+10. Đã hoàn thành phương án phục hồi.
+
+Nếu còn thiếu bất kỳ điều kiện bắt buộc nào, giữ NO-GO và liệt kê chính xác việc còn lại.
+
+Không tự deploy production.
+
+================================================================
+PHẦN 7. QUY TẮC KIỂM THỬ CHO TỪNG GÓI
+================================================================
+
+Mỗi gói thực hiện theo quy trình:
+
+1. Đọc mã nguồn liên quan.
+2. Ghi checkpoint bắt đầu.
+3. Tái hiện vấn đề.
+4. Đo baseline.
+5. Viết test chống hồi quy.
+6. Chứng minh test phát hiện được lỗi.
+7. Triển khai sửa đổi.
+8. Chạy test riêng.
+9. Chạy test tích hợp.
+10. Kiểm thử luồng sản phẩm.
+11. Benchmark lại khi có liên quan.
+12. So sánh trước và sau.
+13. Kiểm tra tác dụng phụ.
+14. Chạy đầy đủ cổng bắt buộc theo AGENTS.md.
+15. Lưu báo cáo và artifact.
+16. Điều chỉnh checklist.
+17. Cập nhật nhật ký bàn giao.
+18. Chuyển sang gói tiếp theo nếu đủ điều kiện.
+
+Không tự ý bỏ test.
+
+Không sửa test theo hướng giảm tiêu chuẩn.
+
+Không hardcode kết quả mong muốn vào mã nghiệm thu.
+
+Không vô hiệu hóa kiểm tra lỗi.
+
+Không dùng một test đơn vị làm bằng chứng duy nhất cho một chức năng xuyên nhiều dịch vụ.
+
+Không dùng dữ liệu V42 để khẳng định chất lượng V43.1.
+
+================================================================
+PHẦN 8. CƠ CHẾ CHECKPOINT CHỐNG HẾT HẠN MỨC
+================================================================
+
+Đây là yêu cầu bắt buộc có mức ưu tiên cao.
+
+Quá trình V43.1 có thể kéo dài nhiều phiên, nhiều ngày và nhiều AI Agent.
+
+Không được phụ thuộc vào bộ nhớ cuộc trò chuyện.
+
+BẮT BUỘC duy trì:
+
+docs/KE_HOACH_HOAN_THIEN_LUMINA_V43_1.md
+
+docs/TIEN_DO_LUMINA_V43_1.md
+
+docs/NHAT_KY_BAN_GIAO_LUMINA_V43_1.md
+
+docs/MA_TRAN_TICH_HOP_THUC_TE_V43_1.md
+
+docs/qa/v43_1/<runId>/<package>/
+
+Trong mỗi thư mục gói, lưu phù hợp:
+
+- manifest.json
+- events.ndjson
+- gates.json
+- findings.md
+- handoff.md
+- benchmark.json
+- artifacts.json
+- checkpoint.json
+
+Mỗi checkpoint.json tối thiểu có:
+
+{
+  "version": "43.1",
+  "runId": "",
+  "agent": "",
+  "updatedAt": "",
+  "gitHead": "",
+  "sourceHash": "",
+  "package": "",
+  "step": "",
+  "status": "",
+  "lastCompletedStep": "",
+  "currentAction": "",
+  "nextAction": "",
+  "nextCommand": "",
+  "filesModified": [],
+  "completedItems": [],
+  "failedItems": [],
+  "pendingItems": [],
+  "runningProcesses": [],
+  "artifacts": [],
+  "blockers": [],
+  "verification": {}
+}
+
+Điền giá trị thực tế, không để dữ liệu giả.
+
+Ghi checkpoint:
+
+- Trước khi bắt đầu mỗi gói.
+- Trước mỗi bước quan trọng.
+- Sau mỗi bước hoàn thành.
+- Sau mỗi lần sửa lỗi.
+- Trước và sau khi chạy test.
+- Trước và sau khi build.
+- Trước và sau khi benchmark.
+- Sau mỗi ảnh GPU.
+- Sau mỗi trang OCR.
+- Sau mỗi chương dịch.
+- Sau mỗi đoạn audio có thể phục hồi.
+- Định kỳ trong quá trình chạy tác vụ dài.
+- Trước khi kết thúc phiên.
+
+Đối với tác vụ dài:
+
+- Sử dụng cơ chế resume theo item ID.
+- Ghi kết quả từng phần ngay khi hoàn thành.
+- Ghi cấu hình và hash dữ liệu.
+- Ghi PID, thời gian bắt đầu và vị trí log.
+- Kiểm tra tiến trình còn sống trước khi khởi động lại.
+- Không chạy hai lần cùng một tác vụ.
+- Chỉ công nhận artifact còn nguyên vẹn, đúng cấu hình và đúng phiên bản.
+- Nếu có thể, ghi checkpoint thông qua file tạm rồi thay thế an toàn để tránh file JSON bị ghi dở.
+
+Ví dụ:
+
+Nếu render hoàn thành 31/50 ảnh rồi hết hạn mức:
+
+AI tiếp theo đọc checkpoint.
+Xác minh 31 ảnh đã có.
+Kiểm tra model và cấu hình.
+Xác minh không còn worker cũ đang render.
+Tiếp tục từ ảnh còn thiếu.
+
+Nếu Audio đã phát 38/60 phút rồi phiên AI bị gián đoạn:
+
+Kiểm tra player và telemetry còn chạy hay không.
+Nếu vẫn chạy, tiếp tục thu thập số liệu.
+Nếu đã dừng, giữ kết quả từng phần.
+Đánh giá lại điều kiện nghe liên tục trước khi quyết định có cần chạy lại phép thử 60 phút.
+
+Không tự cộng các đoạn bị gián đoạn để báo đã hoàn thành yêu cầu phát liên tục 60 phút.
+
+================================================================
+PHẦN 9. CẤU TRÚC TIẾN ĐỘ BÀN GIAO
+================================================================
+
+File docs/TIEN_DO_LUMINA_V43_1.md phải chứa:
+
+# TIẾN ĐỘ LUMINA V43.1
+
+## Vị trí tiếp tục ngay
+
+- Ngày giờ cập nhật.
+- Agent.
+- Run ID.
+- Git HEAD.
+- Source hash.
+- Gói hiện tại.
+- Bước hiện tại.
+- Bước hoàn thành gần nhất.
+- Việc đang dang dở.
+- File cần mở.
+- Hàm cần kiểm tra.
+- Lệnh cần chạy.
+- Hành động tiếp theo.
+- Điều kiện chuyển bước.
+- Lỗi đang chặn.
+
+## Bảng tiến độ R00–R18
+
+| Gói | Nội dung | Trạng thái | Tiến độ | Bằng chứng |
+
+## Checklist gói hiện tại
+
+## Danh sách file đã sửa
+
+## Kết quả kiểm thử
+
+## Kết quả thực nghiệm
+
+## Tình trạng database
+
+## Tình trạng GPU
+
+## Tiến trình đang chạy
+
+## Những phương án đã thử nhưng thất bại
+
+## Vấn đề chưa giải quyết
+
+## Hướng dẫn tiếp quản chính xác
+
+Nhật ký bàn giao phải ghi bổ sung theo thời gian.
+
+Không xóa lịch sử cũ.
+
+Khi AI khác tiếp quản, bắt buộc:
+
+1. Đọc AGENTS.md.
+2. Đọc tiến độ V43.1.
+3. Đọc nhật ký gần nhất.
+4. Đọc checkpoint.json.
+5. Đọc kế hoạch và ma trận tích hợp.
+6. Kiểm tra mã nguồn hiện tại.
+7. Kiểm tra tiến trình đang chạy.
+8. Xác minh artifact.
+9. Đối chiếu điểm dừng.
+10. Tiếp tục từ bước hợp lệ gần nhất.
+
+Không bắt đầu lại từ R00 khi đã có tiến độ thích hợp.
+
+================================================================
+PHẦN 10. QUY TẮC SỬ DỤNG AGENT VÀ SKILLS
+================================================================
+
+Tuân thủ AGENTS.md.
+
+Tự lựa chọn các skill phù hợp với từng giai đoạn:
+
+- executing-plans
+- incremental-implementation
+- systematic-debugging
+- test-driven-development
+- performance-optimization
+- frontend-ui-engineering
+- webapp-testing
+- playwright
+- code-review-and-quality
+- verification-before-completion
+- iterate-until-verified
+
+Nếu sử dụng nhiều Agent:
+
+- Một Agent chính chịu trách nhiệm tích hợp.
+- Có thể giao các Agent phụ kiểm toán độc lập từng phân hệ.
+- Không cho hai Agent sửa cùng file.
+- Không cho hai Agent chạy GPU đồng thời.
+- Không cho nhiều Agent ghi database ngoài điều phối.
+- Không thực hiện song song các gói phụ thuộc nhau.
+- Agent chính phải kiểm chứng lại kết quả của Agent phụ.
+
+Nếu không hỗ trợ multi-agent, triển khai tuần tự.
+
+================================================================
+PHẦN 11. QUY TẮC TỰ CHỦ VÀ QUẢN LÝ HẠN MỨC
+================================================================
+
+Người dùng giao bạn thực hiện toàn bộ V43.1 trong phạm vi quyền hiện có.
+
+Chủ động thực hiện các công việc kỹ thuật thông thường và các phép thử QA được mô tả trong kế hoạch.
+
+Người dùng cho phép chạy các bài kiểm thử AI thực tế, bao gồm các lô GPU dài và Audio 60 phút bằng tài nguyên local hiện có, với điều kiện tuân thủ giới hạn nhiệt độ, VRAM, dữ liệu và môi trường QA.
+
+Không cần hỏi lại về những thao tác thông thường đã được giao.
+
+Không tự ý phát sinh chi phí bên ngoài.
+Không tự ý mua dịch vụ.
+Không tự ý tải model dung lượng lớn.
+Không tự ý triển khai production.
+Không vượt qua giới hạn quyền truy cập của nền tảng.
+
+Không dừng lại sau khi chỉ phân tích hoặc viết kế hoạch.
+
+Không kết thúc phiên ngay sau khi hoàn thành một gói nếu vẫn còn khả năng thực hiện gói tiếp theo.
+
+Khi gặp khó khăn:
+
+- Tìm nguyên nhân.
+- Đọc log.
+- Kiểm tra giả định.
+- Thử giải pháp an toàn.
+- Lưu những phương án đã thất bại.
+- Tiếp tục các phần độc lập được phép.
+
+Nếu chỉ thiếu đánh giá của con người, phải hoàn thành mọi công việc kỹ thuật độc lập còn khả thi, chuẩn bị đầy đủ sản phẩm và phiếu đánh giá.
+
+Không được tự nhận đã hoàn thành phần đánh giá của người thật.
+
+Nếu hết hạn mức hoặc bị ngắt, file checkpoint phải đủ thông tin để Agent khác tiếp tục.
+
+Không hứa hẹn tự hoạt động lại khi nền tảng chưa hỗ trợ.
+
+================================================================
+PHẦN 12. ĐIỀU KIỆN BÁO CÁO HOÀN THÀNH
+================================================================
+
+Không được sử dụng những kết luận sau khi thiếu bằng chứng:
+
+- Hoàn thành 100%.
+- Toàn bộ lỗi đã được xử lý.
+- Không còn lỗi P0/P1.
+- Tốc độ tăng gấp nhiều lần.
+- Nhân vật đã nhất quán.
+- Audio đã tự nhiên.
+- OCR đã chính xác.
+- Hệ thống đã sẵn sàng production.
+
+Báo cáo phải có số đo, mẫu số, điều kiện chạy và đường dẫn bằng chứng.
+
+Mỗi gói báo cáo:
+
+1. Gói vừa thực hiện.
+2. Phát hiện.
+3. Nguyên nhân gốc.
+4. File thay đổi.
+5. Logic tích hợp.
+6. Test hồi quy.
+7. Bằng chứng runtime.
+8. Kết quả trước và sau.
+9. Giới hạn còn lại.
+10. Tình trạng checkpoint.
+11. Bước tiếp theo.
+
+Nếu chưa hoàn thành toàn bộ, ghi rõ tỷ lệ dựa trên số bước đã thực sự nghiệm thu, đồng thời tách riêng mức độ hoàn thiện kỹ thuật và mức độ nghiệm thu sản phẩm.
+
+================================================================
+PHẦN 13. BẮT ĐẦU THỰC HIỆN NGAY
+================================================================
+
+Ngay khi nhận prompt:
+
+1. Đọc toàn bộ tài liệu bắt buộc.
+2. Đọc báo cáo kiểm tra độc lập của Codex.
+3. Xác minh những phát hiện bằng mã nguồn.
+4. Tạo tài liệu kế hoạch V43.1.
+5. Tạo file tiến độ và nhật ký bàn giao.
+6. Tạo ma trận tích hợp.
+7. Ghi checkpoint đầu tiên.
+8. Thực hiện R00.
+9. Tiếp tục tuần tự đến R18.
+10. Thực hiện các phép thử AI thực tế đã được giao.
+11. Kiểm chứng toàn bộ sản phẩm.
+12. Cập nhật tài liệu trước khi kết thúc.
+
+Đừng chỉ trả lời bằng một kế hoạch dự kiến.
+
+Hãy trực tiếp đọc file, kiểm tra, sửa code, tích hợp, chạy thử nghiệm, đánh giá kết quả và lưu bằng chứng.
+
+Mục tiêu cuối cùng là một hệ thống LuminaNovel hoạt động thật, có chất lượng đầu ra được kiểm chứng, có khả năng phục hồi và có thể bàn giao cho kỹ sư khác tiếp tục phát triển.
+
+BẮT ĐẦU NGAY VÀ CHỦ ĐỘNG THỰC HIỆN ĐẾN KHI HOÀN THÀNH TRONG PHẠM VI QUYỀN VÀ HẠN MỨC HIỆN CÓ.

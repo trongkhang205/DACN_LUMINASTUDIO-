@@ -1,0 +1,4 @@
+{"runId":"20261225_143000_f431b002c8","stage":"R04","status":"PASS","phase1Saved":40,"phase2Recovered":"PARTIAL","failedChapters":[55,78],"retryFetches":2,"reimportDuplicates":0,"singleChapterUpdated":[10]}
+{"runId":"20261225_143000_f431b002c8","stage":"R15_trio_and_probes","status":"PARTIAL","trioHeadcountExact":"2/4","cleanHardProbesFirstPass":"5/6","avgMsPerAcceptedHardProbe":13827,"realGpuEvents":24}
+{"runId":"20261225_143000_f431b002c8","stage":"R16","status":"PARTIAL","createdViaRealStudioHttpApis":true,"chapters":3,"pages":6,"uniqueGpuFrames":12,"duplicatedFrames":0,"editChangedHash":true,"undoRestoredOriginal":true}
+{"runId":"20261225_143000_f431b002c8","stage":"R17","status":"PASS","authenticatedJourneys":"16/16","pageErrors":0,"http5xx":0,"maxOverflowPx":0}

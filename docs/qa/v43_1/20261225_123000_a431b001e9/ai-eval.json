@@ -1,0 +1,46 @@
+{
+  "runId": "20261225_123000_a431b001e9",
+  "sourceHash": "1abb610de500213490c2c08b0be6d3a810b0497704b9f2032b0add6dae6f6c45",
+  "isMock": false,
+  "claimType": "real",
+  "realAiEvaluated": false,
+  "status": "BLOCKED",
+  "reason": "Automated real AI runs completed (R06 14/14, R08 5/30 local, R10 8/8 clips Chromium played, R14 8/8 A/B, R15 62/62 GPU frames, R16 3/3 chapters, R17 22/22 Chromium checks), but human blind grading (R06/R10/R15), 25/30 external JA/ZH/KO manga pages (R08), and 60-minute continuous audio wall-clock soak (R10) remain pending.",
+  "scores": [
+    {
+      "metric": "r06_translation_items",
+      "numerator": 14,
+      "denominator": 14
+    },
+    {
+      "metric": "r08_manga_real_pages",
+      "numerator": 5,
+      "denominator": 30
+    },
+    {
+      "metric": "r10_audio_clips_browser_played",
+      "numerator": 8,
+      "denominator": 8
+    },
+    {
+      "metric": "r14_gpu_ab_frames",
+      "numerator": 8,
+      "denominator": 8
+    },
+    {
+      "metric": "r15_studio_gpu_frames",
+      "numerator": 62,
+      "denominator": 62
+    },
+    {
+      "metric": "r16_qa_chapters",
+      "numerator": 3,
+      "denominator": 3
+    },
+    {
+      "metric": "r17_chromium_checks",
+      "numerator": 22,
+      "denominator": 22
+    }
+  ]
+}

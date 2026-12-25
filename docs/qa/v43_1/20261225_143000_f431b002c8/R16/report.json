@@ -1,0 +1,28 @@
+{
+  "runId": "20261225_143000_f431b002c8",
+  "completedAt": "2026-12-25T14:48:30.305Z",
+  "createdViaRealStudioHttpApis": true,
+  "authenticatedEmail": "qa_v43_1_admin@lumina.local",
+  "projectId": "8989a8dc-a811-49dd-b869-df42f7b7be37",
+  "projectTitle": "Sân Ga 00:17 — Studio API QA (20261225_143000_f431b002c8)",
+  "charactersLocked": 5,
+  "locations": [
+    "Sân ga số 4",
+    "Toa tàu số 2",
+    "Cầu sắt sông lũ"
+  ],
+  "chaptersCreated": 3,
+  "pagesCreated": 6,
+  "uniqueRealGpuFramesAttached": 12,
+  "duplicatedFrames": 0,
+  "full45Page90PanelTargetStatus": "PARTIAL_API_VERIFIED_6_PAGES_12_UNIQUE_FRAMES_45P_90F_PENDING_LONG_GPU_RUN",
+  "editUndoObservation": {
+    "hashBeforeEdit": "bda4be31f5e1e4989d5ffc0d99c939af67939d2133c131132269652bfea6d4a0",
+    "hashAfterEdit": "1c149769af5559784c028192fa6428676671409e41574d1ef2a3c22799298d9f",
+    "hashAfterUndo": "43e455551fc0df29e43ccebf474b954edf1baf360509d5b86ac5f23d195c32e4",
+    "undoHttpStatus": 200,
+    "editChangedHash": true,
+    "undoRestoredOriginal": true
+  },
+  "offlineViewerPath": "docs\\qa\\v43_1\\20261225_143000_f431b002c8\\viewer\\index.html"
+}

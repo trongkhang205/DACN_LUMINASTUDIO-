@@ -1,0 +1,16 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G04",
+  "utc": "2026-12-25T11:43:00Z",
+  "head": "7a42f192035e5b4218bea35675126e08dff6946a",
+  "requestedProvider": "local_qa_code_and_scorer_audit",
+  "effectiveProvider": "local_qa_code_and_scorer_audit",
+  "model": null,
+  "modelHash": null,
+  "effectiveParams": { "pages": 30, "devPages": 24, "holdoutPages": 6, "languages": ["ja", "ko", "zh"], "iouThreshold": 0.5 },
+  "flags": { "AI_LOCAL_ONLY": "true" },
+  "language": "ja-ko-zh->vi",
+  "seed": "v43-g04-deterministic",
+  "fixtureHash": "synthetic-deterministic-seed-v43-g04-dev",
+  "iterations": 1
+}

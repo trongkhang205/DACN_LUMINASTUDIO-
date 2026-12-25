@@ -1,0 +1,186 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "completedAt": "2026-12-25T16:26:30.972Z",
+  "authenticatedAs": "qa_v43_1_admin@lumina.local",
+  "totalJourneys": 18,
+  "passedJourneys": 18,
+  "totalPageErrors": 0,
+  "totalHttp5xx": 0,
+  "maxOverflowPx": 0,
+  "gpuSnapshot": {
+    "utilPct": 0,
+    "memUsedMiB": 198,
+    "memTotalMiB": 8188,
+    "tempC": 47
+  },
+  "journeys": [
+    {
+      "type": "interactive_persistence",
+      "viewport": "mobile_390",
+      "theme": "light",
+      "route": "/my-works",
+      "overflowPx": 0,
+      "hasChapter1Project": true,
+      "ok": true
+    },
+    {
+      "type": "interactive_studio",
+      "viewport": "mobile_390",
+      "theme": "light",
+      "route": "/create",
+      "overflowPx": 0,
+      "focusedTag": "BUTTON",
+      "bodyLen": 1602,
+      "ok": true
+    },
+    {
+      "type": "interactive_reader",
+      "viewport": "mobile_390",
+      "theme": "light",
+      "route": "/novel/5037483a-ff96-40e8-8d69-458b2b0db900",
+      "overflowPx": 0,
+      "seesChapters": true,
+      "ok": true
+    },
+    {
+      "type": "interactive_persistence",
+      "viewport": "mobile_390",
+      "theme": "dark",
+      "route": "/my-works",
+      "overflowPx": 0,
+      "hasChapter1Project": true,
+      "ok": true
+    },
+    {
+      "type": "interactive_studio",
+      "viewport": "mobile_390",
+      "theme": "dark",
+      "route": "/create",
+      "overflowPx": 0,
+      "focusedTag": "BUTTON",
+      "bodyLen": 1602,
+      "ok": true
+    },
+    {
+      "type": "interactive_reader",
+      "viewport": "mobile_390",
+      "theme": "dark",
+      "route": "/novel/5037483a-ff96-40e8-8d69-458b2b0db900",
+      "overflowPx": 0,
+      "seesChapters": true,
+      "ok": true
+    },
+    {
+      "type": "interactive_persistence",
+      "viewport": "tablet_768",
+      "theme": "light",
+      "route": "/my-works",
+      "overflowPx": 0,
+      "hasChapter1Project": true,
+      "ok": true
+    },
+    {
+      "type": "interactive_studio",
+      "viewport": "tablet_768",
+      "theme": "light",
+      "route": "/create",
+      "overflowPx": 0,
+      "focusedTag": "BUTTON",
+      "bodyLen": 1673,
+      "ok": true
+    },
+    {
+      "type": "interactive_reader",
+      "viewport": "tablet_768",
+      "theme": "light",
+      "route": "/novel/5037483a-ff96-40e8-8d69-458b2b0db900",
+      "overflowPx": 0,
+      "seesChapters": true,
+      "ok": true
+    },
+    {
+      "type": "interactive_persistence",
+      "viewport": "tablet_768",
+      "theme": "dark",
+      "route": "/my-works",
+      "overflowPx": 0,
+      "hasChapter1Project": true,
+      "ok": true
+    },
+    {
+      "type": "interactive_studio",
+      "viewport": "tablet_768",
+      "theme": "dark",
+      "route": "/create",
+      "overflowPx": 0,
+      "focusedTag": "BUTTON",
+      "bodyLen": 1673,
+      "ok": true
+    },
+    {
+      "type": "interactive_reader",
+      "viewport": "tablet_768",
+      "theme": "dark",
+      "route": "/novel/5037483a-ff96-40e8-8d69-458b2b0db900",
+      "overflowPx": 0,
+      "seesChapters": true,
+      "ok": true
+    },
+    {
+      "type": "interactive_persistence",
+      "viewport": "desktop_1440",
+      "theme": "light",
+      "route": "/my-works",
+      "overflowPx": 0,
+      "hasChapter1Project": true,
+      "ok": true
+    },
+    {
+      "type": "interactive_studio",
+      "viewport": "desktop_1440",
+      "theme": "light",
+      "route": "/create",
+      "overflowPx": 0,
+      "focusedTag": "BUTTON",
+      "bodyLen": 1709,
+      "ok": true
+    },
+    {
+      "type": "interactive_reader",
+      "viewport": "desktop_1440",
+      "theme": "light",
+      "route": "/novel/5037483a-ff96-40e8-8d69-458b2b0db900",
+      "overflowPx": 0,
+      "seesChapters": true,
+      "ok": true
+    },
+    {
+      "type": "interactive_persistence",
+      "viewport": "desktop_1440",
+      "theme": "dark",
+      "route": "/my-works",
+      "overflowPx": 0,
+      "hasChapter1Project": true,
+      "ok": true
+    },
+    {
+      "type": "interactive_studio",
+      "viewport": "desktop_1440",
+      "theme": "dark",
+      "route": "/create",
+      "overflowPx": 0,
+      "focusedTag": "BUTTON",
+      "bodyLen": 1709,
+      "ok": true
+    },
+    {
+      "type": "interactive_reader",
+      "viewport": "desktop_1440",
+      "theme": "dark",
+      "route": "/novel/5037483a-ff96-40e8-8d69-458b2b0db900",
+      "overflowPx": 0,
+      "seesChapters": true,
+      "ok": true
+    }
+  ]
+}

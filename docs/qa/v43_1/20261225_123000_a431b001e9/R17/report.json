@@ -1,0 +1,242 @@
+{
+  "runId": "20261225_123000_a431b001e9",
+  "completedAt": "2026-12-25T13:32:05.264Z",
+  "webBase": "http://127.0.0.1:3098",
+  "qaDatabase": "LuminaV43_QA_20261225_112054_0b2133e58e",
+  "checksExecuted": 22,
+  "totalPageErrors": 0,
+  "totalHttp5xx": 0,
+  "maxOverflowPx": 0,
+  "allHttpOk": true,
+  "demoDigestBefore": "c36f039f52418e5a5486fec0e7a514da374c0229211e7cb95b42815cba84b604",
+  "demoDigestAfter": "c36f039f52418e5a5486fec0e7a514da374c0229211e7cb95b42815cba84b604",
+  "demoUnchanged": true,
+  "gpuSnapshot": {
+    "gpuUtilPct": 0,
+    "gpuPeakMiB": 109,
+    "gpuTempC": 47
+  },
+  "r16ProjectId": "0c3e653f-7a20-4498-ad8c-cfb6166b70a2",
+  "checks": [
+    {
+      "viewport": "desktop",
+      "theme": "light",
+      "route": "/",
+      "httpStatus": 200,
+      "loadMs": 1899,
+      "overflowPx": 0,
+      "bodyLen": 2630,
+      "screenshot": "screenshots/desktop_light_home.png"
+    },
+    {
+      "viewport": "desktop",
+      "theme": "light",
+      "route": "/translate",
+      "httpStatus": 200,
+      "loadMs": 1308,
+      "overflowPx": 0,
+      "bodyLen": 1233,
+      "screenshot": "screenshots/desktop_light_translate.png"
+    },
+    {
+      "viewport": "desktop",
+      "theme": "light",
+      "route": "/create",
+      "httpStatus": 200,
+      "loadMs": 1283,
+      "overflowPx": 0,
+      "bodyLen": 369,
+      "screenshot": "screenshots/desktop_light_create.png"
+    },
+    {
+      "viewport": "desktop",
+      "theme": "light",
+      "route": "/studio",
+      "httpStatus": 200,
+      "loadMs": 1303,
+      "overflowPx": 0,
+      "bodyLen": 1037,
+      "screenshot": "screenshots/desktop_light_studio.png"
+    },
+    {
+      "viewport": "desktop",
+      "theme": "light",
+      "route": "/admin/scanner",
+      "httpStatus": 200,
+      "loadMs": 1354,
+      "overflowPx": 0,
+      "bodyLen": 885,
+      "screenshot": "screenshots/desktop_light_scanner.png"
+    },
+    {
+      "viewport": "desktop",
+      "theme": "dark",
+      "route": "/",
+      "httpStatus": 200,
+      "loadMs": 1460,
+      "overflowPx": 0,
+      "bodyLen": 2630,
+      "screenshot": "screenshots/desktop_dark_home.png"
+    },
+    {
+      "viewport": "desktop",
+      "theme": "dark",
+      "route": "/translate",
+      "httpStatus": 200,
+      "loadMs": 1284,
+      "overflowPx": 0,
+      "bodyLen": 1233,
+      "screenshot": "screenshots/desktop_dark_translate.png"
+    },
+    {
+      "viewport": "desktop",
+      "theme": "dark",
+      "route": "/create",
+      "httpStatus": 304,
+      "loadMs": 1264,
+      "overflowPx": 0,
+      "bodyLen": 369,
+      "screenshot": "screenshots/desktop_dark_create.png"
+    },
+    {
+      "viewport": "desktop",
+      "theme": "dark",
+      "route": "/studio",
+      "httpStatus": 304,
+      "loadMs": 1269,
+      "overflowPx": 0,
+      "bodyLen": 1037,
+      "screenshot": "screenshots/desktop_dark_studio.png"
+    },
+    {
+      "viewport": "desktop",
+      "theme": "dark",
+      "route": "/admin/scanner",
+      "httpStatus": 304,
+      "loadMs": 1289,
+      "overflowPx": 0,
+      "bodyLen": 886,
+      "screenshot": "screenshots/desktop_dark_scanner.png"
+    },
+    {
+      "viewport": "tablet",
+      "theme": "light",
+      "route": "/",
+      "httpStatus": 200,
+      "loadMs": 1365,
+      "overflowPx": 0,
+      "bodyLen": 2557,
+      "screenshot": "screenshots/tablet_light_home.png"
+    },
+    {
+      "viewport": "tablet",
+      "theme": "light",
+      "route": "/translate",
+      "httpStatus": 200,
+      "loadMs": 1296,
+      "overflowPx": 0,
+      "bodyLen": 1160,
+      "screenshot": "screenshots/tablet_light_translate.png"
+    },
+    {
+      "viewport": "tablet",
+      "theme": "light",
+      "route": "/create",
+      "httpStatus": 304,
+      "loadMs": 1260,
+      "overflowPx": 0,
+      "bodyLen": 333,
+      "screenshot": "screenshots/tablet_light_create.png"
+    },
+    {
+      "viewport": "tablet",
+      "theme": "dark",
+      "route": "/",
+      "httpStatus": 200,
+      "loadMs": 1371,
+      "overflowPx": 0,
+      "bodyLen": 2557,
+      "screenshot": "screenshots/tablet_dark_home.png"
+    },
+    {
+      "viewport": "tablet",
+      "theme": "dark",
+      "route": "/translate",
+      "httpStatus": 200,
+      "loadMs": 1269,
+      "overflowPx": 0,
+      "bodyLen": 1160,
+      "screenshot": "screenshots/tablet_dark_translate.png"
+    },
+    {
+      "viewport": "tablet",
+      "theme": "dark",
+      "route": "/create",
+      "httpStatus": 304,
+      "loadMs": 1253,
+      "overflowPx": 0,
+      "bodyLen": 333,
+      "screenshot": "screenshots/tablet_dark_create.png"
+    },
+    {
+      "viewport": "mobile",
+      "theme": "light",
+      "route": "/",
+      "httpStatus": 200,
+      "loadMs": 1305,
+      "overflowPx": 0,
+      "bodyLen": 2589,
+      "screenshot": "screenshots/mobile_light_home.png"
+    },
+    {
+      "viewport": "mobile",
+      "theme": "light",
+      "route": "/translate",
+      "httpStatus": 200,
+      "loadMs": 1273,
+      "overflowPx": 0,
+      "bodyLen": 1192,
+      "screenshot": "screenshots/mobile_light_translate.png"
+    },
+    {
+      "viewport": "mobile",
+      "theme": "light",
+      "route": "/create",
+      "httpStatus": 304,
+      "loadMs": 1257,
+      "overflowPx": 0,
+      "bodyLen": 286,
+      "screenshot": "screenshots/mobile_light_create.png"
+    },
+    {
+      "viewport": "mobile",
+      "theme": "dark",
+      "route": "/",
+      "httpStatus": 200,
+      "loadMs": 1313,
+      "overflowPx": 0,
+      "bodyLen": 2589,
+      "screenshot": "screenshots/mobile_dark_home.png"
+    },
+    {
+      "viewport": "mobile",
+      "theme": "dark",
+      "route": "/translate",
+      "httpStatus": 200,
+      "loadMs": 1270,
+      "overflowPx": 0,
+      "bodyLen": 1192,
+      "screenshot": "screenshots/mobile_dark_translate.png"
+    },
+    {
+      "viewport": "mobile",
+      "theme": "dark",
+      "route": "/create",
+      "httpStatus": 304,
+      "loadMs": 1249,
+      "overflowPx": 0,
+      "bodyLen": 286,
+      "screenshot": "screenshots/mobile_dark_create.png"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "runId": "20261225_123000_a431b001e9",
+  "completedAt": "2026-12-25T13:31:34.534Z",
+  "qaDatabase": "LuminaV43_QA_20261225_112054_0b2133e58e",
+  "projectId": "0c3e653f-7a20-4498-ad8c-cfb6166b70a2",
+  "projectTitle": "Sân Ga 00:17 — Thực Nghiệm V43.1 (20261225_123000_a431b001e9)",
+  "charactersLocked": [
+    "An",
+    "Minh"
+  ],
+  "chaptersCount": 3,
+  "totalPages": 4,
+  "duplicatePages": 0,
+  "stopMidChapterResumeVerified": true,
+  "editAndUndoPanelVerified": true,
+  "qaViewUrl": "http://127.0.0.1:3098/create",
+  "elapsedMs": 197,
+  "realGpuFramesAttached": [
+    "/uploads/v43_1_r16/probe_01_an_ticket_s4301.jpg",
+    "/uploads/v43_1_r16/probe_01_an_ticket_s4302.jpg",
+    "/uploads/v43_1_r16/probe_02_minh_radio_offscreen_s4301.jpg",
+    "/uploads/v43_1_r16/probe_02_minh_radio_offscreen_s4302.jpg",
+    "/uploads/v43_1_r16/probe_03_clock_no_human_s4301.jpg",
+    "/uploads/v43_1_r16/probe_03_clock_no_human_s4302.jpg"
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G00",
+  "utc": "2026-12-25T11:20:54.000Z",
+  "head": "7a42f192035e5b4218bea35675126e08dff6946a",
+  "scopedSha256": "8183a6fd8451f8cf35f8ce38ccc2a98271657efa26b4a8931b533db0cd635b43",
+  "scopedFiles": 434,
+  "scopedDirtyCount": 25,
+  "device": {
+    "os": "Windows",
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "vramTotalMiB": 8188,
+    "vramUsedStartMiB": 291,
+    "gpuUtilStartPct": 0,
+    "gpuTempStartC": 44,
+    "nonQaGpuProcesses": [
+      { "pid": 34564, "name": "brave.exe" },
+      { "pid": 27740, "name": "brave.exe" }
+    ],
+    "ramFreeMiB": 5226,
+    "ramTotalMiB": 16108,
+    "diskDFreeGB": 234.48,
+    "diskDTotalGB": 351.11
+  },
+  "versions": {
+    "node": "v26.13.1",
+    "next": "16.5.1",
+    "aiPython": "Python 3.12.10",
+    "comicPython": "Python 3.12.10",
+    "onnxruntimeGpu": "1.24.4",
+    "onnxProviders": ["TensorrtExecutionProvider", "CUDAExecutionProvider", "CPUExecutionProvider"]
+  },
+  "externalRendererHashes": {
+    "D:\\MyLocalAIGateway\\comic_renderer\\server.py": "8B91776DA6ACCCFB0D8A5F6F7B37B6321C758F56FF58DC82FC1F40E3E14A3F7D",
+    "D:\\MyLocalAIGateway\\comic_renderer\\face_detector.py": "90DBB9280843305C9C0DD3C9DC79353962D9A145C865CB7DBF41D9BF3D25F9D4"
+  },
+  "pipCheck": {
+    "aiService": [
+      "kokoro-onnx 0.6.1 requires onnxruntime, which is not installed (onnxruntime-gpu 1.24.4 installed instead)",
+      "piper-tts 1.8.0 requires onnxruntime, which is not installed (onnxruntime-gpu 1.24.4 installed instead)",
+      "rapidocr-onnxruntime 1.4.4 requires onnxruntime, which is not installed (onnxruntime-gpu 1.24.4 installed instead)"
+    ],
+    "comicRenderer": "No broken requirements found."
+  },
+  "portsStart": {
+    "1433": "LISTEN (SQL Server PID 8660)",
+    "3000": "FREE",
+    "3098": "FREE",
+    "3099": "FREE",
+    "8001": "FREE",
+    "8002": "FREE",
+    "8099": "FREE",
+    "11434": "FREE",
+    "18093": "FREE"
+  },
+  "requestedProvider": "local_qa_offline",
+  "effectiveProvider": null,
+  "model": null,
+  "modelHash": null,
+  "effectiveParams": {},
+  "flags": {},
+  "language": "vi",
+  "seed": null,
+  "fixtureHash": null,
+  "iterations": 1
+}

@@ -1,0 +1,47 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "completedAt": "2026-12-25T16:01:11.147Z",
+  "avgWallMs": 12991,
+  "results": [
+    {
+      "id": "c5_v3_trio_s4333",
+      "seed": 4333,
+      "wallMs": 28388,
+      "width": 1024,
+      "height": 704,
+      "pixels": 720896,
+      "facesDetected": 3,
+      "file": "frames\\c5_v3_trio_s4333.jpg"
+    },
+    {
+      "id": "c5_v3_trio_s4334",
+      "seed": 4334,
+      "wallMs": 8005,
+      "width": 1024,
+      "height": 704,
+      "pixels": 720896,
+      "facesDetected": 3,
+      "file": "frames\\c5_v3_trio_s4334.jpg"
+    },
+    {
+      "id": "c5_v3_trio_s4335",
+      "seed": 4335,
+      "wallMs": 7807,
+      "width": 1024,
+      "height": 704,
+      "pixels": 720896,
+      "facesDetected": 3,
+      "file": "frames\\c5_v3_trio_s4335.jpg"
+    },
+    {
+      "id": "c5_v3_trio_s4336",
+      "seed": 4336,
+      "wallMs": 7765,
+      "width": 1024,
+      "height": 704,
+      "pixels": 720896,
+      "facesDetected": 3,
+      "file": "frames\\c5_v3_trio_s4336.jpg"
+    }
+  ]
+}

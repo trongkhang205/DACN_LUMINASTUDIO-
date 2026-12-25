@@ -1,0 +1,51 @@
+{
+  "runId": "20261225_154000_f431b003d1",
+  "capturedAtUtc": "2026-12-25T16:28:00Z",
+  "realAiProductEvaluation": {
+    "status": "BLOCKED",
+    "humanGraded": false,
+    "r04Real2PidScannerPassed": true,
+    "r06ProductTranslation": {
+      "totalSamples": 14,
+      "passingChapters": 11,
+      "passingTermHitRate": 0.984,
+      "overallTermHitRate": 0.775,
+      "koreanAliasFixVerified": true,
+      "humanReview": "PENDING_HUMAN_REVIEW"
+    },
+    "r08LicensedMangaCorpus": {
+      "validLicensedPages": 1,
+      "requiredPages": 30,
+      "missing": { "ja": 9, "zh": 10, "ko": 10 },
+      "status": "BLOCKED"
+    },
+    "r10Audio": {
+      "realKokoro24kHzMultiChapterPlayed": true,
+      "nonAlternatingTwoMaleOneFemaleVerified": true,
+      "stale409Verified": true,
+      "continuous60MinWallClockSoakComplete": false,
+      "humanReview": "PENDING_HUMAN_REVIEW"
+    },
+    "r15ImageQuality": {
+      "c5HardProbesPassed": "6/6",
+      "c5TrioExactThreePeoplePassed": "4/4",
+      "full50SceneWith10UnseenHoldoutComplete": false,
+      "humanReview": "PENDING_HUMAN_REVIEW"
+    },
+    "r16RealProduction": {
+      "chapter1EndToEndPassed": true,
+      "pagesProduced": 4,
+      "uniqueBrandNewGpuPanels": 8,
+      "midChapter2PidWorkerKillResumePassed": true,
+      "normalizedUndoDeepStrictEqualPassed": true,
+      "full3Chapter45Page90PanelScaleComplete": false
+    },
+    "r17InteractiveChromiumJourneys": {
+      "passed": 18,
+      "total": 18,
+      "maxOverflowPx": 0,
+      "pageErrors": 0,
+      "http5xx": 0
+    }
+  }
+}

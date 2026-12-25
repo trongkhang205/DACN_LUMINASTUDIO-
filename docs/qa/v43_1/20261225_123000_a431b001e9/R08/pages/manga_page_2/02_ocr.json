@@ -1,0 +1,85 @@
+{
+  "status": "SUCCESS",
+  "bubbles": [
+    {
+      "id": "bubble_2",
+      "x": 445,
+      "y": 154,
+      "width": 225,
+      "height": 41,
+      "confidence": 0.895,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            445,
+            154
+          ],
+          [
+            670,
+            154
+          ],
+          [
+            670,
+            195
+          ],
+          [
+            445,
+            195
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": true,
+      "bubbleBox": [
+        408,
+        77,
+        742,
+        282
+      ],
+      "center_x": 557.5,
+      "center_y": 174.5,
+      "readingOrder": 1
+    },
+    {
+      "id": "bubble_1",
+      "x": 100,
+      "y": 498,
+      "width": 230,
+      "height": 77,
+      "confidence": 0.93,
+      "originalText": "",
+      "polygons": [
+        [
+          [
+            100,
+            498
+          ],
+          [
+            330,
+            498
+          ],
+          [
+            330,
+            575
+          ],
+          [
+            100,
+            575
+          ]
+        ]
+      ],
+      "detector": "v11-onnx:rtdetr",
+      "inBubble": true,
+      "bubbleBox": [
+        62,
+        415,
+        432,
+        633
+      ],
+      "center_x": 215,
+      "center_y": 536.5,
+      "readingOrder": 2
+    }
+  ]
+}

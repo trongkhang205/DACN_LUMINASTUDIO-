@@ -1,0 +1,28 @@
+{
+  "runId": "20261225_143000_f431b002c8",
+  "reusedPriorRunEvidence": {
+    "sourceRunId": "20261225_123000_a431b001e9",
+    "reusedStages": ["R06_ollama_14_items", "R08_visual_audit_1_valid_JA", "R10_kokoro_8_wav_28_98s", "R14_server_py_AB"],
+    "reasonStillValid": "Same Ollama lumina-story:4b, Kokoro-VI 24kHz, Manga ONNX, and Animagine XL 4.0 weights on RTX 4060."
+  },
+  "isMock": false,
+  "claimType": "real",
+  "realAiEvaluated": false,
+  "status": "BLOCKED",
+  "reason": "All code wiring (R01-R13), 100-item Scanner restart/retry on QA DB (R04), real GPU enter/exit telemetry (R15), clean-portrait Hard Probes (5/6 first-pass, 13.83s/accepted), real authenticated Studio API 3-chapter comic + offline viewer (R16), and 16/16 authenticated Chromium journeys (R17) PASSED; remaining blockers for GO: (1) human blind review for R06/R10/R15 (PENDING_HUMAN_REVIEW), (2) 29/30 external licensed manga pages for R08 (9 JA + 10 ZH + 10 KO), (3) 60-minute continuous browser audio soak (R10), (4) 3-person wide-shot headcount 2/4 < 95% target (R15), (5) full 45-page / 90-unique-panel chapter scale run (R16).",
+  "productArtifacts": [
+    "viewer/index.html",
+    "R04/report.json",
+    "R15_trio_and_probes/report.json",
+    "R16/report.json",
+    "R17/report.json"
+  ],
+  "scores": [
+    { "metric": "r04_scanner_100_items_restart_retry", "numerator": 100, "denominator": 100 },
+    { "metric": "r08_valid_licensed_manga_pages", "numerator": 1, "denominator": 30 },
+    { "metric": "r15_trio_exact_3_people", "numerator": 2, "denominator": 4 },
+    { "metric": "r15_clean_hard_probes_first_pass_usable", "numerator": 5, "denominator": 6 },
+    { "metric": "r16_real_api_unique_gpu_panels", "numerator": 12, "denominator": 90 },
+    { "metric": "r17_authenticated_chromium_journeys", "numerator": 16, "denominator": 16 }
+  ]
+}

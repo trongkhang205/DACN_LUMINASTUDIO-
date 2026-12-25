@@ -1,0 +1,11 @@
+{
+  "runId": "20261225_112054_0b2133e58e",
+  "package": "G06",
+  "completedAtUtc": "2026-12-25T11:45:00Z",
+  "sourceDemosIntact": true,
+  "gpuAfter": { "gpuUtilPct": 0, "gpuPeakMiB": 253, "gpuTempC": 45 },
+  "live50SceneGpuRenderStatus": "DEFERRED_TO_G15_AFTER_UNLOAD_AND_DIRECTION_FIX",
+  "gates": [
+    { "name": "vitest_g06", "command": "npx.cmd vitest run src/__tests__/v43-g06.test.ts", "exitCode": 0, "passed": 3, "failed": 0 }
+  ]
+}

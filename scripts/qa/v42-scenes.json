@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "sourceWork": "Chuyến tàu lúc 0 giờ 17",
+  "scenes": [
+    {
+      "id": "scene_04",
+      "pageNumber": 4,
+      "title": "An cầm vé đồng dưới mưa",
+      "sceneType": "character_prop",
+      "visibleCharacters": ["an"],
+      "speaker": "An",
+      "interaction": "holding_prop",
+      "requiredElements": ["An mặt rõ", "áo mưa vàng", "tay cầm vé đồng khắc bánh răng"],
+      "disqualifiers": ["mặt đen vô cớ", "tay và vé nhập nhau"],
+      "seed": 401714,
+      "promptG14": "masterpiece, best quality, webtoon manhwa style, cinematic rainy night lighting, crisp lineart, dramatic atmosphere, 1girl, solo, young woman watchmaker, short dark brown hair, yellow rain coat, leather tool pouch, gripping glowing brass ticket engraved with clockwork gear, rain drops splashing on metal",
+      "promptV42": "masterpiece, best quality, webtoon manhwa style, crisp clean anime lineart, clear illuminated face, expressive eyes, 1girl, young woman watchmaker, short dark brown hair, yellow raincoat, holding an antique brass train ticket clearly in right hand, warm lantern light on face, rainy dark railway station background, upper body medium close-up"
+    },
+    {
+      "id": "scene_08",
+      "pageNumber": 8,
+      "title": "Đồng hồ ga dừng 00:17",
+      "sceneType": "object_scenery",
+      "visibleCharacters": [],
+      "speaker": "Dẫn chuyện",
+      "interaction": "none",
+      "requiredElements": ["đồng hồ ga cổ", "kim dừng 00:17", "trời mưa", "0 người"],
+      "disqualifiers": ["thay bằng mắt hoặc khuôn mặt người", "sai giờ"],
+      "seed": 401718,
+      "promptG14": "masterpiece, best quality, webtoon manhwa style, cinematic rainy night lighting, crisp lineart, dramatic atmosphere, dark rainy railway station clock tower close-up, glowing clock hands frozen at 00:17, lightning in sky",
+      "promptV42": "masterpiece, best quality, webtoon manhwa style, architectural illustration, no humans, nobody, vintage circular railway station clock tower face in heavy night rain, clear Roman numerals, clock hands frozen at 00:17, rain streaks and distant lightning, moody teal and amber lighting"
+    },
+    {
+      "id": "scene_22",
+      "pageNumber": 22,
+      "title": "An đưa vé đồng tới khe tiếp điện",
+      "sceneType": "character_action_prop",
+      "visibleCharacters": ["an"],
+      "speaker": "An",
+      "interaction": "inserting_prop",
+      "requiredElements": ["An áo mưa vàng", "khăn đỏ cổ tay trái", "đưa vé đồng vào khe tiếp điện"],
+      "disqualifiers": ["ánh sáng chói che chủ thể hoặc tay", "mất thao tác", "sai tay"],
+      "seed": 401772,
+      "promptG14": "masterpiece, best quality, webtoon manhwa style, cinematic rainy night lighting, crisp lineart, dramatic atmosphere, 1girl, solo, young woman watchmaker, short dark brown hair, yellow rain coat, leather tool pouch, red cloth bandage wrapped around left wrist, holding mother's brass ticket up to glowing relay slot, bittersweet determined expression",
+      "promptV42": "masterpiece, best quality, webtoon manhwa style, crisp clean lineart, balanced rim lighting, no blinding glare, 1girl, young woman watchmaker, short dark brown hair, yellow raincoat, red cloth bandage tied visibly on left wrist, leaning forward inserting small antique brass ticket into open copper electrical relay panel, determined face clearly visible, dark vintage signal room"
+    },
+    {
+      "id": "scene_31",
+      "pageNumber": 31,
+      "title": "Đầu tàu dừng sát mép cầu gãy",
+      "sceneType": "wide_scenery_vehicle",
+      "visibleCharacters": [],
+      "speaker": "Dẫn chuyện",
+      "interaction": "none",
+      "requiredElements": ["toàn cảnh đầu tàu cũ", "dừng ngay sát mép cầu gãy", "sông lũ", "0 chân dung người"],
+      "disqualifiers": ["chân dung người thay tàu", "tàu đã vượt cầu"],
+      "seed": 401821,
+      "promptG14": "masterpiece, best quality, webtoon manhwa style, cinematic rainy night lighting, crisp lineart, dramatic atmosphere, dramatic wide shot of vintage train screeching to a halt on wet tracks inches before collapsed bridge over flooded river, sparks flying",
+      "promptV42": "masterpiece, best quality, webtoon manhwa style, dramatic wide landscape shot, no humans, nobody, vintage dark locomotive train braking hard with bright orange wheel sparks on wet railway tracks, stopping inches before a collapsed steel bridge over a roaring flooded river at night, heavy rain, dramatic side-angle perspective"
+    },
+    {
+      "id": "scene_33",
+      "pageNumber": 33,
+      "title": "An và Minh ôm nhau trên sân ga lúc rạng sáng",
+      "sceneType": "two_person_contact",
+      "visibleCharacters": ["an", "minh"],
+      "speaker": "An",
+      "interaction": "hug",
+      "requiredElements": ["An áo mưa vàng khăn đỏ tay trái", "Minh áo khoác xanh máy ghi âm bạc", "2 người ôm nhau rõ 2 khuôn mặt", "sân ga rạng sáng"],
+      "disqualifiers": ["hai cơ thể nhập một", "thừa đầu", "mất mặt", "ép đứng tách trái/phải"],
+      "seed": 401823,
+      "promptG14": "masterpiece, best quality, webtoon manhwa style, cinematic rainy night lighting, crisp lineart, dramatic atmosphere, 1girl young woman in yellow coat with red bandage on left wrist hugging 1boy teenage brother in blue jacket with silver voice recorder on wet railway platform at dawn, emotional reunion",
+      "promptV42": "masterpiece, best quality, webtoon manhwa style, warm golden dawn lighting, crisp anime lineart, 2people, 1girl and 1boy, emotional sibling reunion hug, older sister young woman with short dark brown hair wearing yellow raincoat and red cloth bandage on left wrist gently hugging younger teenage brother with messy black hair wearing blue jacket and silver voice recorder strap, both faces clearly distinct and visible, wet railway platform at sunrise"
+    }
+  ]
+}

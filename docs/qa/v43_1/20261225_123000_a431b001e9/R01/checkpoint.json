@@ -1,0 +1,28 @@
+{
+  "version": "43.1",
+  "runId": "20261225_123000_a431b001e9",
+  "agent": "Antigravity (Gemini)",
+  "updatedAt": "2026-12-25T12:34:00Z",
+  "gitHead": "7a42f192035e5b4218bea35675126e08dff6946a",
+  "sourceHash": "8537d571523c962fb5de68d79aa6a93b4955d2989b90a52bbc752345f080b450",
+  "package": "R01",
+  "step": "R01-S03",
+  "status": "COMPLETED",
+  "lastCompletedStep": "R01-S03",
+  "currentAction": "Eliminated hardcoded acceptance constants in v43-g17-verify.mjs & added evaluateAcceptanceFromRun with 12 negative tests (15/15 PASS)",
+  "nextAction": "Wire content-revision (R03) and overhaul Scanner persistence + UI PARTIAL (R04)",
+  "nextCommand": "npx vitest run src/__tests__/v43_1-r03-r04.test.ts",
+  "filesModified": [
+    "scripts/qa/v43-acceptance.mjs",
+    "scripts/qa/v43-g17-verify.mjs",
+    "src/__tests__/v43_1-r01.test.ts",
+    "docs/superpowers/plans/2026-12-25-lumina-v43.md"
+  ],
+  "completedItems": ["R01-S01", "R01-S02", "R01-S03"],
+  "failedItems": [],
+  "pendingItems": ["R03", "R04", "R05", "R06", "R07", "R08", "R09", "R10", "R11", "R12", "R13", "R14", "R15", "R16", "R17", "R18"],
+  "runningProcesses": [],
+  "artifacts": ["src/__tests__/v43_1-r01.test.ts"],
+  "blockers": [],
+  "verification": { "v43_1_r01_tests": "13/13 PASS", "v43_g17_tests": "2/2 PASS" }
+}
