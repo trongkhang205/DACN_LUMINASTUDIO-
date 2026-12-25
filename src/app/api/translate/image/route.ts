@@ -3,6 +3,7 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { detectSafeImageExt } from "@/lib/url-security";
 
 export const dynamic = "force-dynamic";
 
@@ -10,16 +11,16 @@ const ALLOWED_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10MB
 const CLEANUP_TTL_MS = 24 * 60 * 60 * 1000; // 24 giờ
 
-function cleanupOldTranslateFiles(dir: string) {
+async function cleanupOldTranslateFiles(dir: string) {
   try {
-    if (!fs.existsSync(dir)) return;
     const now = Date.now();
-    for (const entry of fs.readdirSync(dir)) {
+    const entries = await fs.promises.readdir(dir);
+    for (const entry of entries) {
       const full = path.join(dir, entry);
       try {
-        const stat = fs.statSync(full);
+        const stat = await fs.promises.stat(full);
         if (stat.isFile() && now - stat.mtimeMs > CLEANUP_TTL_MS) {
-          fs.unlinkSync(full);
+          await fs.promises.unlink(full);
         }
       } catch {}
     }
@@ -70,17 +71,27 @@ export async function POST(req: Request) {
 
     const arrayBuf = await file.arrayBuffer();
     const imgBuf = Buffer.from(arrayBuf);
-    const outDir = path.join(process.cwd(), "public", "uploads", "translate");
-    if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
-    cleanupOldTranslateFiles(outDir);
+    const realExt = detectSafeImageExt(imgBuf);
+    if (!realExt || realExt === "gif") {
+      return NextResponse.json(
+        { error: "Nội dung tệp không phải ảnh PNG, JPG hoặc WEBP hợp lệ." },
+        { status: 400 }
+      );
+    }
 
-    const ext = file.type === "image/png" ? ".png" : file.type === "image/webp" ? ".webp" : ".jpg";
+    const outDir = path.join(process.cwd(), "public", "uploads", "translate");
+    await fs.promises.mkdir(outDir, { recursive: true });
+    void cleanupOldTranslateFiles(outDir);
+
+    const ext = `.${realExt}`;
     const stamp = `${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
     const origName = `orig_${stamp}${ext}`;
     const origAbs = path.join(outDir, origName);
-    fs.writeFileSync(origAbs, imgBuf);
+    await fs.promises.writeFile(origAbs, imgBuf);
 
-    const aiServiceUrl = process.env.AI_SERVICE_URL || "http://127.0.0.1:8001";
+    const aiServiceUrl = (process.env.AI_SERVICE_URL || "http://127.0.0.1:8001")
+      .replace("://localhost:", "://127.0.0.1:")
+      .replace(/\/+$/, "");
     const aiHeaders: Record<string, string> = {};
     if (process.env.AI_SERVICE_SECRET) {
       aiHeaders["X-Internal-API-Key"] = process.env.AI_SERVICE_SECRET;
@@ -104,8 +115,7 @@ export async function POST(req: Request) {
     } catch {
       return NextResponse.json(
         {
-          error:
-            "Dịch vụ AI xử lý ảnh (Python :8001) hiện chưa khởi động. Vui lòng chạy start_production.bat để bật dịch vụ AI.",
+          error: "Dịch vụ AI xử lý ảnh tạm thời không khả dụng. Vui lòng thử lại sau.",
         },
         { status: 503 }
       );
@@ -121,12 +131,15 @@ export async function POST(req: Request) {
     }
 
     const aiData = await aiResp.json();
-    const outName = `tr_${stamp}.png`;
+    const outDataUrl: string | undefined = aiData.final_image_base64 || aiData.inpainted_image_base64;
+    const outExt = outDataUrl?.startsWith("data:image/png")
+      ? ".png"
+      : outDataUrl?.startsWith("data:image/webp")
+      ? ".webp"
+      : ".jpg";
+    const outName = `tr_${stamp}${outExt}`;
     const outAbs = path.join(outDir, outName);
-    const saved = saveBase64DataUrl(
-      aiData.final_image_base64 || aiData.inpainted_image_base64,
-      outAbs
-    );
+    const saved = saveBase64DataUrl(outDataUrl, outAbs);
 
     const rawBubbles: any[] = Array.isArray(aiData.bubbles) ? aiData.bubbles : [];
     const bubbles = rawBubbles

@@ -12,9 +12,11 @@ export interface ChapterCacheIndexFile {
   langs: Record<string, ChapterCacheLangEntry>;
 }
 
-const CACHE_ROOT = path.resolve(process.cwd(), "public", "uploads", "manga", "cache");
+const MANGA_UPLOADS_ROOT = path.resolve(process.cwd(), "public", "uploads", "manga");
+const CACHE_ROOT = path.resolve(MANGA_UPLOADS_ROOT, "cache");
+const PUBLISHED_ROOT = path.resolve(MANGA_UPLOADS_ROOT, "published");
 const CHAPTER_INDEX_DIR = path.resolve(CACHE_ROOT, "_chapters");
-const VALID_URL_PREFIX = "/api/uploads/manga/cache/";
+const VALID_PUBLISHED_PREFIX = "/api/uploads/manga/published/";
 
 // ═══ [V18-GĐ1] Cache RAM ngắn (15s, tối đa 200 chương) + đọc bất đồng bộ fs.promises tránh chặn event-loop ═══
 const g = globalThis as typeof globalThis & {
@@ -44,14 +46,16 @@ function resolveIndexPath(chapterId: unknown): string | null {
 }
 
 function resolveCachedUrlToDisk(publicUrl: string): string | null {
-  if (typeof publicUrl !== "string" || !publicUrl.startsWith(VALID_URL_PREFIX)) {
-    return null;
+  if (typeof publicUrl !== "string") return null;
+  // Legacy automatic entries lack image, model and glossary revisions. Only manual
+  // publications are authoritative here; scans validate source bytes in the batch core.
+  if (publicUrl.startsWith(VALID_PUBLISHED_PREFIX)) {
+    const rel = publicUrl.slice(VALID_PUBLISHED_PREFIX.length).split("?")[0];
+    if (!rel || rel.includes("..")) return null;
+    const abs = path.resolve(PUBLISHED_ROOT, rel);
+    return abs.startsWith(PUBLISHED_ROOT + path.sep) ? abs : null;
   }
-  const rel = publicUrl.slice(VALID_URL_PREFIX.length).split("?")[0];
-  if (!rel || rel.includes("..")) return null;
-  const abs = path.resolve(CACHE_ROOT, rel);
-  if (!abs.startsWith(CACHE_ROOT + path.sep)) return null;
-  return abs;
+  return null;
 }
 
 /**
@@ -159,7 +163,7 @@ export function readChapterCacheIndex(chapterId: unknown): Record<string, Record
 }
 
 /**
- * Ghi gộp các trang vừa dịch xong (hoặc trúng cache v14_) vào chỉ mục `_chapters/<chapterId>.json`:
+ * Ghi gộp các trang được xuất bản thủ công vào chỉ mục `_chapters/<chapterId>.json`:
  * - Tuần tự hóa theo `chapterId` + ghi file tạm `.tmp` rồi `rename` nguyên tử -> 100% an toàn đa luồng!
  */
 export async function recordChapterCachePages(

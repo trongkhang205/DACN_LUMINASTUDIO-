@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import * as cheerio from "cheerio";
 import { askGemini } from "@/lib/gemini";
 import { adminGuard } from "@/lib/auth-utils";
-import { isSafeExternalUrl } from "@/lib/url-security";
+import { isSafeExternalUrl, safeFetchExternal } from "@/lib/url-security";
+import { classifyFetchBlockReason } from "@/lib/scraper";
+import { revalidateCatalogCaches } from "@/lib/story-delete";
+import { filterChapterBanners, replaceChapterImages, validatedImages } from "@/lib/chapter-content";
 
 const CONTENT_SELECTORS = [
   ".content-text",
@@ -167,7 +169,8 @@ export async function POST(req: Request) {
   if (authError) return authError;
 
   try {
-    const { url, maxChapters = 20, offset = 0, requireApproval = false } = await req.json();
+    const body = await req.json().catch(() => null);
+    const { url, maxChapters = 20, offset = 0, requireApproval = false } = body || {};
     if (!url || typeof url !== "string") {
       return NextResponse.json({ message: "Thiếu liên kết" }, { status: 400 });
     }
@@ -181,6 +184,17 @@ export async function POST(req: Request) {
     }
 
     const cleanUrl = url.trim();
+    const hostPrecheck = classifyFetchBlockReason({ url: cleanUrl });
+    if (hostPrecheck.blocked) {
+      return NextResponse.json(
+        {
+          message: `${hostPrecheck.message} ${hostPrecheck.suggestion}`,
+          code: hostPrecheck.code,
+          suggestion: hostPrecheck.suggestion,
+        },
+        { status: 422 }
+      );
+    }
     const urlObj = new URL(cleanUrl);
     const origin = urlObj.origin;
     const fetchHeaders = {
@@ -192,15 +206,29 @@ export async function POST(req: Request) {
 
     console.log(`[UltimateImporter] Starting crawl for: ${cleanUrl}`);
 
-    const mainRes = await fetch(cleanUrl, {
+    const mainRes = await safeFetchExternal(cleanUrl, {
       headers: fetchHeaders,
       signal: AbortSignal.timeout(20000),
     });
+    const html = await mainRes.text();
+    const blockCheck = classifyFetchBlockReason({
+      url: cleanUrl,
+      httpStatus: mainRes.status,
+      htmlBody: html,
+    });
+    if (blockCheck.blocked) {
+      return NextResponse.json(
+        {
+          message: `${blockCheck.message} ${blockCheck.suggestion}`,
+          code: blockCheck.code,
+          suggestion: blockCheck.suggestion,
+        },
+        { status: 422 }
+      );
+    }
     if (!mainRes.ok) {
       return NextResponse.json({ message: `Lỗi tải trang chính: ${mainRes.status}` }, { status: 400 });
     }
-
-    const html = await mainRes.text();
     const $ = cheerio.load(html);
 
     // 1. Scraping Metadata
@@ -303,7 +331,7 @@ export async function POST(req: Request) {
 
     for (let i = 0; i < sampleSize; i++) {
       try {
-        const cRes = await fetch(uniqueLinks[i].url, { headers: fetchHeaders, signal: AbortSignal.timeout(10000) });
+        const cRes = await safeFetchExternal(uniqueLinks[i].url, { headers: fetchHeaders, signal: AbortSignal.timeout(10000) });
         if (cRes.ok) {
           const cHtml = await cRes.text();
           const $c = cheerio.load(cHtml);
@@ -383,18 +411,19 @@ Trả về DUY NHẤT JSON:
       });
     }
 
-    // 6. Import Chapters (mặc định 20 chương, trần 30)
-    const safeLimit = Math.min(Math.max(1, Number(maxChapters) || 20), 30);
+    // 6. Import Chapters (đồng bộ tối đa 20 chương/lần đúng với giao diện UI)
+    const safeLimit = Math.min(Math.max(1, Number(maxChapters) || 20), 20);
     const startIdx = Math.max(0, Number(offset) || 0);
     const endIdx = Math.min(uniqueLinks.length, startIdx + safeLimit);
 
     let importedCount = 0;
     const imgUrlFreq = new Map<string, number>();
+    const importedImages: string[] = [];
 
     for (let i = startIdx; i < endIdx; i++) {
       const chap = uniqueLinks[i];
       try {
-        const chapRes = await fetch(chap.url, {
+        const chapRes = await safeFetchExternal(chap.url, {
           headers: fetchHeaders,
           signal: AbortSignal.timeout(12000),
         });
@@ -405,30 +434,27 @@ Trả về DUY NHẤT JSON:
         const images = extractMangaImages($c, origin);
 
         if (images.length > 3) {
+          const pages = validatedImages(images);
+          const targetStoryId = story.id;
+          const savedId = await prisma.$transaction(async (tx) => {
+            const createdChapter = await tx.chapter.upsert({
+              where: { storyId_chapterNumber: { storyId: targetStoryId, chapterNumber: i + 1 } },
+              update: { title: chap.title || `Chương ${i + 1}`, contentOriginal: "" },
+              create: {
+                storyId: targetStoryId,
+                chapterNumber: i + 1,
+                title: chap.title || `Chương ${i + 1}`,
+                contentOriginal: "",
+              },
+            });
+            await replaceChapterImages(tx, createdChapter.id, pages);
+            return createdChapter.id;
+          });
           isMangaSource = true;
-          for (const u of new Set(images)) {
+          importedImages.push(savedId);
+          for (const u of pages) {
             imgUrlFreq.set(u, (imgUrlFreq.get(u) || 0) + 1);
           }
-
-          const createdChapter = await prisma.chapter.upsert({
-            where: { storyId_chapterNumber: { storyId: story.id, chapterNumber: i + 1 } },
-            update: { title: chap.title || `Chương ${i + 1}`, contentOriginal: "" },
-            create: {
-              storyId: story.id,
-              chapterNumber: i + 1,
-              title: chap.title || `Chương ${i + 1}`,
-              contentOriginal: "",
-            },
-          });
-
-          await prisma.chapterImage.deleteMany({ where: { chapterId: createdChapter.id } });
-          await prisma.chapterImage.createMany({
-            data: images.map((imgUrl, idx) => ({
-              chapterId: createdChapter.id,
-              url: imgUrl,
-              order: idx,
-            })),
-          });
           importedCount++;
         } else if (!isMangaSource) {
           const content = extractContent($c);
@@ -461,17 +487,20 @@ Trả về DUY NHẤT JSON:
         .filter(([, freq]) => freq >= 3)
         .map(([u]) => u);
       if (adUrls.length > 0) {
-        await prisma.chapterImage.deleteMany({
-          where: { url: { in: adUrls }, chapter: { storyId: story.id } },
-        });
+        await filterChapterBanners(prisma, importedImages, new Set(adUrls));
       }
     }
 
-    try {
-      revalidatePath("/");
-      revalidatePath("/admin/novels");
-      revalidatePath(`/novel/${story.id}`);
-    } catch {}
+    // [V37-H27] Không để truyện 0 chương ở trạng thái đã duyệt công khai
+    const totalChaptersInDb = await prisma.chapter.count({ where: { storyId: story.id } });
+    if (totalChaptersInDb === 0 && story.isApproved) {
+      story = await prisma.story.update({
+        where: { id: story.id },
+        data: { isApproved: false },
+      });
+    }
+
+    revalidateCatalogCaches(story.id);
 
     return NextResponse.json({
       success: true,
@@ -489,8 +518,8 @@ Trả về DUY NHẤT JSON:
       hasMore: endIdx < uniqueLinks.length,
       aiSummary: aiData.summary ? "Đã tạo AI" : "Dùng mô tả gốc",
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Ultimate Importer Error:", error);
-    return NextResponse.json({ message: error.message || "Lỗi hệ thống" }, { status: 500 });
+    return NextResponse.json({ message: "Lỗi hệ thống khi nhập truyện" }, { status: 500 });
   }
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { checkRateLimit } from '@/lib/rate-limit';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -10,6 +11,14 @@ export async function POST(req: Request) {
     const session = await getServerSession(authOptions);
     if (!session || !(session.user as any)?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const rl = checkRateLimit(`avatar:${(session.user as any).id}`, 10, 5 * 60_000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Bạn thay đổi ảnh đại diện quá nhanh, thử lại sau ${rl.retryAfterSec}s.` },
+        { status: 429 }
+      );
     }
 
     const formData = await req.formData();

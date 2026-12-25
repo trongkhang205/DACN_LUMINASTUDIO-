@@ -19,24 +19,32 @@ export async function GET() {
       })
       .catch(() => {});
 
-    const jobs = await prisma.mangaTranslationJob.findMany({
+    const rows = await prisma.mangaTranslationJob.findMany({
       orderBy: { createdAt: "desc" },
       take: 50,
       include: {
-        chapter: {
-          select: {
-            id: true,
-            title: true,
-            chapterNumber: true,
-            story: { select: { id: true, title: true, coverImage: true } },
-          },
-        },
         pageResults: {
           select: { id: true, pageIndex: true, status: true, finalUrl: true },
           orderBy: { pageIndex: "asc" },
         },
       },
     });
+
+    // Older databases may retain jobs after their parent chapter disappears.
+    // A required Prisma include would reject the entire batch in that case.
+    const chapters = await prisma.chapter.findMany({
+      where: { id: { in: [...new Set(rows.map(row => row.chapterId))] } },
+      select: { id: true, title: true, chapterNumber: true, storyId: true },
+    });
+    const stories = await prisma.story.findMany({
+      where: { id: { in: [...new Set(chapters.map(chapter => chapter.storyId))] } },
+      select: { id: true, title: true, coverImage: true },
+    });
+    const byStory = new Map(stories.map(story => [story.id, story]));
+    const byChapter = new Map(chapters.map(({ storyId, ...chapter }) => [
+      chapter.id, { ...chapter, story: byStory.get(storyId) ?? null },
+    ]));
+    const jobs = rows.map(row => ({ ...row, chapter: byChapter.get(row.chapterId) ?? null }));
 
     const logs = await prisma.aITranslationLog.findMany({
       orderBy: { createdAt: "desc" },

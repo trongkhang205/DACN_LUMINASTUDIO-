@@ -1,9 +1,10 @@
+import { getChapterText } from "@/lib/chapter-translation-cache";
 import { NextResponse } from "next/server";
 import { unstable_cache } from "next/cache";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { askGemini } from "@/lib/gemini";
+import { askGemini, getLastAIProviderUsed } from "@/lib/gemini";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { readChapterCacheIndexAsync } from "@/lib/manga-chapter-cache";
 import fs from "fs";
@@ -68,12 +69,19 @@ function extractJsonObject(raw: string): any | null {
 export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id || getClientIp(req);
-    const rl = checkRateLimit(`ai-assistant:${userId}`, 15, 60_000);
-    if (!rl.allowed) {
+    const loggedInUserId = (session?.user as any)?.id as string | undefined;
+    if (!loggedInUserId && process.env.REQUIRE_AI_AUTH === "true") {
+      return NextResponse.json({ message: "Vui lòng đăng nhập để dùng Trợ lý đọc truyện AI." }, { status: 401 });
+    }
+    const clientIp = getClientIp(req);
+    const rateId = loggedInUserId || `guest:${clientIp}`;
+    const rl = checkRateLimit(`ai-assistant:${rateId}`, loggedInUserId ? 15 : 5, 60_000);
+    const rlHour = loggedInUserId ? { allowed: true, retryAfterSec: 0 } : checkRateLimit(`ai-assistant-hr:${clientIp}`, 20, 60 * 60_000);
+    if (!rl.allowed || !rlHour.allowed) {
+      const waitSec = Math.max(rl.retryAfterSec, rlHour.retryAfterSec);
       return NextResponse.json(
-        { message: `Bạn hỏi Trợ lý AI quá nhanh. Vui lòng chờ ${rl.retryAfterSec} giây.` },
-        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+        { message: `Bạn hỏi Trợ lý AI quá nhanh. Vui lòng chờ ${waitSec} giây${loggedInUserId ? "" : " (hoặc đăng nhập để mở rộng hạn mức)"}.` },
+        { status: 429, headers: { "Retry-After": String(waitSec) } }
       );
     }
 
@@ -104,8 +112,6 @@ export async function POST(req: Request) {
           id: true,
           title: true,
           chapterNumber: true,
-          contentOriginal: true,
-          contentTranslated: true,
           story: {
             select: {
               id: true,
@@ -129,8 +135,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ message: "Không tìm thấy chương truyện này." }, { status: 404 });
     }
 
-    const isManga = chapter.story?.type === 1 || (chapter.images && chapter.images.length > 0 && !chapter.contentOriginal);
-    let safeContent = (chapter.contentTranslated || chapter.contentOriginal || "").trim().slice(0, 10_000);
+    const current = await getChapterText(chapter.id);
+    const isManga = chapter.story?.type === 1 || (chapter.images && chapter.images.length > 0 && !current?.contentOriginal);
+    let safeContent = (current?.contentTranslated || current?.contentOriginal || "").trim().slice(0, 10_000);
 
     // [V18-GĐ1] Gộp truy vấn Manga Job COMPLETED + đọc cache bất đồng bộ fs.promises (0 chặn event-loop)
     if (isManga && !safeContent) {
@@ -195,7 +202,7 @@ export async function POST(req: Request) {
                   "manga",
                   "cache",
                   m[1],
-                  `${lang}.json`
+                  `lang_${lang}.json`
                 );
                 try {
                   const rawJson = await fs.promises.readFile(langJson, "utf-8");
@@ -227,7 +234,7 @@ export async function POST(req: Request) {
 
     const similarStoriesRaw = similarPool
       .filter((s) => s.id !== (chapter.story?.id || ""))
-      .slice(0, 12);
+      .slice(0, 8);
 
     const catalogLines = similarStoriesRaw
       .map(
@@ -236,12 +243,12 @@ export async function POST(req: Request) {
       )
       .join("\n");
 
-    const systemInstructions = `Bạn là Trợ lý AI thông minh của Lumina Studio (chạy trên Gemini 2.5 Flash).
+    const systemInstructions = `Bạn là Trợ lý AI thông minh của Lumina Studio (Lumina AI / Cloud Fallback).
 Bạn đang đồng hành cùng người đọc bộ ${isManga ? "Truyện tranh" : "Tiểu thuyết"} "${chapter.story?.title || "Không rõ"}" (${chapter.story?.category || ""}), chương "${chapter.title}".
 
 Nội dung / Lời thoại chương hiện tại:
 ---
-${safeContent}
+${safeContent.slice(0, 3200)}
 ---
 
 Kho truyện khác ĐANG CÓ THẬT trên web (chỉ dùng khi người đọc nhờ gợi ý truyện tương tự hoặc hỏi xem thêm bộ khác):
@@ -265,8 +272,19 @@ QUY TẮC TRẢ LỜI:
         parts: [{ text: msg.content.slice(0, MAX_HISTORY_ITEM_LEN) }],
       }));
 
+    const conciseReaderSystem = `Bạn là Trợ lý Đọc Truyện AI của Lumina Studio. Chỉ bám sát nội dung chương truyện được cung cấp, trả lời bằng Tiếng Việt súc tích và trả về DUY NHẤT 1 đối tượng JSON hợp lệ theo schema {"reply":"...","recommendedStoryIds":[]}.`;
     const fullUserPrompt = `${systemInstructions}\n\nNgười đọc hỏi: ${userMessage}`;
-    const rawAi = await askGemini(fullUserPrompt, geminiHistory);
+    const rawAi = await askGemini(fullUserPrompt, geminiHistory, {
+      systemPrompt: conciseReaderSystem,
+      targetLang: "vi",
+      maxOutputTokens: 750,
+      validator: (cand) => {
+        const p = extractJsonObject(cand);
+        if (p && typeof p.reply === "string" && p.reply.trim().length >= 15) return true;
+        // Chấp nhận văn bản tiếng Việt rõ ràng khi mô hình trả trực tiếp thay vì bọc JSON (tránh rơi sang loop timeout Cloud)
+        return cand.trim().length >= 25 && !cand.trim().startsWith("{");
+      },
+    });
     const parsed = extractJsonObject(rawAi);
 
     const replyText =
@@ -300,7 +318,7 @@ QUY TẮC TRẢ LỜI:
     return NextResponse.json({
       reply: replyText,
       recommendations,
-      model: "gemini-2.5-flash",
+      model: getLastAIProviderUsed(),
       mode: isManga ? "manga" : "novel",
     });
   } catch (error: any) {

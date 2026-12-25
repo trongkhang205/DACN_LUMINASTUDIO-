@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { isSafeExternalUrl } from "@/lib/url-security";
+import { detectSafeImageExt, isSafeExternalUrl } from "@/lib/url-security";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB cứng chống OOM
@@ -143,19 +143,28 @@ export async function GET(request: NextRequest) {
 
   for (const targetUrl of candidateUrls) {
     try {
+      let parsedTarget: URL | null = null;
       let originReferer = "https://www.google.com/";
       try {
-        originReferer = new URL(targetUrl).origin + "/";
+        parsedTarget = new URL(targetUrl);
+        originReferer = parsedTarget.origin + "/";
       } catch {}
 
+      const targetHost = parsedTarget?.hostname.toLowerCase() || "";
       const isMangaDexHost =
-        /https?:\/\/([^/]+\.)?mangadex\.(org|network)\//i.test(targetUrl);
+        targetHost === "mangadex.org" ||
+        targetHost.endsWith(".mangadex.org") ||
+        targetHost === "mangadex.network" ||
+        targetHost.endsWith(".mangadex.network");
+      const isTruyenQqCdn =
+        /(^|\.)(cc3t\.net|hinhhinh\.com|truyenvua\.com|mangaqq\.com|truyenqq[a-z]*\.(com|vn|net))$/i.test(targetHost);
 
       const referersToTry = isMangaDexHost
         ? ["https://mangadex.org/", "https://mangadex.org/#retry"]
         : Array.from(
             new Set([
               ...(sourceReferer ? [sourceReferer] : []),
+              ...(isTruyenQqCdn ? ["https://truyenqq.com.vn/", "https://truyenqqviet.com/"] : []),
               originReferer,
               ...fallbackReferers,
             ])
@@ -193,14 +202,10 @@ export async function GET(request: NextRequest) {
           const response = result.response;
           if (!response || !response.ok) continue;
 
-          let contentType = response.headers.get("content-type") || "";
-          if (!contentType.startsWith("image/")) {
-            if (targetUrl.includes(".webp")) contentType = "image/webp";
-            else if (targetUrl.includes(".png")) contentType = "image/png";
-            else if (targetUrl.includes(".gif")) contentType = "image/gif";
-            else if (targetUrl.includes(".avif")) contentType = "image/avif";
-            else if (targetUrl.includes(".jpg") || targetUrl.includes(".jpeg")) contentType = "image/jpeg";
-            else continue;
+          const rawCt = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+          // [V37-H07/Z2-04] Khi CDN trả 200 HTML chống hotlink (hoặc SVG/XML), tiếp tục thử Referer/mirror kế tiếp thay vì ngắt ngay bằng 415!
+          if (rawCt.includes("svg") || rawCt.includes("html") || rawCt.includes("xml") || rawCt.includes("text/")) {
+            continue;
           }
 
           const bytes = await readBoundedBytes(response, MAX_IMAGE_BYTES);
@@ -208,11 +213,27 @@ export async function GET(request: NextRequest) {
             return new Response("Image too large (max 8MB)", { status: 413 });
           }
 
-          return new Response(Buffer.from(bytes), {
+          // [V37-H07] Bắt buộc kiểm tra magic-bytes thật của ảnh raster (chặn tệp giả mạo content-type)
+          const buf = Buffer.from(bytes);
+          const detectedExt = detectSafeImageExt(buf);
+          if (!detectedExt) {
+            continue;
+          }
+          const extToMime: Record<string, string> = {
+            jpg: "image/jpeg",
+            png: "image/png",
+            webp: "image/webp",
+            gif: "image/gif",
+            avif: "image/avif",
+          };
+          const contentType = extToMime[detectedExt] || "image/jpeg";
+
+          return new Response(buf, {
             headers: {
               "Content-Type": contentType,
               "Cache-Control": "public, max-age=86400",
               "X-Content-Type-Options": "nosniff",
+              "Content-Security-Policy": "default-src 'none'; sandbox",
             },
           });
         } catch {}

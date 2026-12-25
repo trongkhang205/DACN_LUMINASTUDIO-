@@ -1,22 +1,25 @@
-import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { adminGuard } from "@/lib/auth-utils";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || (session.user as any).role < 1) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const denied = await adminGuard();
+    if (denied) return denied;
+
+    const { searchParams } = new URL(req.url);
+    const rawLimit = Number(searchParams.get("limit") || 200);
+    const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(500, Math.floor(rawLimit)) : 200;
 
     const pendingStories = await prisma.story.findMany({
       where: { isApproved: false },
-      orderBy: { createdAt: 'desc' }
+      orderBy: { createdAt: "desc" },
+      take: limit,
     });
 
     return NextResponse.json(pendingStories);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    console.error("[GET /api/admin/story/pending] Error:", error);
+    return NextResponse.json({ error: "Lỗi tải danh sách truyện chờ duyệt" }, { status: 500 });
   }
 }

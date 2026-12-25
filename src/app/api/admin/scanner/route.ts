@@ -4,7 +4,9 @@ import * as cheerio from 'cheerio';
 import axios from 'axios';
 import { adminGuard } from "@/lib/auth-utils";
 import { isSafeExternalUrl } from "@/lib/url-security";
-import { revalidatePath } from "next/cache";
+import { classifyFetchBlockReason } from "@/lib/scraper";
+import { revalidateCatalogCaches } from "@/lib/story-delete";
+import { replaceChapterImages, validatedImages } from "@/lib/chapter-content";
 import { PuppeteerService } from "@/services/PuppeteerService";
 
 export const dynamic = "force-dynamic";
@@ -15,16 +17,35 @@ export async function POST(req: Request) {
 
   try {
     const reqUserAgent = req.headers.get("user-agent") || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
-    const { url: rawUrl, rebuild, customCookie, storyType = 0, customChapterSelector, customContentSelector } = await req.json();
+    const body = await req.json().catch(() => null);
+    const { url: rawUrl, rebuild, customCookie, storyType = 0, customChapterSelector, customContentSelector } = body || {};
     let url = rawUrl;
     if (!url) return NextResponse.json({ message: "URL không được trống" }, { status: 400 });
     const urlCheck = await isSafeExternalUrl(url);
     if (!urlCheck.safe) {
       return NextResponse.json({ message: `URL không được phép: ${urlCheck.reason}` }, { status: 403 });
     }
+    const hostPrecheck = classifyFetchBlockReason({ url });
+    if (hostPrecheck.blocked) {
+      return NextResponse.json(
+        {
+          message: `${hostPrecheck.message} ${hostPrecheck.suggestion}`,
+          code: hostPrecheck.code,
+          suggestion: hostPrecheck.suggestion,
+        },
+        { status: 422 }
+      );
+    }
 
     const encoder = new TextEncoder();
+    let clientDisconnected = false;
+    req.signal?.addEventListener("abort", () => {
+      clientDisconnected = true;
+    });
     const stream = new ReadableStream({
+      cancel() {
+        clientDisconnected = true;
+      },
       async start(controller) {
         const send = (msg: string, type: string = 'info') => {
           try {
@@ -44,7 +65,7 @@ export async function POST(req: Request) {
                   headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0' },
                   timeout: 10000,
                   responseType: 'arraybuffer',
-                  httpsAgent: new (require('https').Agent)({ rejectUnauthorized: false })
+                  maxRedirects: 3,
                 });
                 const tempHtml = new TextDecoder('utf-8').decode(headRes.data);
                 const $c = cheerio.load(tempHtml);
@@ -60,8 +81,14 @@ export async function POST(req: Request) {
                   }
                 });
                 if (indexHref) {
-                   url = new URL(indexHref, url).href;
-                   send(`🔄 Đã tìm thấy trang gốc! Chuyển hướng quét sang: ${url}`, "success");
+                   const candidateUrl = new URL(indexHref, url).href;
+                   const safeCheck = await isSafeExternalUrl(candidateUrl);
+                   if (safeCheck.safe) {
+                      url = candidateUrl;
+                      send(`🔄 Đã tìm thấy trang gốc! Chuyển hướng quét sang: ${url}`, "success");
+                   } else {
+                      send(`⚠️ Chặn liên kết trang gốc không an toàn (${safeCheck.reason}), giữ URL ban đầu.`, "warn");
+                   }
                 } else if (url.includes('uukan.net/book/')) {
                    const m = url.match(/uukan\.net\/book\/(\d+)\//);
                    if (m) {
@@ -163,7 +190,7 @@ export async function POST(req: Request) {
                   },
                   timeout: 10000,
                   responseType: 'arraybuffer',
-                  httpsAgent: new (require('https').Agent)({ rejectUnauthorized: false })
+                  maxRedirects: 3,
                 });
                 if (response.status === 200) {
                   successDomain = domain;
@@ -216,8 +243,7 @@ export async function POST(req: Request) {
                     headers: buildHeaders(domain),
                     responseType: 'arraybuffer',
                     timeout: 12000,
-                    maxRedirects: 5,
-                    httpsAgent: new (require('https').Agent)({ rejectUnauthorized: false })
+                    maxRedirects: 3,
                   });
 
                   html = new TextDecoder('utf-8').decode(res.data);
@@ -276,8 +302,7 @@ export async function POST(req: Request) {
                   headers: uukanHeaders,
                   responseType: 'arraybuffer',
                   timeout: 60000, // UUKan phản hồi chậm 50-90s
-                  maxRedirects: 5,
-                  httpsAgent: new (require('https').Agent)({ rejectUnauthorized: false })
+                  maxRedirects: 3,
                 });
                 html = new TextDecoder('utf-8').decode(res.data);
                 if (isCloudflareBlocked(html)) {
@@ -320,8 +345,7 @@ export async function POST(req: Request) {
                 headers: buildHeaders(new URL(url).origin),
                 responseType: 'arraybuffer',
                 timeout: 15000,
-                maxRedirects: 5,
-                httpsAgent: new (require('https').Agent)({ rejectUnauthorized: false })
+                maxRedirects: 3,
               });
               
               // Auto-detect encoding
@@ -389,7 +413,13 @@ export async function POST(req: Request) {
             send(`📊 Thực thể đã tồn tại: ${title}`, "info");
             await prisma.story.update({
               where: { id: story.id },
-              data: { author, description, tags: story.tags, status: story.status, type: storyType }
+              data: {
+                author: author || story.author,
+                description: description || story.description,
+                tags: story.tags,
+                status: story.status,
+                type: storyType,
+              }
             });
           } else {
             const coverImage = $('meta[property="og:image"]').attr('content') || $('.thumbnail img, .book-img img, .cover img').attr('src') || 'https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=300';
@@ -539,7 +569,7 @@ export async function POST(req: Request) {
                   },
                   timeout: 30000,
                   responseType: 'arraybuffer',
-                  httpsAgent: new (require('https').Agent)({ rejectUnauthorized: false })
+                  maxRedirects: 3,
                 });
                 const ajaxHtml = new TextDecoder(encoding).decode(ajaxRes.data);
                 const $ajax = cheerio.load(ajaxHtml);
@@ -639,12 +669,13 @@ export async function POST(req: Request) {
           // Multi-page pagination
           const fetchPage = async (pageUrl: string): Promise<string | null> => {
             try {
+              const safe = await isSafeExternalUrl(pageUrl);
+              if (!safe.safe) return null;
               const res = await axios.get(pageUrl, {
                 headers: buildHeaders(successDomain || new URL(url).origin),
                 timeout: 15000,
                 responseType: 'arraybuffer',
-                maxRedirects: 5,
-                httpsAgent: new (require('https').Agent)({ rejectUnauthorized: false })
+                maxRedirects: 3,
               });
               return new TextDecoder(encoding).decode(res.data);
             } catch { return null; }
@@ -724,8 +755,7 @@ export async function POST(req: Request) {
           }
 
           if (story && rebuild) {
-            await prisma.chapter.deleteMany({ where: { storyId: story.id } });
-            send("🧹 Lệnh REBUILD kích hoạt. Đã dọn sạch dữ liệu cũ.", "warn");
+            send("Ghi đè từng chương sau khi tải thành công. Giữ các chương còn lại.", "warn");
           }
 
           send(`📡 Tìm thấy ${chapterLinks.length} tọa độ chương. Bắt đầu truyền tải...`, "success");
@@ -745,7 +775,16 @@ export async function POST(req: Request) {
           let totalSkipped = 0;
 
           for (let i = 0; i < chapterLinks.length; i++) {
+            if (clientDisconnected || req.signal?.aborted) {
+              break;
+            }
             const chap = chapterLinks[i];
+            const chapUrlCheck = await isSafeExternalUrl(chap.href);
+            if (!chapUrlCheck.safe) {
+              send(`⚠️ Chặn URL chương không an toàn (${chapUrlCheck.reason}): ${chap.title}`, "warn");
+              totalSkipped++;
+              continue;
+            }
             // ── ANTI-BOT JITTER ──
             // Thêm độ trễ ngẫu nhiên từ 1.5s đến 3.5s để đánh lừa WAF (Web Application Firewall)
             const jitterDelay = 1500 + Math.floor(Math.random() * 2000);
@@ -770,8 +809,7 @@ export async function POST(req: Request) {
                   responseType: 'arraybuffer',
                   // UUKan phản hồi rất chậm (50-90s), tăng timeout tương ứng
                   timeout: isUUKan ? 65000 : 20000,
-                  maxRedirects: 5,
-                  httpsAgent: new (require('https').Agent)({ rejectUnauthorized: false })
+                  maxRedirects: 3,
                 });
                 
                 let chapHtml = new TextDecoder(encoding).decode(resChap.data);
@@ -879,14 +917,14 @@ export async function POST(req: Request) {
                   });
 
                   if (imageUrls.length > 0) {
-                    const savedChap = await prisma.chapter.upsert({
-                      where: { storyId_chapterNumber: { storyId: story!.id, chapterNumber: i + 1 } },
-                      update: { title: chap.title },
-                      create: { storyId: story!.id, chapterNumber: i + 1, title: chap.title, contentOriginal: '' }
-                    });
-                    await prisma.chapterImage.deleteMany({ where: { chapterId: savedChap.id } });
-                    await prisma.chapterImage.createMany({
-                      data: imageUrls.map((url, order) => ({ chapterId: savedChap.id, url, order }))
+                    const pages = validatedImages(imageUrls);
+                    await prisma.$transaction(async (tx) => {
+                      const savedChap = await tx.chapter.upsert({
+                        where: { storyId_chapterNumber: { storyId: story!.id, chapterNumber: i + 1 } },
+                        update: { title: chap.title },
+                        create: { storyId: story!.id, chapterNumber: i + 1, title: chap.title, contentOriginal: '' }
+                      });
+                      await replaceChapterImages(tx, savedChap.id, pages);
                     });
                     send(`🖼️ Chương ${i+1}/${chapterLinks.length}: ${imageUrls.length} ảnh — ${chap.title}`, "info");
                     totalSuccess++;
@@ -991,9 +1029,7 @@ export async function POST(req: Request) {
 
           send(`📊 KẾT QUẢ TỔNG HỢP: ✅ ${totalSuccess} thành công / ⚠️ ${totalSkipped} bỏ qua / 📋 ${chapterLinks.length} tổng cộng`, totalSkipped > totalSuccess ? "warn" : "success");
           send(`💠 GIAO THỨC HOÀN TẤT. Hệ thống Nebula đã ổn định.`, "success");
-          revalidatePath("/");
-          revalidatePath(`/novel/${story!.id}`);
-          revalidatePath("/novel", "layout");
+          revalidateCatalogCaches(story!.id);
           controller.close();
         } catch (e: any) {
           send(`🚨 LỖI: ${e.message}`, "error");
@@ -1003,7 +1039,8 @@ export async function POST(req: Request) {
     });
 
     return new Response(stream, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' } });
-  } catch (e: any) {
-    return NextResponse.json({ message: e.message }, { status: 500 });
+  } catch (error) {
+    console.error("[Scanner API] Error:", error);
+    return NextResponse.json({ message: "Lỗi hệ thống khi khởi chạy máy quét" }, { status: 500 });
   }
 }

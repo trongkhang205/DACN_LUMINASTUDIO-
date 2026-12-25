@@ -27,6 +27,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ message: "Thiếu novelId" }, { status: 400 });
     }
 
+    const story = await prisma.story.findUnique({
+      where: { id: novelId, isApproved: true },
+      select: { id: true },
+    });
+    if (!story) {
+      return NextResponse.json({ message: "Không tìm thấy truyện" }, { status: 404 });
+    }
+
     const deleted = await prisma.like.deleteMany({
       where: { userId, storyId: novelId },
     });
@@ -65,8 +73,8 @@ export async function GET(req: Request) {
     if (!userId) return NextResponse.json({ liked: false });
 
     if (novelId) {
-      const like = await prisma.like.findUnique({
-        where: { userId_storyId: { userId, storyId: novelId } },
+      const like = await prisma.like.findFirst({
+        where: { userId, storyId: novelId, story: { isApproved: true } },
         select: { id: true },
       });
       return NextResponse.json({ liked: !!like });

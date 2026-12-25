@@ -91,7 +91,10 @@ export async function POST(req: Request) {
     const hashedPassword = await bcrypt.hash(newPassword, 12);
     await prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash: hashedPassword },
+      data: {
+        passwordHash: hashedPassword,
+        tokenVersion: { increment: 1 }, // [V37-H06] Thu hồi mọi phiên đăng nhập JWT cũ trên thiết bị khác
+      },
     });
 
     return NextResponse.json({

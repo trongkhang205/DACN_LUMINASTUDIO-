@@ -123,29 +123,106 @@ export function restoreLineBreaks(text: string): string {
 export function splitDialogues(text: string): string {
   let result = text;
 
-  // Pattern 1: Tách câu bắt đầu bằng dấu ngoặc kép (Unicode + ASCII)
-  // Nhìn trước (lookbehind): ký tự không phải đầu dòng/newline
-  // Các loại dấu ngoặc kép: " " 「 『 « ‹ "
+  // [V37-C04] Pattern 1: Chỉ tách trước dấu ngoặc MỞ thoại rõ ràng (“ 「 『 « ‹) đứng sau kết câu / dấu hai chấm
+  // TUYỆT ĐỐI KHÔNG đưa dấu ngoặc ĐÓNG (” 」 』) hay dấu " mập mờ vào tập tách dòng!
   result = result.replace(
-    /([^\n])(\s*)([""\u201C\u201D\u300C\u300E\u00AB\u2039])/g,
-    '$1\n\n$3'
-  );
-
-  // Pattern 2: Tách câu bắt đầu bằng gạch đầu dòng / em-dash
-  // Chỉ tách khi trước đó là ký tự chữ/dấu câu (không phải đầu dòng)
-  result = result.replace(
-    /([^\n])\s*([-—–]\s+\S)/g,
+    /([.!?。！？…:：”\u201D\u300D\u300F])\s*([\u201C\u300C\u300E\u00AB\u2039])/g,
     '$1\n\n$2'
   );
 
-  // Pattern 3: Tách khi đóng ngoặc kép rồi tiếp tục bằng ngoặc kép mới trên cùng dòng
-  // "Anh đi đi!" "Không, tôi ở lại." → mỗi câu 1 dòng
+  // Pattern 2: Với dấu ngoặc kép thẳng ASCII ("), chỉ tách cặp thoại độc lập đứng sau dấu kết câu
+  // (đảm bảo cả cặp "..." nguyên vẹn trên 1 dòng, không bao giờ ngắt trước dấu đóng ")
   result = result.replace(
-    /([""\u201D\u300D\u300F])\s*([""\u201C\u300C\u300E])/g,
+    /([.!?…:：])\s+("[^"\n]{2,}")/g,
+    '$1\n\n$2'
+  );
+
+  // Pattern 3: Tách lời thoại bắt đầu bằng gạch đầu dòng dài (— / –) CHỈ khi đứng sau dấu kết câu
+  result = result.replace(
+    /([.!?。！？…:：])\s+([—–]\s+\S)/g,
+    '$1\n\n$2'
+  );
+
+  // Pattern 4: Hai câu thoại mở-đóng liền kề nhau trên cùng dòng ("A!" "B.") -> tách riêng từng câu
+  result = result.replace(
+    /([\u201D\u300D\u300F])\s+([\u201C\u300C\u300E])/g,
+    '$1\n\n$2'
+  );
+  result = result.replace(
+    /("[^"\n]{2,}")\s+("[^"\n]{2,}")/g,
     '$1\n\n$2'
   );
 
   return result;
+}
+
+/**
+ * [V37-C03] Chia văn bản dài thành các đoạn <= maxChars theo ranh giới đoạn/dòng/câu/từ,
+ * bảo toàn 100% ký tự (TUYỆT ĐỐI không dùng regex mất đầu đoạn như /[\s\S]{1,1400}(?:\n|$)/g).
+ */
+export function splitTextIntoSafeChunks(text: string, maxChars = 1400): string[] {
+  const clean = (text || "").trim();
+  if (!clean) return [];
+  const limit = Math.max(200, Math.floor(maxChars));
+  if (clean.length <= limit) return [clean];
+
+  const paragraphs = clean.split(/\r?\n/);
+  const chunks: string[] = [];
+  let current = "";
+
+  const pushPiece = (piece: string) => {
+    if (!piece) return;
+    if (!current) {
+      current = piece;
+    } else if (current.length + 1 + piece.length <= limit) {
+      current += "\n" + piece;
+    } else {
+      chunks.push(current);
+      current = piece;
+    }
+  };
+
+  for (const para of paragraphs) {
+    if (para.length <= limit) {
+      pushPiece(para);
+      continue;
+    }
+    // Đoạn đơn dài hơn limit: tách theo ranh giới câu, nếu câu vẫn dài thì tách theo khoảng trắng / độ dài cứng
+    if (current) {
+      chunks.push(current);
+      current = "";
+    }
+    let remaining = para;
+    while (remaining.length > limit) {
+      const slice = remaining.slice(0, limit);
+      let cutAt = -1;
+      // Ưu tiên cắt sau dấu kết câu
+      for (let i = slice.length - 1; i >= Math.floor(limit * 0.5); i--) {
+        if (/[.!?。！？…;]/.test(slice[i])) {
+          cutAt = i + 1;
+          break;
+        }
+      }
+      // Dự phòng: cắt theo khoảng trắng
+      if (cutAt === -1) {
+        const lastSpace = slice.lastIndexOf(" ");
+        if (lastSpace >= Math.floor(limit * 0.4)) {
+          cutAt = lastSpace + 1;
+        }
+      }
+      // Cuối cùng: cắt cứng tại limit (không bao giờ đánh rơi ký tự nào)
+      if (cutAt === -1) cutAt = limit;
+      const head = remaining.slice(0, cutAt).trim();
+      if (head) chunks.push(head);
+      remaining = remaining.slice(cutAt).trimStart();
+    }
+    if (remaining) {
+      current = remaining;
+    }
+  }
+
+  if (current) chunks.push(current);
+  return chunks;
 }
 
 /**

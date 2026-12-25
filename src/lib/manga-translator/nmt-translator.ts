@@ -76,10 +76,31 @@ export abstract class NMTBaseTranslator {
   async translateSubtitles<T extends SubtitleItem>(subtitles: T[]): Promise<T[]> {
     if (!subtitles || subtitles.length === 0) return [];
 
+    // [V37-M19] Giới hạn cả số câu lẫn tổng ký tự mỗi batch (<= 3.500 ký tự) tránh tràn payload GTX/Edge
+    const MAX_BATCH_CHARS = 3500;
+    const batches: T[][] = [];
+    let currentBatch: T[] = [];
+    let currentChars = 0;
+
+    for (const item of subtitles) {
+      const len = (item.text || "").length + 1;
+      if (
+        currentBatch.length > 0 &&
+        (currentBatch.length >= this.batchSize || currentChars + len > MAX_BATCH_CHARS)
+      ) {
+        batches.push(currentBatch);
+        currentBatch = [];
+        currentChars = 0;
+      }
+      currentBatch.push(item);
+      currentChars += len;
+    }
+    if (currentBatch.length > 0) batches.push(currentBatch);
+
     const translatedResult: T[] = [];
 
-    for (let i = 0; i < subtitles.length; i += this.batchSize) {
-      const batch = subtitles.slice(i, i + this.batchSize);
+    for (let bIdx = 0; bIdx < batches.length; bIdx++) {
+      const batch = batches[bIdx];
 
       // Thay thế dấu \n bên trong 1 câu thành khoảng trắng để không bị nhầm lẫn
       const cleanTexts = batch.map((item) =>
@@ -98,7 +119,7 @@ export abstract class NMTBaseTranslator {
       // Fallback: Nếu số dòng trả về bị lệch với số câu trong batch, dịch lẻ từng câu cho batch đó
       if (translatedLines.length !== batch.length) {
         console.warn(
-          `[NMT Cảnh báo] Lệch số dòng ở batch ${i} (${translatedLines.length} vs ${batch.length}), chuyển sang dịch lẻ từng câu...`
+          `[NMT Cảnh báo] Lệch số dòng ở batch ${bIdx} (${translatedLines.length} vs ${batch.length}), chuyển sang dịch lẻ từng câu...`
         );
         translatedLines = [];
         for (const t of cleanTexts) {
@@ -121,8 +142,7 @@ export abstract class NMTBaseTranslator {
       }
 
       // Nghỉ nhẹ giữa các batch để tránh bị khóa IP tạm thời
-      // Manga thường < 30 bubble nên 1 batch là xong, delay nhỏ cho trường hợp nhiều bubble
-      if (i + this.batchSize < subtitles.length) {
+      if (bIdx + 1 < batches.length) {
         await new Promise((resolve) => setTimeout(resolve, 80));
       }
     }
@@ -459,6 +479,8 @@ export class SmartFreeTranslator {
     if (sourceLang === targetLang && sourceLang !== "auto") {
       return texts;
     }
+
+    if (/^(1|true)$/i.test(process.env.AI_LOCAL_ONLY ?? "")) throw new Error("NMT trực tuyến đã tắt trong chế độ cục bộ.");
 
     // [V18-Fix3] Chuỗi 3 tầng có circuit-breaker 429: GTX -> clients5 dict-chrome-ex -> Edge
     let lastError: any = null;

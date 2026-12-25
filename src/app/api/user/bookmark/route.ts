@@ -35,6 +35,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ bookmarked: false, message: "Đã xóa khỏi tủ sách" });
     }
 
+    const story = await prisma.story.findUnique({
+      where: { id: novelId },
+      select: { id: true, isApproved: true },
+    });
+    if (!story || !story.isApproved) {
+      return NextResponse.json({ message: "Không tìm thấy truyện" }, { status: 404 });
+    }
+
     try {
       await prisma.bookmark.create({
         data: { userId, storyId: novelId },
@@ -65,15 +73,15 @@ export async function GET(req: Request) {
     if (!userId) return NextResponse.json({ bookmarked: false });
 
     if (novelId) {
-      const bookmark = await prisma.bookmark.findUnique({
-        where: { userId_storyId: { userId, storyId: novelId } },
+      const bookmark = await prisma.bookmark.findFirst({
+        where: { userId, storyId: novelId, story: { isApproved: true } },
         select: { id: true },
       });
       return NextResponse.json({ bookmarked: !!bookmark });
     }
 
     const bookmarks = await prisma.bookmark.findMany({
-      where: { userId },
+      where: { userId, story: { isApproved: true } },
       orderBy: { createdAt: "desc" },
       take: 60,
       include: {

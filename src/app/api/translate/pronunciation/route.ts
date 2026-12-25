@@ -57,7 +57,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ message: "File ghi âm quá lớn (tối đa 6MB)." }, { status: 413 });
     }
 
-    const form = await req.formData();
+    const form = await req.formData().catch(() => null);
+    if (!form) {
+      return NextResponse.json(
+        { message: "Dữ liệu không hợp lệ (cần gửi multipart/form-data kèm tệp ghi âm)." },
+        { status: 400 }
+      );
+    }
     const audioFile = form.get("audio");
     const targetText = String(form.get("targetText") || "").trim().slice(0, 500);
     const langCode = String(form.get("lang") || "en").trim();

@@ -33,7 +33,7 @@ export async function POST(req: Request) {
     }
 
     const story = await prisma.story.findUnique({
-      where: { id: novelId },
+      where: { id: novelId, isApproved: true },
       select: { id: true },
     });
     if (!story) {
@@ -93,7 +93,7 @@ export async function GET(req: Request) {
 
     const [story, existing] = await Promise.all([
       prisma.story.findUnique({
-        where: { id: novelId },
+        where: { id: novelId, isApproved: true },
         select: { rating: true, ratingCount: true },
       }),
       userId

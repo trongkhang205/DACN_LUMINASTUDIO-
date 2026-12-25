@@ -152,6 +152,17 @@ export function getLanguageMeta(code: string): TranslateLanguageOption {
   );
 }
 
+export function dubbingLanguage(text: string, hint?: string): string {
+  const code = hint?.trim().toLowerCase();
+  return TRANSLATE_LANGUAGES.find(l =>
+    l.code.toLowerCase() === code || l.speechLocale.toLowerCase() === code
+  )?.code ?? detectLanguageQuick(text);
+}
+
+export function supportsLocalSpeech(code: string): boolean {
+  return ["vi", "ja", "en", "fr", "es"].includes(code);
+}
+
 export function detectLanguageQuick(text: string): string {
   const sample = (text || "").trim().slice(0, 1200);
   if (!sample) return "en";

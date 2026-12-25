@@ -33,8 +33,8 @@ export async function adminGuard() {
     return NextResponse.json({ message: "Vui lòng đăng nhập" }, { status: 401 });
   }
 
-  const role = (session.user as any).role;
-  if (role < UserRole.MANAGER) {
+  const role = Number((session.user as any).role);
+  if (!Number.isFinite(role) || role < UserRole.MANAGER) {
     return NextResponse.json({ message: "Bạn không có quyền truy cập khu vực này (Yêu cầu Manager trở lên)" }, { status: 403 });
   }
 
@@ -56,11 +56,19 @@ export async function verifyChapterAccess(chapterId: string): Promise<{
       id: true,
       storyId: true,
       title: true,
+      story: { select: { isApproved: true } },
     }
   });
 
   if (!chapter) {
     return { allowed: false, reason: "NOT_FOUND", message: "Chương không tồn tại." };
+  }
+
+  if (!chapter.story?.isApproved) {
+    const isAdminUser = await isAdmin();
+    if (!isAdminUser) {
+      return { allowed: false, reason: "NOT_FOUND", message: "Truyện chưa được duyệt công khai." };
+    }
   }
 
   return { allowed: true, chapter };

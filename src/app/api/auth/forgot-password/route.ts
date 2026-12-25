@@ -32,6 +32,17 @@ export async function POST(req: Request) {
       );
     }
 
+    // [V37-H06] Giới hạn tốc độ riêng theo từng email chống spam hộp thư
+    const rlEmail = checkRateLimit(`forgot-pwd-email:${email}`, 3, 15 * 60 * 1000);
+    if (!rlEmail.allowed) {
+      return NextResponse.json(
+        {
+          message: `Email này vừa được yêu cầu mã xác nhận. Vui lòng thử lại sau ${rlEmail.retryAfterSec} giây.`,
+        },
+        { status: 429, headers: { "Retry-After": String(rlEmail.retryAfterSec) } }
+      );
+    }
+
     if (!isSmtpConfigured()) {
       return NextResponse.json(
         {
@@ -54,24 +65,14 @@ export async function POST(req: Request) {
       },
     });
 
-    if (!user) {
-      return NextResponse.json(
-        {
-          message: "Không tìm thấy tài khoản nào gắn với địa chỉ email này.",
-        },
-        { status: 404 }
-      );
-    }
-
-    if (!user.passwordHash && user.provider === 1) {
-      return NextResponse.json(
-        {
-          code: "GOOGLE_ONLY",
-          message:
-            "Email này đăng nhập bằng tài khoản Google và chưa tạo mật khẩu riêng. Hãy quay lại trang Đăng nhập và bấm 'Tiếp tục với Google'.",
-        },
-        { status: 400 }
-      );
+    // [V37-H06] Trả phản hồi trung lập chống dò tìm email / loại tài khoản
+    if (!user || (!user.passwordHash && user.provider === 1)) {
+      return NextResponse.json({
+        success: true,
+        message:
+          "Nếu email này đã đăng ký mật khẩu trên Lumina Studio, mã xác nhận 6 chữ số sẽ được gửi tới hộp thư của bạn (có hiệu lực 10 phút).",
+        expiresAt: Date.now() + 10 * 60 * 1000,
+      });
     }
 
     const { otp, challengeToken, expiresAt } = createPasswordResetChallenge({

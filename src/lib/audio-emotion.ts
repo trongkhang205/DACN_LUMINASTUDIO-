@@ -259,6 +259,8 @@ export function formatEdgeProsody(baseSpeed: number, prosody: ChunkProsody): { r
 }
 
 // ═══ [V18-Fix] Chia chunk dùng chung 1-1 giữa Backend TTS & Frontend AudioPlayer để tua chính xác tới bất kỳ từ nào (kể cả chunk chưa tải!) ═══
+export type ChunkSpeakerRole = "narrator" | "male" | "female";
+
 export interface SmartAudioChunk {
   text: string;
   emotionId: string;
@@ -266,28 +268,133 @@ export interface SmartAudioChunk {
   rateStr: string;
   pitchStr: string;
   clientVolume: number;
+  speakerRole?: ChunkSpeakerRole;
+}
+
+const MV_FEMALE_ATTR_RE =
+  /(nàng|cô gái|thiếu nữ|sư muội|sư tỷ|tiểu thư|cô nương|công chúa|nữ tử|tiên tử|hoàng hậu|mỹ nữ|cô ấy|chị ấy|bà ấy|tuyết nhi|linh nhi|ngọc nhi|nhi\s+(khẽ|nhẹ|nói|đáp|hỏi|cười|hét|quát))/i;
+const MV_MALE_ATTR_RE =
+  /(hắn|chàng|thiếu niên|sư huynh|sư phụ|lão giả|lão tổ|đại hiệp|kiếm khách|công tử|vương gia|hoàng đế|tướng quân|anh ấy|ông ấy|gã|phong|mặc|long|thiên|hạo|khang|minh|kiệt|hùng|dũng|vũ)/i;
+const MV_FEMALE_SELF_RE = /(thiếp|tiểu nữ|\bmuội\b|nô tỳ|em gái|tỷ đây)/i;
+const MV_MALE_SELF_RE = /(lão tử|bản tọa|bản vương|tại hạ|tiểu đệ|bần đạo|bần tăng|trẫm)/i;
+const TRAILING_ATTR_RE = /^[,—–\-\s]*(hắn|nàng|cô|anh|chàng|sư|lão|tiểu)?[^.!?:]{0,30}(nói|đáp|hỏi|quát|hét|cười|thì thầm|lẩm bẩm|gầm|thở dài)/i;
+
+function inferQuoteRole(
+  quoteText: string,
+  prevText: string,
+  nextText: string,
+  lastDialogueRole: "male" | "female" | null
+): "male" | "female" {
+  const prevLow = (prevText || "").trim().toLowerCase();
+  const nextLow = (nextText || "").trim().toLowerCase();
+  const qLow = (quoteText || "").toLowerCase();
+
+  // 1. Ưu tiên tuyệt đối lời dẫn ngay trước dấu hai chấm (VD: "Sư muội Tuyết Nhi khẽ đáp:")
+  if (prevLow) {
+    const prevTail = prevLow.split(/[.!?…]/).pop() || prevLow;
+    const prevF = MV_FEMALE_ATTR_RE.test(prevTail);
+    const prevM = MV_MALE_ATTR_RE.test(prevTail);
+    if (prevF && !prevM) return "female";
+    if (prevM && !prevF) return "male";
+    if (prevF && prevM) {
+      // Nếu câu dẫn có cả 2 (VD: "Tuyết Nhi nhìn sư huynh nói:"), lấy chủ ngữ xuất hiện ĐẦU tiên trong mệnh đề dẫn!
+      const idxF = prevTail.search(MV_FEMALE_ATTR_RE);
+      const idxM = prevTail.search(MV_MALE_ATTR_RE);
+      return idxF <= idxM ? "female" : "male";
+    }
+  }
+
+  // 2. Chỉ xét đoạn sau nếu đó là lời dẫn hậu thoại ("... — nàng khẽ đáp"), KHÔNG lấy câu mở đầu cho lượt thoại kế tiếp!
+  if (nextLow && !nextLow.trimEnd().endsWith(":") && TRAILING_ATTR_RE.test(nextLow)) {
+    const nextHead = nextLow.slice(0, 48);
+    const nextF = MV_FEMALE_ATTR_RE.test(nextHead);
+    const nextM = MV_MALE_ATTR_RE.test(nextHead);
+    if (nextF && !nextM) return "female";
+    if (nextM && !nextF) return "male";
+  }
+
+  // 3. Đại từ tự xưng bên trong lời thoại (loại trừ từ gọi người nghe đứng đầu như "Sư huynh, ...")
+  const selfF = MV_FEMALE_SELF_RE.test(qLow);
+  const selfM = MV_MALE_SELF_RE.test(qLow);
+  if (selfF && !selfM) return "female";
+  if (selfM && !selfF) return "male";
+
+  // 4. Đối đáp A->B->A->B tự nhiên
+  if (lastDialogueRole === "male") return "female";
+  if (lastDialogueRole === "female") return "male";
+  return "male";
+}
+
+function splitAudioUnitsForMultiVoice(text: string): Array<{ text: string; role: ChunkSpeakerRole }> {
+  const clean = text.replace(/<[^>]*>?/gm, " ").replace(/\r\n/g, "\n").trim();
+  if (!clean) return [];
+
+  const paragraphs = clean.split(/\n+/).map((p) => p.trim()).filter(Boolean);
+  const units: Array<{ text: string; role: ChunkSpeakerRole }> = [];
+  let lastNarration = "";
+  let lastDialogRole: "male" | "female" | null = null;
+
+  for (const para of paragraphs) {
+    if (/^[—–\-]\s*\S/.test(para)) {
+      const role = inferQuoteRole(para, lastNarration, "", lastDialogRole);
+      lastDialogRole = role;
+      const sents = splitAudioSentences(para);
+      for (const s of sents) units.push({ text: s, role });
+      lastNarration = "";
+      continue;
+    }
+
+    const parts = para.split(/(["“«「][^"”»」]{2,}["”»」])/g).filter((seg) => seg.trim().length > 0);
+    if (parts.length <= 1 && !/^["“«「]/.test(para)) {
+      lastNarration = para;
+      for (const s of splitAudioSentences(para)) units.push({ text: s, role: "narrator" });
+      continue;
+    }
+
+    for (let i = 0; i < parts.length; i++) {
+      const seg = parts[i].trim();
+      if (!seg) continue;
+      if (/^["“«「]/.test(seg)) {
+        const prev = i > 0 ? parts[i - 1] : lastNarration;
+        const next = i + 1 < parts.length ? parts[i + 1] : "";
+        const role = inferQuoteRole(seg, prev, next, lastDialogRole);
+        lastDialogRole = role;
+        for (const s of splitAudioSentences(seg)) units.push({ text: s, role });
+      } else {
+        lastNarration = seg;
+        for (const s of splitAudioSentences(seg)) units.push({ text: s, role: "narrator" });
+      }
+    }
+    lastNarration = "";
+  }
+
+  return units;
 }
 
 export function splitAudioSentences(text: string): string[] {
   const clean = text.replace(/<[^>]*>?/gm, " ").replace(/\r\n/g, "\n").trim();
   if (!clean) return [];
-  const raw = clean.match(/[^.!?\n。！？]+[.!?\n。！？]*/g) || [clean];
+  const raw = clean.match(/[^.!?\n。！？]+(?:[.!?\n。！？]+["”»」'’]*)*/g) || [clean];
   return raw.map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
 }
 
 export function splitEmotionAwareChunks(
   text: string,
   speed: number,
-  emotionMode: EmotionMode
+  emotionMode: EmotionMode,
+  multiVoice = false
 ): SmartAudioChunk[] {
-  const sentences = splitAudioSentences(text);
-  if (sentences.length === 0) return [];
+  const units: Array<{ text: string; role: ChunkSpeakerRole }> = multiVoice
+    ? splitAudioUnitsForMultiVoice(text)
+    : splitAudioSentences(text).map((s) => ({ text: s, role: "narrator" as const }));
+  if (units.length === 0) return [];
 
   const chunks: SmartAudioChunk[] = [];
   let current = "";
   let currentEmotion = "";
+  let currentRole: ChunkSpeakerRole = units[0].role;
 
-  const pushChunk = (chunkText: string) => {
+  const pushChunk = (chunkText: string, role: ChunkSpeakerRole) => {
     const trimmed = chunkText.trim();
     if (!trimmed) return;
     const prosody = analyzeChunkEmotion(trimmed, emotionMode);
@@ -295,18 +402,24 @@ export function splitEmotionAwareChunks(
     chunks.push({
       text: trimmed,
       emotionId: prosody.emotionId,
-      emotionLabel: prosody.emotionLabel,
+      emotionLabel:
+        multiVoice && role !== "narrator"
+          ? `${prosody.emotionLabel} • ${role === "female" ? "Nữ" : "Nam"}`
+          : prosody.emotionLabel,
       rateStr: rate,
       pitchStr: pitch,
       clientVolume: prosody.clientVolume,
+      speakerRole: multiVoice ? role : undefined,
     });
   };
 
-  for (const s of sentences) {
+  for (const u of units) {
+    const s = u.text;
     const isFirstChunk = chunks.length === 0;
     const maxLen = isFirstChunk ? 140 : chunks.length === 1 ? 240 : 320;
     const sentProsody = analyzeChunkEmotion(s, emotionMode);
 
+    const roleSwitched = multiVoice && current.length > 0 && currentRole !== u.role;
     const emotionSwitched =
       emotionMode === "auto" &&
       !isFirstChunk &&
@@ -314,18 +427,20 @@ export function splitEmotionAwareChunks(
       currentEmotion !== sentProsody.emotionId &&
       current.length >= 110;
 
-    if (current.length > 0 && (current.length + s.length + 1 > maxLen || emotionSwitched)) {
-      pushChunk(current);
+    if (current.length > 0 && (roleSwitched || current.length + s.length + 1 > maxLen || emotionSwitched)) {
+      pushChunk(current, currentRole);
       current = s;
       currentEmotion = sentProsody.emotionId;
+      currentRole = u.role;
     } else {
       current = current ? `${current} ${s}` : s;
       if (!currentEmotion) currentEmotion = sentProsody.emotionId;
+      if (!current) currentRole = u.role;
     }
   }
 
   if (current.trim()) {
-    pushChunk(current);
+    pushChunk(current, currentRole);
   }
 
   return chunks;

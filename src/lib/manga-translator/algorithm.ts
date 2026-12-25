@@ -1,5 +1,6 @@
 import axios from "axios";
 import { askGeminiMultimodal } from "@/lib/gemini";
+import { isSafeExternalUrl } from "@/lib/url-security";
 import { TextBubble } from "@/models/mangaStudio";
 import { getLanguageName } from "./languages";
 import { SmartFreeTranslator } from "./nmt-translator";
@@ -67,12 +68,17 @@ export interface ScanAndTranslateResult {
  * Tải ảnh từ URL ngoài hoặc đường dẫn nội bộ thành Buffer
  */
 export async function downloadImageToBuffer(imageUrl: string): Promise<{ buffer: Buffer; mimeType: string }> {
-  let targetUrl = imageUrl.trim();
+  const targetUrl = imageUrl.trim();
 
-  // Xử lý nếu là relative path
+  // Xử lý nếu là relative path (từ chối mọi đường dẫn tương đối không qua kiểm tra bảo mật)
   if (targetUrl.startsWith("/")) {
-    const port = process.env.PORT || 3000;
-    targetUrl = `http://localhost:${port}${targetUrl}`;
+    throw new Error("Không hỗ trợ tải đường dẫn tương đối không qua kiểm tra bảo mật");
+  }
+
+  // [V37-H20] Dùng trọn bộ isSafeExternalUrl (DNS + IPv6 + CGNAT + Multicast) thay cho regex SSRF sơ sài
+  const safeCheck = await isSafeExternalUrl(targetUrl);
+  if (!safeCheck.safe) {
+    throw new Error(safeCheck.reason || "URL hình ảnh bị chặn bởi kiểm tra SSRF");
   }
 
   const referers = [
@@ -93,6 +99,8 @@ export async function downloadImageToBuffer(imageUrl: string): Promise<{ buffer:
       const resp = await axios.get(targetUrl, {
         responseType: "arraybuffer",
         timeout: 20000,
+        maxRedirects: 0,
+        maxContentLength: 15 * 1024 * 1024,
         headers: {
           "User-Agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
@@ -235,8 +243,7 @@ TUYỆT ĐỐI KHÔNG dùng dấu ba chấm '...' hay '…' để rút gọn:
                 (by > 87 || by < 4) &&
                 (/^\d+$/.test(cleanLower) ||
                  cleanLower.length <= 4 ||
-                 /^(?:trang|page|chương|chapter|\d+)\b/i.test(cleanLower) ||
-                 /^(?:wistria|sword|wand)/i.test(cleanLower));
+                 /^(?:trang|page|chương|chapter|\d+)\b/i.test(cleanLower));
 
               if (isLikelyPageNumberOrFooter) {
                 continue;
@@ -282,63 +289,15 @@ TUYỆT ĐỐI KHÔNG dùng dấu ba chấm '...' hay '…' để rút gọn:
       }
     }
 
-    // 2b. Nếu Gemini không có hoặc không nhận diện được, tạo các vùng bóng thoại thông minh trên trang
+    // 2b. Nếu Vision không nhận diện được bong bóng nào -> báo lỗi rõ ràng thay vì chèn bong bóng mẫu giả lên trang truyện thật!
     if (detectedBubbles.length === 0) {
-      console.log("[manga-translator] Khởi tạo các khung bóng thoại trực quan trên trang truyện");
-      
-      const sampleTexts = [
-        sourceLang === "vi" ? "Xin chào! Chào mừng bạn đến với Lumina Studio." : "Hello! Welcome to Lumina Studio.",
-        sourceLang === "vi" ? "Chuyến phiêu lưu của chúng ta chính thức bắt đầu tại đây." : "Our adventure officially begins right here.",
-        sourceLang === "vi" ? "Hãy cùng theo dõi diễn biến tiếp theo nào!" : "Let's see what happens next!",
-      ];
-
-      detectedBubbles = [
-        {
-          id: `bubble_${Date.now()}_1`,
-          readingOrder: 1,
-          x: 60,
-          y: 12,
-          width: 28,
-          height: 16,
-          originalText: sampleTexts[0],
-          translatedText: "",
-          fontSize: 13,
-          alignment: "center",
-          textColor: "#0f172a",
-          backgroundColor: "#ffffff",
-          confidence: 0.95,
-        },
-        {
-          id: `bubble_${Date.now()}_2`,
-          readingOrder: 2,
-          x: 16,
-          y: 38,
-          width: 32,
-          height: 18,
-          originalText: sampleTexts[1],
-          translatedText: "",
-          fontSize: 13,
-          alignment: "center",
-          textColor: "#0f172a",
-          backgroundColor: "#ffffff",
-          confidence: 0.9,
-        },
-        {
-          id: `bubble_${Date.now()}_3`,
-          readingOrder: 3,
-          x: 54,
-          y: 68,
-          width: 34,
-          height: 18,
-          originalText: sampleTexts[2],
-          translatedText: "",
-          fontSize: 13,
-          alignment: "center",
-          textColor: "#0f172a",
-          backgroundColor: "#ffffff",
-          confidence: 0.9,
-        },
-      ];
+      return {
+        success: false,
+        bubbles: [],
+        sourceLang,
+        targetLang,
+        error: "Không nhận diện được bóng thoại trên trang ảnh này. Vui lòng kiểm tra AI Service (:8001) hoặc thử lại.",
+      };
     }
 
     // 3. ÁP DỤNG BỘ DỊCH MÁY NMT (EdgeFreeTranslator / GoogleFreeTranslator)

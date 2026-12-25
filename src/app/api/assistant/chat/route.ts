@@ -3,7 +3,7 @@ import { unstable_cache } from "next/cache";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { askGemini } from "@/lib/gemini";
+import { askGemini, getLastAIProviderUsed } from "@/lib/gemini";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 // ═══ [V18-GĐ1] Cache danh mục truyện công khai 3 phút cho Chatbot RAG (tránh quét 45 truyện mỗi câu hỏi) ═══
@@ -73,12 +73,20 @@ function extractJsonObject(raw: string): any | null {
 export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions);
-    const rateId = (session?.user as any)?.id || getClientIp(req);
-    const rl = checkRateLimit(`global-advisor:${rateId}`, 18, 60_000);
-    if (!rl.allowed) {
+    const loggedInUserId = (session?.user as any)?.id as string | undefined;
+    if (!loggedInUserId && process.env.REQUIRE_AI_AUTH === "true") {
+      return NextResponse.json({ message: "Vui lòng đăng nhập để trò chuyện cùng Trợ lý AI." }, { status: 401 });
+    }
+    const clientIp = getClientIp(req);
+    const rateId = loggedInUserId || `guest:${clientIp}`;
+    // [V37-H02] Siết hạn mức nghiêm ngặt theo phút & theo giờ cho khách chưa đăng nhập
+    const rl = checkRateLimit(`global-advisor:${rateId}`, loggedInUserId ? 18 : 5, 60_000);
+    const rlHour = loggedInUserId ? { allowed: true, retryAfterSec: 0 } : checkRateLimit(`global-advisor-hr:${clientIp}`, 20, 60 * 60_000);
+    if (!rl.allowed || !rlHour.allowed) {
+      const waitSec = Math.max(rl.retryAfterSec, rlHour.retryAfterSec);
       return NextResponse.json(
-        { message: `Bạn hỏi Trợ lý Lumina quá nhanh. Vui lòng chờ ${rl.retryAfterSec} giây.` },
-        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+        { message: `Bạn hỏi Trợ lý Lumina quá nhanh. Vui lòng chờ ${waitSec} giây${loggedInUserId ? "" : " (hoặc đăng nhập để mở rộng hạn mức)"}.` },
+        { status: 429, headers: { "Retry-After": String(waitSec) } }
       );
     }
 
@@ -120,7 +128,7 @@ export async function POST(req: Request) {
         return { story: s, kwScore };
       })
       .sort((a, b) => b.kwScore - a.kwScore || b.story.views - a.story.views)
-      .slice(0, 32)
+      .slice(0, 14)
       .map((x) => x.story);
 
     const catalogPrompt = scored
@@ -131,7 +139,7 @@ export async function POST(req: Request) {
       })
       .join("\n");
 
-    const systemPrompt = `Bạn là **Lumina AI Advisor** — trợ lý tư vấn thông minh của nền tảng đọc truyện & dịch thuật AI **Lumina Studio** (chạy trên Gemini 2.5 Flash).
+    const systemPrompt = `Bạn là **Lumina AI Advisor** — trợ lý tư vấn thông minh của nền tảng đọc truyện & dịch thuật AI **Lumina Studio** (vận hành bởi Lumina AI / Cloud Fallback).
 Người dùng hiện đang ở trang: "${currentPath}".
 
 CÁC TÍNH NĂNG NỔI BẬT TRÊN LUMINA STUDIO (có thể gắn nút lối tắt khi phù hợp):
@@ -165,7 +173,17 @@ YÊU CẦU TRẢ LỜI:
         parts: [{ text: String(m.content).slice(0, 500) }],
       }));
 
-    const rawAi = await askGemini(`${systemPrompt}\n\nNgười dùng hỏi: ${userMessage}`, geminiHistory);
+    const conciseSystem = `Bạn là Lumina AI Advisor — trợ lý tư vấn đọc truyện & dịch thuật của Lumina Studio. Chỉ gợi ý đúng ID truyện có thật trong danh sách người dùng cung cấp và chỉ trả về DUY NHẤT 1 đối tượng JSON hợp lệ theo schema {"reply":"...","recommendedStoryIds":["..."],"quickActions":[{"label":"...","href":"/ranking"}]}.`;
+
+    const rawAi = await askGemini(`${systemPrompt}\n\nNgười dùng hỏi: ${userMessage}`, geminiHistory, {
+      systemPrompt: conciseSystem,
+      targetLang: "vi",
+      maxOutputTokens: 1024,
+      validator: (cand) => {
+        const p = extractJsonObject(cand);
+        return Boolean(p && typeof p.reply === "string" && p.reply.trim().length >= 15);
+      },
+    });
     const parsed = extractJsonObject(rawAi);
 
     const reply =
@@ -216,7 +234,7 @@ YÊU CẦU TRẢ LỜI:
       reply,
       recommendations,
       quickActions,
-      model: "gemini-2.5-flash",
+      model: getLastAIProviderUsed(),
       catalogSize: allStories.length,
     });
   } catch (error) {

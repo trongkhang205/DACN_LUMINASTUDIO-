@@ -2,8 +2,36 @@ import { NextAuthOptions } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { prisma } from "@/lib/prisma";
+import { checkRateLimit } from "@/lib/rate-limit";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
+import net from "net";
+
+function extractSanitizedAuthIp(req: unknown): string {
+  if (process.env.TRUST_PROXY_HEADERS === "false") return "local";
+  const headers = (req as { headers?: unknown })?.headers as
+    | { get?: (name: string) => string | null }
+    | Record<string, string | undefined>
+    | undefined;
+  if (!headers) return "unknown";
+  const read = (k: string): string | undefined =>
+    typeof (headers as { get?: unknown }).get === "function"
+      ? ((headers as { get: (n: string) => string | null }).get(k) ?? undefined)
+      : (headers as Record<string, string | undefined>)[k];
+
+  const candidates = [
+    read("cf-connecting-ip"),
+    read("x-real-ip"),
+    read("x-forwarded-for")?.split(",")[0],
+  ];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim().replace(/^\[|\]$/g, "");
+    if (trimmed && trimmed.length <= 64 && net.isIP(trimmed) !== 0) {
+      return trimmed;
+    }
+  }
+  return "unknown";
+}
 
 export const authOptions: NextAuthOptions = {
   session: {
@@ -25,13 +53,21 @@ export const authOptions: NextAuthOptions = {
         username: { label: "Tên đăng nhập / Email", type: "text" },
         password: { label: "Mật khẩu", type: "password" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         if (!credentials?.username || !credentials?.password) {
           throw new Error("Vui lòng nhập đầy đủ thông tin");
         }
 
         const identifier = credentials.username.trim();
         const identifierLower = identifier.toLowerCase();
+        const ipStr = extractSanitizedAuthIp(req);
+
+        const rlIp = checkRateLimit(`login-ip:${ipStr}`, 15, 15 * 60_000);
+        const rlAcc = checkRateLimit(`login-acc:${identifierLower}`, 10, 15 * 60_000);
+        if (!rlIp.allowed || !rlAcc.allowed) {
+          const waitSec = Math.max(rlIp.retryAfterSec, rlAcc.retryAfterSec);
+          throw new Error(`Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau ${waitSec} giây.`);
+        }
 
         const user = await prisma.user.findFirst({
           where: {
@@ -41,16 +77,25 @@ export const authOptions: NextAuthOptions = {
               { username: identifier },
             ],
           },
+          select: {
+            id: true,
+            username: true,
+            email: true,
+            avatar: true,
+            role: true,
+            passwordHash: true,
+            tokenVersion: true,
+          },
         });
 
         if (!user || !user.passwordHash) {
-          throw new Error("Tài khoản không tồn tại hoặc đăng nhập bằng mạng xã hội.");
+          throw new Error("Tên đăng nhập hoặc mật khẩu không đúng.");
         }
 
         const isPasswordValid = await bcrypt.compare(credentials.password, user.passwordHash);
 
         if (!isPasswordValid) {
-          throw new Error("Sai mật khẩu");
+          throw new Error("Tên đăng nhập hoặc mật khẩu không đúng.");
         }
 
         return {
@@ -59,23 +104,29 @@ export const authOptions: NextAuthOptions = {
           email: user.email,
           image: user.avatar,
           role: user.role,
-        };
+          tokenVersion: user.tokenVersion,
+        } as any;
       },
     }),
   ],
   callbacks: {
     async signIn({ user, account, profile }) {
       if (account?.provider === "google") {
-        if (!profile?.email) return false;
+        // [V37-H04] Bắt buộc Google đã xác minh email trước khi tạo hoặc ghép tài khoản
+        const emailVerified = (profile as { email_verified?: boolean } | undefined)?.email_verified;
+        if (!profile?.email || emailVerified !== true) {
+          return false;
+        }
+        const normalizedEmail = profile.email.trim().toLowerCase();
 
         const existingUser = await prisma.user.findUnique({
-          where: { email: profile.email },
+          where: { email: normalizedEmail },
         });
 
         if (!existingUser) {
           await prisma.user.create({
             data: {
-              email: profile.email,
+              email: normalizedEmail,
               username:
                 (profile.name?.replace(/\s+/g, "").toLowerCase().slice(0, 15) || "user") +
                 "_" +
@@ -94,28 +145,24 @@ export const authOptions: NextAuthOptions = {
       }
       return true;
     },
-    async jwt({ token, user, account, trigger, session: updatePayload }) {
-      const ROLE_SYNC_INTERVAL_MS = 5 * 60 * 1000; // Đồng bộ quyền từ DB mỗi 5 phút
-
-      if (trigger === "update" && updatePayload) {
-        if (typeof updatePayload.name === "string" && updatePayload.name.trim()) {
-          token.name = updatePayload.name.trim();
-        }
-        if (typeof updatePayload.image === "string") {
-          token.image = updatePayload.image;
-        }
-      }
+    async jwt({ token, user, account, trigger }) {
+      // [V37-H05/H06] Rút chu kỳ đồng bộ quyền & tokenVersion xuống 60s
+      const ROLE_SYNC_INTERVAL_MS = 60 * 1000;
 
       if (user) {
         if (account?.provider === "google") {
+          const normalizedEmail = String(user.email || "").trim().toLowerCase();
           const dbUser = await prisma.user.findUnique({
-            where: { email: user.email as string },
+            where: { email: normalizedEmail },
+            select: { id: true, username: true, role: true, avatar: true, tokenVersion: true },
           });
           if (dbUser) {
             token.id = dbUser.id;
             token.name = dbUser.username;
             token.role = dbUser.role;
             token.image = dbUser.avatar;
+            token.tokenVersion = dbUser.tokenVersion;
+            token.revoked = false;
             token.roleSyncedAt = Date.now();
           }
         } else {
@@ -123,35 +170,57 @@ export const authOptions: NextAuthOptions = {
           token.name = user.name;
           token.role = (user as any).role;
           token.image = (user as any).image;
+          token.tokenVersion = Number((user as any).tokenVersion ?? 0);
+          token.revoked = false;
           token.roleSyncedAt = Date.now();
         }
-      } else if (
-        token.id &&
-        (!token.roleSyncedAt || Date.now() - Number(token.roleSyncedAt) > ROLE_SYNC_INTERVAL_MS)
-      ) {
+        return token;
+      }
+
+      if (token.revoked) {
+        return token;
+      }
+
+      // [V37-M01] Khi client gọi session.update(), luôn đọc lại thông tin chuẩn từ DB thay vì tin payload client
+      const shouldSync =
+        Boolean(token.id) &&
+        (trigger === "update" ||
+          !token.roleSyncedAt ||
+          Date.now() - Number(token.roleSyncedAt) > ROLE_SYNC_INTERVAL_MS);
+
+      if (shouldSync) {
         try {
           const fresh = await prisma.user.findUnique({
             where: { id: String(token.id) },
-            select: { role: true, avatar: true, username: true },
+            select: { role: true, avatar: true, username: true, tokenVersion: true },
           });
-          if (fresh) {
-            token.role = fresh.role;
-            token.image = fresh.avatar;
-            token.name = fresh.username;
-            token.roleSyncedAt = Date.now();
-          } else {
-            // Tài khoản đã bị xóa khỏi DB -> hạ quyền ngay lập tức
+          if (!fresh || (token.tokenVersion !== undefined && fresh.tokenVersion !== Number(token.tokenVersion))) {
+            // [V37-H05/H06] Tài khoản đã bị xóa HOẶC vừa đổi/reset mật khẩu -> thu hồi JWT tức thì!
+            delete token.id;
             token.role = 0;
+            token.revoked = true;
             token.roleSyncedAt = Date.now();
+            return token;
           }
+          token.role = fresh.role;
+          token.image = fresh.avatar;
+          token.name = fresh.username;
+          token.tokenVersion = fresh.tokenVersion;
+          token.roleSyncedAt = Date.now();
         } catch {
-          // Giữ nguyên token nếu DB tạm bận
+          // Fail-closed cho quyền quản trị nếu DB lỗi kéo dài (> 5 phút không đồng bộ được)
+          if (Number(token.role || 0) >= 1 && Date.now() - Number(token.roleSyncedAt || 0) > 5 * 60_000) {
+            token.role = 0;
+          }
         }
       }
       return token;
     },
     async session({ session, token }) {
-      if (session.user && token.id) {
+      if (token.revoked || !token.id) {
+        return { ...session, user: undefined } as any;
+      }
+      if (session.user) {
         (session.user as any).id = token.id;
         (session.user as any).role = token.role;
         (session.user as any).image = token.image;

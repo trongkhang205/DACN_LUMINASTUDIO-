@@ -1,139 +1,142 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { adminGuard } from "@/lib/auth-utils";
+import { deleteStorySafely, revalidateCatalogCaches } from "@/lib/story-delete";
 
-async function checkAdmin() {
-  const session = await getServerSession(authOptions);
-  return session?.user && (session.user as any).role >= 1;
-}
-
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await checkAdmin())) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await adminGuard();
+  if (denied) return denied;
 
   try {
     const { id } = await params;
     const story = await prisma.story.findUnique({
-      where: { id }
+      where: { id },
     });
 
-    if (!story) return NextResponse.json({ message: "Not Found" }, { status: 404 });
+    if (!story) return NextResponse.json({ message: "Không tìm thấy truyện" }, { status: 404 });
     return NextResponse.json(story);
-  } catch (error: any) {
-    console.error("GET Error:", error);
-    return NextResponse.json({ message: error.message }, { status: 500 });
+  } catch (error) {
+    console.error("[GET /api/admin/novels/[id]] Error:", error);
+    return NextResponse.json({ message: "Lỗi tải thông tin truyện" }, { status: 500 });
   }
 }
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await checkAdmin())) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+  const denied = await adminGuard();
+  if (denied) return denied;
 
   try {
     const { id } = await params;
-    const body = await req.json();
-    const { title, author, description, category, status, type, rating, coverImage, tags, createdAt } = body;
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ message: "Dữ liệu cập nhật không hợp lệ" }, { status: 400 });
+    }
 
-    const dataToUpdate: any = {
-      title,
-      author,
-      description,
-      category,
-      status: Number(status),
-      type: Number(type),
-      rating: Number(rating),
-      coverImage,
-      tags,
-      isApproved: body.isApproved
-    };
+    const dataToUpdate: Record<string, unknown> = {};
+    if (typeof body.title === "string") {
+      const trimmed = body.title.trim();
+      if (!trimmed) {
+        return NextResponse.json({ message: "Tiêu đề truyện không được để trống" }, { status: 400 });
+      }
+      dataToUpdate.title = trimmed.slice(0, 250);
+    }
+    if (typeof body.author === "string") dataToUpdate.author = body.author.trim().slice(0, 160);
+    if (typeof body.description === "string") dataToUpdate.description = body.description;
+    if (typeof body.category === "string") dataToUpdate.category = body.category.trim().slice(0, 120);
+    if (typeof body.coverImage === "string") dataToUpdate.coverImage = body.coverImage.trim().slice(0, 1000);
+    if (typeof body.tags === "string") dataToUpdate.tags = body.tags.slice(0, 500);
+    if (typeof body.sourceUrl === "string") dataToUpdate.sourceUrl = body.sourceUrl.trim().slice(0, 1000);
+    if (typeof body.isApproved === "boolean") dataToUpdate.isApproved = body.isApproved;
 
-    if (createdAt) {
-       dataToUpdate.createdAt = new Date(createdAt);
+    if (body.status !== undefined && body.status !== "") {
+      const st = Number(body.status);
+      if (!Number.isInteger(st) || st < 0 || st > 2) {
+        return NextResponse.json({ message: "Trạng thái không hợp lệ" }, { status: 400 });
+      }
+      dataToUpdate.status = st;
+    }
+    if (body.type !== undefined && body.type !== "") {
+      const tp = Number(body.type);
+      if (!Number.isInteger(tp) || (tp !== 0 && tp !== 1)) {
+        return NextResponse.json({ message: "Loại truyện không hợp lệ" }, { status: 400 });
+      }
+      dataToUpdate.type = tp;
+    }
+    if (body.rating !== undefined && body.rating !== "") {
+      const rt = Number(body.rating);
+      if (!Number.isFinite(rt) || rt < 0 || rt > 5) {
+        return NextResponse.json({ message: "Điểm đánh giá phải từ 0 đến 5" }, { status: 400 });
+      }
+      dataToUpdate.rating = rt;
+    }
+    if (body.createdAt !== undefined && body.createdAt !== null && body.createdAt !== "") {
+      const parsedDate = new Date(body.createdAt);
+      if (Number.isNaN(parsedDate.getTime())) {
+        return NextResponse.json({ message: "Ngày tạo không hợp lệ" }, { status: 400 });
+      }
+      dataToUpdate.createdAt = parsedDate;
+    }
+
+    if (Object.keys(dataToUpdate).length === 0) {
+      return NextResponse.json({ message: "Không có trường dữ liệu nào để cập nhật" }, { status: 400 });
     }
 
     const updatedStory = await prisma.story.update({
       where: { id },
-      data: dataToUpdate
+      data: dataToUpdate,
     });
 
+    revalidateCatalogCaches(id);
     return NextResponse.json(updatedStory);
   } catch (error: any) {
-    console.error("Update Error:", error);
-    return NextResponse.json({ message: error.message }, { status: 500 });
+    if (error?.code === "P2025") {
+      return NextResponse.json({ message: "Không tìm thấy truyện cần cập nhật" }, { status: 404 });
+    }
+    console.error("[PUT /api/admin/novels/[id]] Error:", error);
+    return NextResponse.json({ message: "Lỗi cập nhật thông tin truyện" }, { status: 500 });
   }
 }
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await checkAdmin())) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+  const denied = await adminGuard();
+  if (denied) return denied;
 
   try {
     const { id } = await params;
-    const { isApproved } = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body.isApproved === "undefined") {
+      return NextResponse.json({ message: "Thiếu trạng thái isApproved" }, { status: 400 });
+    }
 
     const updated = await prisma.story.update({
       where: { id },
-      data: { isApproved: Boolean(isApproved) }
+      data: { isApproved: Boolean(body.isApproved) },
     });
 
+    revalidateCatalogCaches(id);
     return NextResponse.json(updated);
   } catch (error: any) {
-    return NextResponse.json({ message: error.message }, { status: 500 });
+    if (error?.code === "P2025") {
+      return NextResponse.json({ message: "Không tìm thấy truyện" }, { status: 404 });
+    }
+    console.error("[PATCH /api/admin/novels/[id]] Error:", error);
+    return NextResponse.json({ message: "Lỗi cập nhật trạng thái duyệt" }, { status: 500 });
   }
 }
 
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await checkAdmin())) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await adminGuard();
+  if (denied) return denied;
 
   try {
     const { id } = await params;
-    
-    // Tìm các chapterId thuộc bộ truyện này để xử lý ràng buộc khóa ngoại
-    const chapters = await prisma.chapter.findMany({
-      where: { storyId: id },
-      select: { id: true }
-    });
-    const chapterIds = chapters.map(c => c.id);
-
-    // Manual cleanup for relations with onDelete: NoAction in schema.prisma
-    // to avoid Foreign Key constraint errors on SQL Server.
-    await prisma.$transaction([
-      // Gỡ liên kết Transaction với story và chapter để lưu vết số dư mà không chặn xóa
-      prisma.transaction.updateMany({
-        where: {
-          OR: [
-            { storyId: id },
-            { chapterId: { in: chapterIds } }
-          ]
-        },
-        data: {
-          storyId: null,
-          chapterId: null
-        }
-      }),
-      prisma.comment.deleteMany({
-        where: {
-          OR: [
-            { storyId: id },
-            { chapterId: { in: chapterIds } }
-          ]
-        }
-      }),
-      prisma.readingHistory.deleteMany({
-        where: {
-          OR: [
-            { storyId: id },
-            { chapterId: { in: chapterIds } }
-          ]
-        }
-      }),
-      prisma.bookmark.deleteMany({ where: { storyId: id } }),
-      prisma.like.deleteMany({ where: { storyId: id } }),
-      prisma.chapterImage.deleteMany({ where: { chapterId: { in: chapterIds } } }),
-      prisma.chapter.deleteMany({ where: { storyId: id } }),
-      prisma.story.delete({ where: { id } })
-    ]);
-
+    const result = await deleteStorySafely(id);
+    if (!result.deleted) {
+      return NextResponse.json({ message: "Không tìm thấy truyện để xóa" }, { status: 404 });
+    }
     return NextResponse.json({ success: true });
-  } catch (error: any) {
-    return NextResponse.json({ message: error.message }, { status: 500 });
+  } catch (error) {
+    console.error("[DELETE /api/admin/novels/[id]] Error:", error);
+    return NextResponse.json({ message: "Lỗi khi xóa truyện" }, { status: 500 });
   }
 }

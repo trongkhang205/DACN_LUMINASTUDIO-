@@ -1,8 +1,15 @@
+import { getChapterText, getStoryTexts } from "@/lib/chapter-translation-cache";
 import { prisma } from "@/lib/prisma";
 import { cleanNovelContent } from "@/lib/text-preprocessor";
+import {
+  foldVietnameseText,
+  searchAndPaginateStories,
+  type PaginatedStorySearchResult,
+  type StorySearchOptions,
+} from "@/lib/vietnamese-search";
 
-// ═══ [V18-GĐ1] Tối ưu cột select cho Novel Card: bỏ sourceUrl thừa, bổ sung ratingCount & mainCharacter ═══
-const NOVEL_CARD_SELECT = {
+// ═══ [V37] Tối ưu cột select cho Novel Card: bổ sung createdAt, ratingCount & mainCharacter ═══
+export const NOVEL_CARD_SELECT = {
   id: true,
   title: true,
   originalTitle: true, // [V18-Title]
@@ -16,6 +23,7 @@ const NOVEL_CARD_SELECT = {
   type: true,
   category: true,
   tags: true,
+  createdAt: true,
   _count: {
     select: { chapters: true, bookmarks: true, comments: true }
   }
@@ -35,9 +43,9 @@ export class NovelController {
     return stories.map(this.mapToNovel);
   }
 
-  static async getPopularNovels(limit: number = 20) {
+  static async getPopularNovels(limit: number = 20, type?: 0 | 1) {
     const stories = await prisma.story.findMany({
-      where: { isApproved: true },
+      where: { isApproved: true, ...(type !== undefined ? { type } : {}) },
       select: {
         ...NOVEL_CARD_SELECT,
         description: true,
@@ -51,9 +59,9 @@ export class NovelController {
     }));
   }
 
-  static async getRecentUpdates(limit: number = 20) {
+  static async getRecentUpdates(limit: number = 20, type?: 0 | 1) {
     const stories = await prisma.story.findMany({
-      where: { isApproved: true, status: 0 }, // 0: Đang cập nhật
+      where: { isApproved: true, status: 0, ...(type !== undefined ? { type } : {}) }, // 0: Đang cập nhật
       select: NOVEL_CARD_SELECT,
       take: limit,
       orderBy: { createdAt: 'desc' }
@@ -71,6 +79,10 @@ export class NovelController {
     return stories.map(this.mapToNovel);
   }
 
+  static mapStoryToNovel(s: any) {
+    return NovelController.mapToNovel(s);
+  }
+
   private static mapToNovel(s: any) {
     return {
       id: s.id,
@@ -81,15 +93,16 @@ export class NovelController {
       description: s.description || '',
       genre: s.category ? s.category.split(',').map((c: string) => c.trim()).filter(Boolean) : [],
       mainCharacter: s.mainCharacter || 'Đang cập nhật',
-      rating: s.rating,
+      rating: s.rating ?? 0,
       ratingCount: s.ratingCount || 0,
-      chapters: s._count.chapters,
-      bookmarkCount: s._count.bookmarks,
-      commentCount: s._count.comments,
-      views: s.views,
+      chapters: s._count?.chapters ?? 0,
+      bookmarkCount: s._count?.bookmarks ?? 0,
+      commentCount: s._count?.comments ?? 0,
+      views: s.views ?? 0,
       status: s.status === 1 ? 'Hoàn thành' : 'Đang cập nhật',
-      tags: s.tags ? s.tags.split(', ') : [],
-      type: s.type
+      tags: s.tags ? s.tags.split(',').map((t: string) => t.trim()).filter(Boolean) : [],
+      type: s.type ?? 0,
+      createdAt: s.createdAt ? (s.createdAt instanceof Date ? s.createdAt.toISOString() : s.createdAt) : undefined,
     };
   }
 
@@ -123,7 +136,7 @@ export class NovelController {
       author: s.author || '',
       coverImage: s.coverImage || '',
       description: cleanNovelContent(s.description || ''),
-      genre: s.category ? s.category.split(', ') : [],
+      genre: s.category ? s.category.split(',').map((c: string) => c.trim()).filter(Boolean) : [],
       mainCharacter: s.mainCharacter || 'Đang cập nhật',
       rating: s.rating,
       ratingCount: s.ratingCount,
@@ -132,10 +145,11 @@ export class NovelController {
       commentCount: s._count?.comments || 0,
       views: s.views,
       status: s.status === 1 ? 'Hoàn thành' : 'Đang cập nhật',
-      tags: s.tags ? s.tags.split(', ') : [],
+      tags: s.tags ? s.tags.split(',').map((t: string) => t.trim()).filter(Boolean) : [],
       type: s.type,
       sourceUrl: s.sourceUrl || '',
-      isApproved: s.isApproved
+      isApproved: s.isApproved,
+      createdAt: s.createdAt ? s.createdAt.toISOString() : undefined,
     };
   }
 
@@ -180,31 +194,41 @@ export class NovelController {
     return result;
   }
 
-  static async searchNovels(query: string) {
-    const cleanQ = (query || '').trim().slice(0, 100);
-    if (!cleanQ) return [];
+  static invalidateCaches() {
+    this.genreCache = null;
+    this.genreNovelsCache.clear();
+  }
+
+  static async searchNovelsPaginated(
+    options: StorySearchOptions
+  ): Promise<PaginatedStorySearchResult<ReturnType<typeof NovelController.mapStoryToNovel>>> {
     const stories = await prisma.story.findMany({
       where: {
         isApproved: true,
-        OR: [
-          { title: { contains: cleanQ } },
-          { originalTitle: { contains: cleanQ } },
-          { author: { contains: cleanQ } },
-          { category: { contains: cleanQ } }
-        ]
+        ...(options.status === 0 || options.status === 1 ? { status: options.status } : {}),
       },
       select: NOVEL_CARD_SELECT,
-      orderBy: { views: 'desc' },
-      take: 24,
+      orderBy: { createdAt: 'desc' },
+      take: 1000,
     });
-    return stories.map((s) => this.mapToNovel(s));
+    const mapped = stories.map((s) => this.mapToNovel(s));
+    return searchAndPaginateStories(mapped, options);
+  }
+
+  static async searchNovels(query: string) {
+    const cleanQ = (query || '').trim().slice(0, 100);
+    if (!foldVietnameseText(cleanQ)) return [];
+    const res = await this.searchNovelsPaginated({
+      query: cleanQ,
+      sort: 'views',
+      page: 1,
+      pageSize: 24,
+    });
+    return res.items;
   }
 
   static async getChaptersByNovelId(novelId: string) {
-    const chapters = await prisma.chapter.findMany({
-      where: { storyId: novelId },
-      orderBy: { chapterNumber: 'asc' }
-    });
+    const chapters = await getStoryTexts(novelId);
     return chapters.map(c => ({
       id: c.id,
       novelId: c.storyId,
@@ -213,7 +237,7 @@ export class NovelController {
       content: cleanNovelContent(c.contentTranslated || c.contentOriginal),
       publishDate: c.createdAt.toISOString(),
       views: c.views,
-      isVip: c.isVip,
+      isVip: c.isVIP,
       price: c.price
     }));
   }
@@ -241,11 +265,27 @@ export class NovelController {
     }));
   }
 
+  private static computeChapterContentVersion(
+    baseRevision: number,
+    images: Array<{ url: string; order: number }>
+  ): number {
+    if (!images || images.length === 0) return Math.max(0, Math.floor(baseRevision || 0));
+    let h = 2166136261 ^ Math.max(0, Math.floor(baseRevision || 0));
+    for (const img of images) {
+      const token = `${img.order}:${img.url || ""}|`;
+      for (let i = 0; i < token.length; i++) {
+        h ^= token.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+    }
+    return (h >>> 0) % 2_000_000_000;
+  }
+
   static async getChapterById(chapterId: string) {
-    const c = await prisma.chapter.findUnique({ 
-      where: { id: chapterId } ,
-      include: { images: { orderBy: { order: 'asc' } } }
-    });
+    const [c,images] = await Promise.all([
+      getChapterText(chapterId),
+      prisma.chapterImage.findMany({where:{chapterId},orderBy:{order:"asc"},select:{url:true,order:true}}),
+    ]);
     if (!c) return undefined;
     return {
       id: c.id,
@@ -255,12 +295,14 @@ export class NovelController {
       // Trả về bản dịch nếu có (đã qua khử trùng rác CSS/Overlay)
       content: cleanNovelContent(c.contentTranslated || c.contentOriginal),
       contentOriginal: c.contentOriginal,
+      translatedTitle: c.translatedTitle,
       isTranslated: !!c.contentTranslated, // FLAG cho biết đã dịch hay chưa
+      contentVersion: this.computeChapterContentVersion(c.contentRevision ?? 0, images),
       publishDate: c.createdAt.toISOString(),
       views: c.views,
-      isVip: c.isVip,
+      isVip: c.isVIP,
       price: c.price,
-      images: (c as any).images?.map((img: any) => ({ url: img.url, order: img.order }))
+      images
     };
   }
 

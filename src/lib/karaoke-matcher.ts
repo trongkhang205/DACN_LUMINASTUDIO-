@@ -83,9 +83,10 @@ export function findChunkStartInViewWords(
 export function computeChunkWordRanges(
   text: string,
   lang: string,
-  emoMode: EmotionMode
+  emoMode: EmotionMode,
+  multiVoice = false
 ): ChunkWordRange[] {
-  const planned = splitEmotionAwareChunks(text, 1.0, emoMode);
+  const planned = splitEmotionAwareChunks(text, 1.0, emoMode, multiVoice);
   const viewWords = tokenizeForKaraoke(text, lang);
   const normalizedViewWords = viewWords.map((w) => normalizeKaraokeToken(w));
   const totalWords = viewWords.length;

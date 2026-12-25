@@ -4,7 +4,7 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { detectLanguageQuick, getLanguageMeta } from "@/lib/translate-utils";
+import { dubbingLanguage, getLanguageMeta, supportsLocalSpeech } from "@/lib/translate-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -29,17 +29,17 @@ export async function POST(req: Request) {
     }
 
     const safeText = rawText.slice(0, 650);
-    const resolvedLang = reqLang === "auto" ? detectLanguageQuick(safeText) : reqLang;
+    const resolvedLang = dubbingLanguage(safeText, reqLang);
     const langMeta = getLanguageMeta(resolvedLang);
     const targetVoice =
       gender === "male" ? langMeta.defaultMaleVoice : langMeta.defaultFemaleVoice;
     const rateStr = speedMode === "slow" ? "-28%" : "+0%";
-    const preferLocal = langMeta.code === "vi";
+    const preferLocal = supportsLocalSpeech(langMeta.code);
 
     const cacheDir = path.join(process.cwd(), "public", "audio", "cache");
     const hash = crypto
       .createHash("sha256")
-      .update(`tr-tts-v1|${targetVoice}|${rateStr}|${safeText}`)
+      .update(`tr-tts-v2|${targetVoice}|${rateStr}|${safeText}`)
       .digest("hex")
       .slice(0, 24);
     const cacheFile = path.join(cacheDir, `tr_${hash}.json`);
@@ -59,7 +59,9 @@ export async function POST(req: Request) {
       } catch {}
     }
 
-    const aiServiceUrl = process.env.AI_SERVICE_URL || "http://127.0.0.1:8001";
+    const aiServiceUrl = (process.env.AI_SERVICE_URL || "http://127.0.0.1:8001")
+      .replace("://localhost:", "://127.0.0.1:")
+      .replace(/\/+$/, "");
     const headers = process.env.AI_SERVICE_SECRET
       ? { "X-Internal-API-Key": process.env.AI_SERVICE_SECRET }
       : undefined;

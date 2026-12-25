@@ -80,8 +80,8 @@ export async function POST(req: NextRequest) {
       fs.mkdirSync(uploadDir, { recursive: true });
     }
 
-    const uploadedUrls: string[] = [];
-
+    // [V37-M23] Xác thực TOÀN BỘ file trước khi ghi đĩa để tránh để lại file rác nếu 1 file lỗi nửa chừng
+    const validatedFiles: Array<{ buffer: Buffer; ext: "jpg" | "png" | "webp" }> = [];
     for (const file of filesToUpload) {
       if (file.size > MAX_FILE_SIZE) {
         return NextResponse.json(
@@ -103,12 +103,22 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
+      validatedFiles.push({ buffer, ext: validExt });
+    }
 
-      const fileName = `page_${Date.now()}_${crypto.randomUUID().slice(0, 8)}.${validExt}`;
-      const filePath = path.join(uploadDir, fileName);
-
-      fs.writeFileSync(filePath, buffer);
-      uploadedUrls.push(`/api/uploads/manga/${fileName}`);
+    const uploadedUrls: string[] = [];
+    const writtenPaths: string[] = [];
+    try {
+      for (const item of validatedFiles) {
+        const fileName = `page_${Date.now()}_${crypto.randomUUID().slice(0, 8)}.${item.ext}`;
+        const filePath = path.join(uploadDir, fileName);
+        await fs.promises.writeFile(filePath, item.buffer);
+        writtenPaths.push(filePath);
+        uploadedUrls.push(`/api/uploads/manga/${fileName}`);
+      }
+    } catch (writeErr) {
+      await Promise.all(writtenPaths.map((p) => fs.promises.unlink(p).catch(() => {})));
+      throw writeErr;
     }
 
     return NextResponse.json({
@@ -116,10 +126,10 @@ export async function POST(req: NextRequest) {
       urls: uploadedUrls,
       url: uploadedUrls[0],
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("[API Upload Manga Image] Error:", error);
     return NextResponse.json(
-      { success: false, message: error.message || "Lỗi lưu file tải lên" },
+      { success: false, message: "Lỗi lưu file tải lên" },
       { status: 500 }
     );
   }

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { supportsLocalSpeech } from "@/lib/translate-utils";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { getChapterText, audioTextKey } from "@/lib/chapter-translation-cache";
 import { verifyChapterAccess } from "@/lib/auth-utils";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
@@ -69,6 +70,7 @@ async function synthesizeWithFPT(text: string, speed: number): Promise<string | 
  * - Chỉ dùng ký tự ĐẶC HỮU của Tiếng Việt (ă, đ, ơ, ư, dấu hỏi/ngã/nặng/mũ kép) khi phát hiện tự động.
  */
 function detectTextLanguage(text: string, hintLang?: string): string {
+  if (typeof hintLang === "string" && hintLang.toLowerCase().split("-")[0] === "ja") return "ja";
   const sample = (text || "").slice(0, 1200);
   // 1. Ưu tiên nhận diện hệ chữ viết không trùng lặp (Script-level)
   if (/[\u3040-\u309f\u30a0-\u30ff]/.test(sample)) return "ja";
@@ -155,6 +157,8 @@ export async function POST(
     }
 
     const session = await getServerSession(authOptions);
+    const userRole = Number((session?.user as any)?.role || 0);
+    const isAdminUser = userRole >= 1;
     const isPrewarmQuery = request.nextUrl.searchParams.get("prewarm") === "1";
     const rateKey = `audio:${(session?.user as any)?.id || getClientIp(request)}`;
     // Mở rộng giới hạn hợp lý (60 req/phút) để hỗ trợ prewarm ngầm 2 giọng thay thế + đổi qua lại giọng & ngôn ngữ tức thì
@@ -174,11 +178,20 @@ export async function POST(
       language,
       gender,
       emotionMode: rawEmotionMode,
+      multiVoice: rawMultiVoice,
       prewarm: prewarmBody,
       inline: inlineBody,
       startFromChunk: rawStartChunk,
-      forceSkipTier,
+      forceSkipTier: rawForceSkipTier,
     } = body;
+    const ALLOWED_SKIP_TIERS = new Set(["kokoro", "piper", "edge", "google", "google_only"]);
+    // [V37-M17] Khi người dùng chọn trực tiếp engine="GOOGLE", định tuyến thẳng tới Google TTS (bỏ qua Kokoro/Edge)
+    const forceSkipTier: string | null =
+      engine === "GOOGLE"
+        ? "google_only"
+        : isAdminUser && typeof rawForceSkipTier === "string" && ALLOWED_SKIP_TIERS.has(rawForceSkipTier.trim().toLowerCase())
+          ? rawForceSkipTier.trim().toLowerCase()
+          : null;
     const isPrewarm = isPrewarmQuery || Boolean(prewarmBody);
     const isInlinePrewarm =
       request.nextUrl.searchParams.get("inline") === "1" || Boolean(inlineBody);
@@ -186,6 +199,7 @@ export async function POST(
       typeof rawStartChunk === "number" && Number.isInteger(rawStartChunk) && rawStartChunk > 0
         ? rawStartChunk
         : 0;
+    const isMultiVoice = Boolean(rawMultiVoice);
     const emotionMode: EmotionMode =
       rawEmotionMode && ["auto", "storyteller", "dramatic", "gentle", "cheerful"].includes(rawEmotionMode)
         ? rawEmotionMode
@@ -196,10 +210,7 @@ export async function POST(
     let { text } = body;
 
     if (!text) {
-      const chapter = await prisma.chapter.findUnique({
-        where: { id: chapterId },
-        select: { contentTranslated: true, contentOriginal: true },
-      });
+      const chapter = await getChapterText(chapterId);
       if (!chapter) {
         return NextResponse.json({ error: "Chương không tồn tại" }, { status: 404 });
       }
@@ -214,6 +225,12 @@ export async function POST(
     }
 
     const safeText = String(text);
+    if (!isAdminUser && safeText.length > 20_000) {
+      return NextResponse.json(
+        { error: "Độ dài văn bản vượt quá giới hạn cho phép (tối đa 20.000 ký tự)." },
+        { status: 400 }
+      );
+    }
     const spd = parseFloat(speed) || 1.0;
     const { lang: detectedLang, voice: targetVoice } = resolveVoiceForText(
       safeText,
@@ -224,20 +241,44 @@ export async function POST(
     );
 
     const cacheDir = path.join(process.cwd(), "public", "audio", "cache");
-    const preferLocal = detectedLang === "vi" && engine !== "EDGE" && engine !== "GOOGLE";
-    // [V18-Fix2] Nâng phiên bản cache v91 -> v92 để dùng mốc thời gian sóng âm thật từng câu của Kokoro-VI
-    const cacheKeyBase = `${chapterId}|v92|${engine || "NEURAL"}|${targetVoice}|${spd}|${emotionMode}|${safeText.slice(0, 500)}|${safeText.length}`;
+    const preferLocal = supportsLocalSpeech(detectedLang) && engine !== "EDGE" && engine !== "GOOGLE";
+    const mvTag = isMultiVoice ? "mv2" : "mv0";
+    // [V18-Fix2 + V28 RadioDrama] Tách cache rạch ròi giữa đọc đơn giọng và chế độ Phân vai đa giọng
+    const cacheVersion = detectedLang === "ja" ? "v93-ja" : "v92";
+    const cacheKeyBase = `${chapterId}|${cacheVersion}|${mvTag}|${engine || "NEURAL"}|${targetVoice}|${spd}|${emotionMode}|${audioTextKey(safeText)}`;
     const cacheHash = crypto.createHash("sha256").update(cacheKeyBase).digest("hex").slice(0, 24);
     const cachePath = path.join(cacheDir, `${cacheHash}.ndjson`);
 
-    const chunks = splitEmotionAwareChunks(safeText, spd, emotionMode);
+    const chunks = splitEmotionAwareChunks(safeText, spd, emotionMode, isMultiVoice);
     if (chunks.length === 0) {
       return NextResponse.json({ error: "Không có nội dung hợp lệ để đọc" }, { status: 400 });
     }
 
+    const resolveChunkVoiceAndPitch = (idx: number): { voice: string; pitch: string } => {
+      const ch = chunks[idx];
+      if (!isMultiVoice || !ch.speakerRole) {
+        return { voice: targetVoice, pitch: ch.pitchStr };
+      }
+      if (preferLocal && detectedLang === "vi") {
+        if (ch.speakerRole === "female") return { voice: "kokoro:ngoc_huyen", pitch: ch.pitchStr };
+        if (ch.speakerRole === "male") return { voice: "kokoro:manh_dung", pitch: ch.pitchStr };
+        return { voice: "kokoro:tuan_ngoc", pitch: ch.pitchStr };
+      }
+      const pair = getVoicePairForLang(detectedLang);
+      if (ch.speakerRole === "female") {
+        return { voice: pair.female.id, pitch: ch.pitchStr };
+      }
+      if (ch.speakerRole === "male") {
+        return { voice: pair.male.id, pitch: ch.pitchStr === "+0Hz" ? "+1Hz" : ch.pitchStr };
+      }
+      // Người kể chuyện trầm hơn nhẹ so với lời thoại nam
+      return { voice: pair.male.id, pitch: "-2Hz" };
+    };
+
     const getChunkCacheKey = (idx: number) => {
       const ch = chunks[idx];
-      const raw = `ck|v92|${preferLocal ? "kokoro" : engine || "EDGE"}|${targetVoice}|${ch.rateStr}|${ch.pitchStr}|${ch.text}`;
+      const { voice: cVoice, pitch: cPitch } = resolveChunkVoiceAndPitch(idx);
+      const raw = `ck|${cacheVersion}|${mvTag}|${preferLocal ? "kokoro" : engine || "EDGE"}|${cVoice}|${ch.rateStr}|${cPitch}|${ch.text}`;
       return crypto.createHash("sha256").update(raw).digest("hex").slice(0, 24);
     };
     const chunk0CachePath = path.join(cacheDir, `ck_${getChunkCacheKey(0)}.json`);
@@ -257,8 +298,8 @@ export async function POST(
       }
     }
 
-    // 1. Engine FPT.AI TTS v5 (nếu người dùng chủ động chọn FPT cho Tiếng Việt)
-    if (!isPrewarm && engine === "FPT" && detectedLang === "vi") {
+    // 1. Engine FPT.AI TTS v5 (chỉ cho phép Manager/Owner chủ động gọi để bảo vệ quota trả phí)
+    if (isAdminUser && !isPrewarm && engine === "FPT" && detectedLang === "vi") {
       const fptUrl = await synthesizeWithFPT(safeText, spd);
       if (fptUrl) {
         const line =
@@ -284,7 +325,8 @@ export async function POST(
 
     // 2. Engine Edge-TTS 3 Tầng + Cảm xúc động qua Python AI Microservice (:8001)
     // [V18-GĐ4] Cache trạng thái /health 8 giây trên globalThis (tránh gọi /health lặp lại chặn cache đĩa!)
-    const aiServiceUrl = process.env.AI_SERVICE_URL || "http://127.0.0.1:8001";
+    const rawAiUrl = process.env.AI_SERVICE_URL || "http://127.0.0.1:8001";
+    const aiServiceUrl = rawAiUrl.replace("://localhost:", "://127.0.0.1:").replace(/\/+$/, "");
     const gAudioHealth = globalThis as unknown as { __luminaAiHealth?: { ok: boolean; expiresAt: number } };
     const nowHealth = Date.now();
     let aiHealthy = false;
@@ -292,7 +334,7 @@ export async function POST(
       aiHealthy = gAudioHealth.__luminaAiHealth.ok;
     } else {
       aiHealthy = await axios
-        .get(`${aiServiceUrl}/health`, { timeout: 2000 })
+        .get(`${aiServiceUrl}/health`, { timeout: 4500 })
         .then((r) => r.status === 200)
         .catch(() => false);
       gAudioHealth.__luminaAiHealth = { ok: aiHealthy, expiresAt: nowHealth + (aiHealthy ? 8000 : 2000) };
@@ -344,13 +386,14 @@ export async function POST(
 
         const jobPromise = (async (): Promise<SynthChunkResult> => {
           try {
+            const { voice: chunkVoice, pitch: chunkPitch } = resolveChunkVoiceAndPitch(idx);
             const res = await axios.post(
               `${aiServiceUrl}/api/v1/tts/edge`,
               {
                 text: ch.text,
-                voice: targetVoice,
+                voice: chunkVoice,
                 rate: ch.rateStr,
-                pitch: ch.pitchStr,
+                pitch: chunkPitch,
                 prefer_local: preferLocal,
                 ...(forceSkipTier ? { force_skip_tier: forceSkipTier } : {}),
               },
@@ -607,6 +650,6 @@ export async function POST(
     );
   } catch (error: any) {
     console.error("[Audio Route Error]:", error);
-    return NextResponse.json({ error: error.message || "Lỗi máy chủ tạo âm thanh" }, { status: 500 });
+    return NextResponse.json({ error: "Lỗi máy chủ khi tạo âm thanh, vui lòng thử lại." }, { status: 500 });
   }
 }

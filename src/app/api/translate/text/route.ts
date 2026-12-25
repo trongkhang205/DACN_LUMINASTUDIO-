@@ -1,6 +1,7 @@
+import {checkTranslation,paragraphs} from "@/lib/translation-quality";
 import { NextResponse } from "next/server";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { askGemini } from "@/lib/gemini";
+import { askGemini, hasUnexpectedHanziLeak } from "@/lib/gemini";
 import { SmartFreeTranslator } from "@/lib/manga-translator/nmt-translator";
 import {
   detectLanguageQuick,
@@ -113,6 +114,8 @@ export async function POST(req: Request) {
     const targetMeta = getLanguageMeta(targetLang);
 
     // 1. Nhanh (NMT) — mặc định khi gõ tự động, 0 tốn quota Gemini
+    let provider = "";
+    const onProvider = (name:string) => { provider = name; };
     let translatedText = "";
     let usedMode: "fast" | "ai" = mode;
     let breakdown: TranslateBreakdownData | null = null;
@@ -122,39 +125,50 @@ export async function POST(req: Request) {
         translatedText: text,
         detectedSourceLang,
         targetLang,
-        mode: "fast",
+        mode: "fast", provider: "source", reason: "SAME_LANGUAGE",
         breakdown: null,
       });
     }
 
-    // Nếu yêu cầu chế độ AI hoặc Giải phẫu câu (chỉ gọi Gemini cho đoạn <= 2500 ký tự)
+    // Nếu yêu cầu chế độ AI hoặc Giải phẫu câu (chỉ gọi AI cho đoạn <= 2500 ký tự)
     if ((mode === "ai" || includeBreakdown) && text.length <= 2500) {
       try {
         if (includeBreakdown) {
-          const prompt = `Bạn là chuyên gia ngôn ngữ học & huấn luyện phát âm.
-Hãy dịch và giải phẫu đoạn văn bản sau từ ${sourceMeta.label} (${sourceMeta.code}) sang ${targetMeta.label} (${targetMeta.code}) theo ${TONE_PROMPTS[tone]}.
-
-Văn bản nguồn:
-"""
-${text}
-"""
-
+          const sysBreakdown = `Bạn là chuyên gia ngôn ngữ học & huấn luyện phát âm đa ngôn ngữ.
+Hãy dịch và giải phẫu đoạn văn bản từ ${sourceMeta.label} (${sourceMeta.code}) sang ${targetMeta.label} (${targetMeta.code}) theo ${TONE_PROMPTS[tone]}.
 Trả về DUY NHẤT một đối tượng JSON hợp lệ (không thêm markdown, không giải thích ngoài JSON) theo đúng schema sau:
 {
   "translatedText": "Bản dịch hoàn chỉnh sang ${targetMeta.label}",
-  "phonetic": "Phiên âm chuẩn của văn bản nguồn (IPA cho tiếng Anh/Pháp/Đức/Tây Ban Nha, Romaji + Hiragana cho tiếng Nhật, Pinyin cho tiếng Trung, Romanization cho tiếng Hàn/Thái/Nga; nếu nguồn là tiếng Việt thì ghi phiên âm của bản dịch đích)",
+  "phonetic": "Phiên âm chuẩn của văn bản nguồn (IPA cho tiếng Anh/Pháp/Đức/Tây Ban Nha, Romaji + Hiragana cho tiếng Nhật, Pinyin có dấu thanh cho tiếng Trung, Romanization cho tiếng Hàn/Thái/Nga; nếu nguồn là tiếng Việt thì ghi phiên âm của bản dịch đích). TUYỆT ĐỐI KHÔNG chép lại nguyên văn bản dịch tiếng Việt vào phonetic!",
   "partOfSpeech": "Từ loại hoặc loại câu (vd: Danh từ, Cụm động từ, Câu trần thuật...)",
   "definitions": ["Nghĩa chính / sắc thái 1", "Nghĩa mở rộng / cách dùng 2 (nếu có)"],
   "breakdown": [
-    { "segment": "Cụm từ gốc", "reading": "Phiên âm ngắn (nếu có)", "role": "Vai trò ngữ pháp (Chủ ngữ/Động từ/Trợ từ/Cụm danh từ...)", "meaning": "Nghĩa tiếng Việt ngắn gọn" }
+    { "segment": "Cụm từ gốc", "reading": "Phiên âm ngắn (IPA/Romaji/Pinyin)", "role": "Vai trò ngữ pháp (Chủ ngữ/Động từ/Trợ từ/Cụm danh từ...)", "meaning": "Nghĩa ngắn gọn" }
   ],
   "examples": [
     { "source": "Câu ví dụ thực tế 1 bằng ngôn ngữ nguồn", "target": "Dịch sang ${targetMeta.label}" },
     { "source": "Câu ví dụ thực tế 2 bằng ngôn ngữ nguồn", "target": "Dịch sang ${targetMeta.label}" }
   ],
-  "pronunciationTip": "1-2 câu mẹo phát âm trọng âm/nối âm/âm cuối bằng tiếng Việt dễ nhớ cho người Việt"
+  "pronunciationTip": "1-2 câu mẹo phát âm trọng âm/nối âm/âm cuối bằng tiếng Việt dễ nhớ"
 }`;
-          const rawAi = await askGemini(prompt);
+          const isDiffLang = detectedSourceLang.split("-")[0].toLowerCase() !== targetLang.split("-")[0].toLowerCase();
+          const breakdownUserPrompt = `Văn bản nguồn (${sourceMeta.label}):\n"""\n${text}\n"""`;
+          const rawAi = await askGemini(breakdownUserPrompt, [], {
+            onProvider,
+            systemPrompt: sysBreakdown,
+            maxOutputTokens: 1800,
+            validator: (cand) => {
+              const p = extractJsonObject(cand);
+              if (!p || typeof p.translatedText !== "string" || !p.translatedText.trim()) return false;
+              if (hasUnexpectedHanziLeak(p.translatedText, targetLang)) return false;
+              const sb = sanitizeBreakdown(p);
+              if (!sb || sb.breakdown.length === 0) return false;
+              if (isDiffLang && sb.phonetic && sb.phonetic.trim().toLowerCase() === p.translatedText.trim().toLowerCase()) {
+                return false;
+              }
+              return true;
+            },
+          });
           const parsed = extractJsonObject(rawAi);
           if (parsed && typeof parsed.translatedText === "string" && parsed.translatedText.trim()) {
             translatedText = parsed.translatedText.trim();
@@ -162,33 +176,54 @@ Trả về DUY NHẤT một đối tượng JSON hợp lệ (không thêm markdo
             usedMode = "ai";
           }
         } else {
-          const prompt = `Dịch chính xác đoạn văn bản sau từ ${sourceMeta.label} sang ${targetMeta.label} theo ${TONE_PROMPTS[tone]}. Giữ nguyên xuống dòng. Chỉ trả về đúng bản dịch, không thêm lời giải thích:\n\n${text}`;
-          const rawAi = await askGemini(prompt);
+          const sysTranslate = `Bạn là dịch giả văn học đa ngôn ngữ chuyên nghiệp. Dịch chính xác từ ${sourceMeta.label} sang ${targetMeta.label} theo ${TONE_PROMPTS[tone]}. Giữ nguyên xuống dòng, tuyệt đối không để sót chữ ngoại ngữ gốc, chỉ trả về duy nhất bản dịch hoàn chỉnh không kèm lời giải thích.`;
+          const rawAi = await askGemini(text, [], {
+            onProvider,
+            systemPrompt: sysTranslate,
+            targetLang,
+            maxOutputTokens: 2048,
+          });
           if (rawAi && rawAi.trim()) {
             translatedText = rawAi.trim();
             usedMode = "ai";
           }
         }
       } catch (aiErr) {
-        console.warn("[translate/text] Gemini fallback to NMT:", (aiErr as Error)?.message);
+        console.warn("[translate/text] AI fallback to NMT:", (aiErr as Error)?.message);
       }
     }
 
-    // Fallback hoặc chế độ Fast NMT ([V18-Fix3] Tự fallback sang Gemini nếu toàn bộ NMT bị 429)
+    // Fallback hoặc chế độ Fast NMT ([V37-M22] Bảo toàn đúng khoảng cách đoạn \n\n thay vì gom mất xuống dòng!)
     if (!translatedText) {
       try {
-        const paragraphs = text.split(/\n+/);
-        const translatedParas = await SmartFreeTranslator.translateTexts(
-          paragraphs,
-          rawSource === "auto" ? "auto" : detectedSourceLang,
-          targetLang
-        );
-        translatedText = translatedParas.join("\n");
+        const rawLines = text.split(/\r?\n/);
+        const nonEmptyIndices: number[] = [];
+        const nonEmptyTexts: string[] = [];
+        rawLines.forEach((line: string, idx: number) => {
+          if (line.trim().length > 0) {
+            nonEmptyIndices.push(idx);
+            nonEmptyTexts.push(line);
+          }
+        });
+        const translatedNonEmpty =
+          nonEmptyTexts.length > 0
+            ? await SmartFreeTranslator.translateTexts(
+                nonEmptyTexts,
+                rawSource === "auto" ? "auto" : detectedSourceLang,
+                targetLang
+              )
+            : [];
+        if(translatedNonEmpty.length!==nonEmptyTexts.length||translatedNonEmpty.some(s=>!s?.trim())) throw Error("Thiếu dòng dịch.");
+        const rebuilt = [...rawLines];
+        nonEmptyIndices.forEach((lineIdx, k) => {
+          rebuilt[lineIdx] = translatedNonEmpty[k] ?? rawLines[lineIdx];
+        });
+        translatedText = rebuilt.join("\n");
         usedMode = "fast";
       } catch (nmtErr) {
         console.warn("[translate/text] NMT failed, falling back to Gemini:", (nmtErr as Error)?.message);
-        const prompt = `Dịch chính xác đoạn văn bản sau từ ${sourceMeta.label} sang ${targetMeta.label} theo ${TONE_PROMPTS[tone]}. Giữ nguyên xuống dòng. Chỉ trả về đúng bản dịch, không thêm lời giải thích:\n\n${text}`;
-        const rawAi = await askGemini(prompt);
+        const sysFallback = `Bạn là dịch giả đa ngôn ngữ chuyên nghiệp. Dịch chính xác từ ${sourceMeta.label} sang ${targetMeta.label} theo ${TONE_PROMPTS[tone]}. Giữ nguyên xuống dòng, chỉ trả về đúng bản dịch.`;
+        const rawAi = await askGemini(text, [], { onProvider, systemPrompt: sysFallback, targetLang });
         if (rawAi && rawAi.trim()) {
           translatedText = rawAi.trim();
           usedMode = "ai";
@@ -198,11 +233,20 @@ Trả về DUY NHẤT một đối tượng JSON hợp lệ (không thêm markdo
       }
     }
 
+    const failed=checkTranslation(paragraphs(text),paragraphs(translatedText),targetLang);
+    if(failed.length) return NextResponse.json({
+      error:"Bản dịch thiếu hoặc cần kiểm tra nghĩa. Hãy thử lại các dòng "+failed.map(i=>i+1).join(", ")+".",
+      code:"PARTIAL_TRANSLATION",failedIds:failed.map(i=>"line-"+(i+1)),
+    },{status:422});
     return NextResponse.json({
       translatedText,
       detectedSourceLang,
       targetLang,
       mode: usedMode,
+      provider: usedMode === "ai" ? provider || "ai" : "nmt",
+      reason: usedMode === "fast" && (mode === "ai" || includeBreakdown)
+        ? text.length > 2500 ? "AI_LENGTH_LIMIT" : "AI_UNAVAILABLE"
+        : usedMode === "ai" && mode === "fast" && !includeBreakdown ? "NMT_UNAVAILABLE" : null,
       breakdown,
     });
   } catch (error) {

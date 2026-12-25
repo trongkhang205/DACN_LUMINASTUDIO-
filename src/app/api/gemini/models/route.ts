@@ -1,16 +1,33 @@
 import { NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { adminGuard } from "@/lib/auth-utils";
+import { getAIRouterStatusSnapshot, probeOllamaModels } from "@/lib/gemini";
 
 export async function GET() {
   const denied = await adminGuard();
   if (denied) return denied;
 
+  const routerSnapshot = getAIRouterStatusSnapshot();
+  const localOllamaModels = await probeOllamaModels(true);
+
   const apiKey =
     process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY || "";
 
   if (!apiKey) {
-    return NextResponse.json({ success: false, message: "Chưa cấu hình GEMINI_API_KEY trong .env" }, { status: 400 });
+    return NextResponse.json({
+      success: localOllamaModels.length > 0,
+      primaryLocalModel: routerSnapshot.preferredLocalModel,
+      localOllamaModels,
+      routerSnapshot,
+      message:
+        localOllamaModels.length > 0
+          ? "Chưa cấu hình GEMINI_API_KEY (Cloud dự phòng), hệ thống đang dùng Ollama Local."
+          : "Chưa cấu hình GEMINI_API_KEY và Ollama Local chưa hoạt động.",
+      totalModels: 0,
+      generateContentModelsCount: 0,
+      testResults: {},
+      supportedModels: [],
+    });
   }
 
   try {
@@ -53,6 +70,9 @@ export async function GET() {
 
     return NextResponse.json({
       success: true,
+      primaryLocalModel: routerSnapshot.preferredLocalModel,
+      localOllamaModels,
+      routerSnapshot,
       apiKeyPrefix: apiKey.substring(0, 8) + "...",
       totalModels: rawModels.length,
       generateContentModelsCount: supportedModels.length,

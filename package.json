@@ -19,6 +19,7 @@
     "bcrypt": "^6.0.0",
     "cheerio": "^1.2.0",
     "dotenv": "^17.4.2",
+    "jiti": "^2.6.1",
     "lucide-react": "0.487.0",
     "motion": "12.23.24",
     "next": "^16.5.1",
@@ -31,8 +32,10 @@
     "puppeteer-extra-plugin-stealth": "^2.11.2",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "sharp": "^0.35.6",
     "sonner": "2.0.3",
-    "uuid": "^10.0.0"
+    "uuid": "^10.0.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

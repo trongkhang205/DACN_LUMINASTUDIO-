@@ -18,6 +18,16 @@ export async function GET(req: Request) {
   const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(50, Math.floor(rawLimit)) : 30;
 
   try {
+    const session = await getServerSession(authOptions);
+    const isAdminUser = Number((session?.user as { role?: number } | undefined)?.role || 0) >= 1;
+    const story = await prisma.story.findUnique({
+      where: { id: storyId },
+      select: { id: true, isApproved: true },
+    });
+    if (!story || (!story.isApproved && !isAdminUser)) {
+      return NextResponse.json({ message: "Không tìm thấy truyện tương ứng" }, { status: 404 });
+    }
+
     const comments = await prisma.comment.findMany({
       where: {
         storyId,
@@ -76,6 +86,25 @@ export async function POST(req: Request) {
       const user = await prisma.user.findUnique({ where: { email: session.user.email }, select: { id: true } });
       if (!user) return NextResponse.json({ message: "User not found" }, { status: 404 });
       userId = user.id;
+    }
+
+    // [V37-M03] Xác thực story đã duyệt công khai (trừ Admin) và chapterId (nếu có) thuộc đúng storyId
+    const isAdminUser = Number((session.user as any)?.role || 0) >= 1;
+    const story = await prisma.story.findUnique({
+      where: { id: storyId },
+      select: { id: true, isApproved: true },
+    });
+    if (!story || (!story.isApproved && !isAdminUser)) {
+      return NextResponse.json({ message: "Không tìm thấy truyện tương ứng" }, { status: 404 });
+    }
+    if (chapterId) {
+      const chap = await prisma.chapter.findFirst({
+        where: { id: chapterId, storyId },
+        select: { id: true },
+      });
+      if (!chap) {
+        return NextResponse.json({ message: "Chương không thuộc bộ truyện này" }, { status: 400 });
+      }
     }
 
     const comment = await prisma.comment.create({

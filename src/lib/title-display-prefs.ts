@@ -78,11 +78,15 @@ export function useTitleDisplayMode(): [TitleDisplayMode, (next: TitleDisplayMod
 
   useEffect(() => {
     setMode(readTitleDisplayMode());
-    // [V19-Sync] Đọc 1 lần duy nhất từ DB cho người dùng đã đăng nhập để đồng bộ xuyên thiết bị
+    // [V19-Sync] Chỉ gọi /api/user/settings khi đã có phiên đăng nhập (tránh lỗi 401 Console cho khách vãng lai)
     if (!hasHydratedFromServer) {
       hasHydratedFromServer = true;
-      fetch("/api/user/settings")
-        .then((r) => (r.ok ? r.json() : null))
+      fetch("/api/auth/session")
+        .then((s) => (s.ok ? s.json() : null))
+        .then((sess) => {
+          if (!sess?.user) return null;
+          return fetch("/api/user/settings").then((r) => (r.ok ? r.json() : null));
+        })
         .then((data) => {
           const remote = data?.settings?.titleDisplayMode;
           if (remote === "vi" || remote === "bilingual" || remote === "original") {

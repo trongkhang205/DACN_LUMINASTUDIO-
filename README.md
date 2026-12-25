@@ -17,12 +17,8 @@
 ## 🌐 Triển khai Online & Tài khoản Thử nghiệm
 
 - **Đường dẫn truy cập Online:** `https://luminatruyen.click` *(triển khai qua Cloudflare Tunnel kết nối máy chủ chạy trực tiếp Next.js Production + SQL Server 2025 + AI Service GPU)*
-- **Tài khoản đăng nhập thử nghiệm (tạo sẵn bằng `node prisma/seed.js`):**
-
-| Vai trò | Email đăng nhập | Mật khẩu | Quyền hạn kiểm tra |
-| :--- | :--- | :--- | :--- |
-| **Quản trị viên (Admin)** | `admin@luminatruyen.click` | `LuminaAdmin@2026` | Toàn quyền truy cập `/admin`, quản lý truyện/người dùng, Lumina Studio `/studio`, duyệt & cào truyện, xuất bản bản dịch |
-| **Độc giả (Reader)** | `reader@luminatruyen.click` | `LuminaUser@2026` | Đọc truyện chữ/tranh miễn phí 100%, Tự động dịch đa ngôn ngữ, nghe Audio Karaoke, bình luận, đánh giá, lưu tủ sách & lịch sử |
+- **Tài khoản thử nghiệm cục bộ (chỉ dùng cho môi trường dev/demo nội bộ):**
+  - Chạy `SEED_ADMIN_PASSWORD=<mật_khẩu_mạnh> SEED_USER_PASSWORD=<mật_khẩu_mạnh> node prisma/seed.js` để tự khởi tạo tài khoản Admin và Reader trên máy cục bộ. *(Không lưu mật khẩu môi trường chạy thật trong tài liệu công khai.)*
 
 ---
 

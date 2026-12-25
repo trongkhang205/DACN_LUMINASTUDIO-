@@ -18,12 +18,30 @@ interface AttemptRecord {
   exp: number;
 }
 
+interface ActiveNonceRecord {
+  nonce: string;
+  exp: number;
+}
+
 const gReset = globalThis as unknown as {
   __luminaOtpAttempts?: Map<string, AttemptRecord>;
+  __luminaOtpActiveNonce?: Map<string, ActiveNonceRecord>;
 };
 
+const MAX_STORE_ENTRIES = 10_000;
 const ATTEMPT_STORE: Map<string, AttemptRecord> =
   gReset.__luminaOtpAttempts ?? (gReset.__luminaOtpAttempts = new Map());
+const ACTIVE_NONCE_STORE: Map<string, ActiveNonceRecord> =
+  gReset.__luminaOtpActiveNonce ?? (gReset.__luminaOtpActiveNonce = new Map());
+
+function escapeHtml(raw: string): string {
+  return String(raw || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 function getSigningSecret(): string {
   const secret = process.env.NEXTAUTH_SECRET || process.env.AI_SERVICE_SECRET;
@@ -49,6 +67,23 @@ function safeEqualHex(a: string, b: string): boolean {
 function cleanupExpiredAttempts(now: number) {
   for (const [k, v] of ATTEMPT_STORE.entries()) {
     if (v.exp <= now) ATTEMPT_STORE.delete(k);
+  }
+  for (const [k, v] of ACTIVE_NONCE_STORE.entries()) {
+    if (v.exp <= now) ACTIVE_NONCE_STORE.delete(k);
+  }
+  if (ATTEMPT_STORE.size > MAX_STORE_ENTRIES) {
+    let toRemove = ATTEMPT_STORE.size - Math.floor(MAX_STORE_ENTRIES * 0.8);
+    for (const k of ATTEMPT_STORE.keys()) {
+      ATTEMPT_STORE.delete(k);
+      if (--toRemove <= 0) break;
+    }
+  }
+  if (ACTIVE_NONCE_STORE.size > MAX_STORE_ENTRIES) {
+    let toRemove = ACTIVE_NONCE_STORE.size - Math.floor(MAX_STORE_ENTRIES * 0.8);
+    for (const k of ACTIVE_NONCE_STORE.keys()) {
+      ACTIVE_NONCE_STORE.delete(k);
+      if (--toRemove <= 0) break;
+    }
   }
 }
 
@@ -90,6 +125,9 @@ export function createPasswordResetChallenge(params: {
   };
 
   const challengeToken = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  // [V37-H06] Chỉ giữ 1 OTP đang hiệu lực mới nhất cho mỗi tài khoản
+  cleanupExpiredAttempts(now);
+  ACTIVE_NONCE_STORE.set(params.userId, { nonce, exp });
   return { otp, challengeToken, expiresAt: exp };
 }
 
@@ -150,6 +188,16 @@ export function verifyPasswordResetChallenge(params: {
     };
   }
 
+  // [V37-H06] Nếu tài khoản vừa yêu cầu mã mới hơn, mã cũ lập tức bị vô hiệu
+  const activeNonce = ACTIVE_NONCE_STORE.get(payload.userId);
+  if (activeNonce && activeNonce.exp > now && activeNonce.nonce !== payload.nonce) {
+    return {
+      ok: false,
+      code: "INVALID_TOKEN",
+      message: "Mã xác nhận này đã bị thay thế bởi một mã mới hơn. Vui lòng dùng mã mới nhất.",
+    };
+  }
+
   const attemptKey = `${payload.userId}:${payload.nonce}`;
   const existingAttempt = ATTEMPT_STORE.get(attemptKey);
   if (existingAttempt && existingAttempt.count >= MAX_OTP_ATTEMPTS) {
@@ -183,6 +231,7 @@ export function verifyPasswordResetChallenge(params: {
   }
 
   ATTEMPT_STORE.delete(attemptKey);
+  ACTIVE_NONCE_STORE.delete(payload.userId);
   return { ok: true, userId: payload.userId, email: payload.email };
 }
 
@@ -216,6 +265,8 @@ export async function sendPasswordResetEmail(params: {
     socketTimeout: 12000,
   });
 
+  const safeUsername = escapeHtml(params.username);
+  const safeOtp = escapeHtml(params.otp);
   const html = `
     <div style="font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:28px;background:#FFF5F9;border-radius:20px;border:1px solid #FBCFE8;color:#1A0A14;">
       <div style="margin-bottom:20px;">
@@ -223,11 +274,11 @@ export async function sendPasswordResetEmail(params: {
       </div>
       <h2 style="margin:0 0 10px 0;font-size:22px;color:#1A0A14;">Mã xác nhận đặt lại mật khẩu</h2>
       <p style="margin:0 0 18px 0;font-size:14px;line-height:1.6;color:#6B2D50;">
-        Xin chào <strong>${params.username}</strong>,<br/>
+        Xin chào <strong>${safeUsername}</strong>,<br/>
         Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản Lumina Studio của bạn. Vui lòng nhập mã 6 chữ số bên dưới:
       </p>
       <div style="background:#FFFFFF;border:1px solid #FBCFE8;border-radius:16px;padding:18px;text-align:center;margin:20px 0;">
-        <div style="font-size:32px;font-weight:800;letter-spacing:0.35em;color:#E91E8C;padding-left:0.35em;">${params.otp}</div>
+        <div style="font-size:32px;font-weight:800;letter-spacing:0.35em;color:#E91E8C;padding-left:0.35em;">${safeOtp}</div>
       </div>
       <p style="margin:0 0 8px 0;font-size:13px;color:#6B2D50;">
         Mã có hiệu lực trong <strong>10 phút</strong> và chỉ dùng được một lần.

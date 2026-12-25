@@ -115,103 +115,109 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "Dữ liệu cài đặt không hợp lệ" }, { status: 400 });
     }
 
-    // Đọc hiện trạng để merge partial update an toàn
-    const existingRows = await prisma.$queryRaw<any[]>`
-      SELECT TOP 1
-        [theme], [fontSize], [fontFamily], [ttsVoiceType], [autoPlay],
-        [titleDisplayMode], [lineHeight], [readerTheme], [karaokeEnabled]
-      FROM [dbo].[UserSettings]
-      WHERE [userId] = ${userId}
-    `;
-    const current = normalizeRow(existingRows?.[0]);
-    const next: SyncedUserSettings = { ...current };
+    // [V37-M02] Bọc read + merge + upsert nguyên tử trong $transaction chống mất trường khi PATCH đồng thời
+    const saved = await prisma.$transaction(async (tx) => {
+      const existingRows = await tx.$queryRaw<any[]>`
+        SELECT TOP 1
+          [theme], [fontSize], [fontFamily], [ttsVoiceType], [autoPlay],
+          [titleDisplayMode], [lineHeight], [readerTheme], [karaokeEnabled]
+        FROM [dbo].[UserSettings] WITH (UPDLOCK, HOLDLOCK)
+        WHERE [userId] = ${userId}
+      `;
+      const current = normalizeRow(existingRows?.[0]);
+      const next: SyncedUserSettings = { ...current };
 
-    if (body.theme !== undefined) {
-      const t = Number(body.theme);
-      if (![0, 1, 2].includes(t)) {
-        return NextResponse.json({ error: "Giá trị theme phải là 0, 1 hoặc 2" }, { status: 400 });
+      if (body.theme !== undefined) {
+        const t = Number(body.theme);
+        if (![0, 1, 2].includes(t)) {
+          throw new Error("VALIDATION:Giá trị theme phải là 0, 1 hoặc 2");
+        }
+        next.theme = t;
       }
-      next.theme = t;
-    }
 
-    if (body.fontSize !== undefined) {
-      const fs = Math.round(Number(body.fontSize));
-      if (!Number.isFinite(fs) || fs < 12 || fs > 34) {
-        return NextResponse.json({ error: "Cỡ chữ phải nằm trong khoảng 12–34px" }, { status: 400 });
+      if (body.fontSize !== undefined) {
+        const fs = Math.round(Number(body.fontSize));
+        if (!Number.isFinite(fs) || fs < 12 || fs > 34) {
+          throw new Error("VALIDATION:Cỡ chữ phải nằm trong khoảng 12–34px");
+        }
+        next.fontSize = fs;
       }
-      next.fontSize = fs;
-    }
 
-    if (body.lineHeight !== undefined) {
-      const lh = Number(body.lineHeight);
-      if (!Number.isFinite(lh) || lh < 1.2 || lh > 3.0) {
-        return NextResponse.json({ error: "Giãn dòng phải nằm trong khoảng 1.2–3.0" }, { status: 400 });
+      if (body.lineHeight !== undefined) {
+        const lh = Number(body.lineHeight);
+        if (!Number.isFinite(lh) || lh < 1.2 || lh > 3.0) {
+          throw new Error("VALIDATION:Giãn dòng phải nằm trong khoảng 1.2–3.0");
+        }
+        next.lineHeight = Number(lh.toFixed(2));
       }
-      next.lineHeight = Number(lh.toFixed(2));
-    }
 
-    if (body.fontFamily !== undefined) {
-      if (typeof body.fontFamily !== "string" || !ALLOWED_FONTS.has(body.fontFamily.trim())) {
-        return NextResponse.json({ error: "Font chữ không được hỗ trợ" }, { status: 400 });
+      if (body.fontFamily !== undefined) {
+        if (typeof body.fontFamily !== "string" || !ALLOWED_FONTS.has(body.fontFamily.trim())) {
+          throw new Error("VALIDATION:Font chữ không được hỗ trợ");
+        }
+        next.fontFamily = body.fontFamily.trim();
       }
-      next.fontFamily = body.fontFamily.trim();
-    }
 
-    if (body.titleDisplayMode !== undefined) {
-      if (typeof body.titleDisplayMode !== "string" || !ALLOWED_TITLE_MODES.has(body.titleDisplayMode)) {
-        return NextResponse.json({ error: "Chế độ tên truyện phải là vi, bilingual hoặc original" }, { status: 400 });
+      if (body.titleDisplayMode !== undefined) {
+        if (typeof body.titleDisplayMode !== "string" || !ALLOWED_TITLE_MODES.has(body.titleDisplayMode)) {
+          throw new Error("VALIDATION:Chế độ tên truyện phải là vi, bilingual hoặc original");
+        }
+        next.titleDisplayMode = body.titleDisplayMode as SyncedUserSettings["titleDisplayMode"];
       }
-      next.titleDisplayMode = body.titleDisplayMode as SyncedUserSettings["titleDisplayMode"];
-    }
 
-    if (body.readerTheme !== undefined) {
-      if (typeof body.readerTheme !== "string" || !ALLOWED_READER_THEMES.has(body.readerTheme.trim())) {
-        return NextResponse.json({ error: "Giao diện đọc không hợp lệ" }, { status: 400 });
+      if (body.readerTheme !== undefined) {
+        if (typeof body.readerTheme !== "string" || !ALLOWED_READER_THEMES.has(body.readerTheme.trim())) {
+          throw new Error("VALIDATION:Giao diện đọc không hợp lệ");
+        }
+        next.readerTheme = body.readerTheme.trim();
       }
-      next.readerTheme = body.readerTheme.trim();
-    }
 
-    if (body.ttsVoiceType !== undefined) {
-      if (body.ttsVoiceType !== null && (typeof body.ttsVoiceType !== "string" || body.ttsVoiceType.length > 64)) {
-        return NextResponse.json({ error: "Mã giọng đọc không hợp lệ" }, { status: 400 });
+      if (body.ttsVoiceType !== undefined) {
+        if (body.ttsVoiceType !== null && (typeof body.ttsVoiceType !== "string" || body.ttsVoiceType.length > 64)) {
+          throw new Error("VALIDATION:Mã giọng đọc không hợp lệ");
+        }
+        next.ttsVoiceType = body.ttsVoiceType ? body.ttsVoiceType.trim() : null;
       }
-      next.ttsVoiceType = body.ttsVoiceType ? body.ttsVoiceType.trim() : null;
-    }
 
-    if (body.autoPlay !== undefined) {
-      next.autoPlay = Boolean(body.autoPlay);
-    }
+      if (body.autoPlay !== undefined) {
+        next.autoPlay = Boolean(body.autoPlay);
+      }
 
-    if (body.karaokeEnabled !== undefined) {
-      next.karaokeEnabled = Boolean(body.karaokeEnabled);
-    }
+      if (body.karaokeEnabled !== undefined) {
+        next.karaokeEnabled = Boolean(body.karaokeEnabled);
+      }
 
-    const newId = randomUUID();
-    await prisma.$executeRaw`
-      MERGE [dbo].[UserSettings] WITH (HOLDLOCK) AS target
-      USING (SELECT ${userId} AS userId) AS src
-      ON target.[userId] = src.userId
-      WHEN MATCHED THEN
-        UPDATE SET
-          [theme] = ${next.theme},
-          [fontSize] = ${next.fontSize},
-          [fontFamily] = ${next.fontFamily},
-          [ttsVoiceType] = ${next.ttsVoiceType},
-          [autoPlay] = ${next.autoPlay ? 1 : 0},
-          [titleDisplayMode] = ${next.titleDisplayMode},
-          [lineHeight] = ${next.lineHeight},
-          [readerTheme] = ${next.readerTheme},
-          [karaokeEnabled] = ${next.karaokeEnabled ? 1 : 0}
-      WHEN NOT MATCHED THEN
-        INSERT ([id], [userId], [theme], [fontSize], [fontFamily], [ttsVoiceType], [autoPlay], [titleDisplayMode], [lineHeight], [readerTheme], [karaokeEnabled])
-        VALUES (${newId}, ${userId}, ${next.theme}, ${next.fontSize}, ${next.fontFamily}, ${next.ttsVoiceType}, ${next.autoPlay ? 1 : 0}, ${next.titleDisplayMode}, ${next.lineHeight}, ${next.readerTheme}, ${next.karaokeEnabled ? 1 : 0});
-    `;
+      const newId = randomUUID();
+      await tx.$executeRaw`
+        MERGE [dbo].[UserSettings] WITH (HOLDLOCK) AS target
+        USING (SELECT ${userId} AS userId) AS src
+        ON target.[userId] = src.userId
+        WHEN MATCHED THEN
+          UPDATE SET
+            [theme] = ${next.theme},
+            [fontSize] = ${next.fontSize},
+            [fontFamily] = ${next.fontFamily},
+            [ttsVoiceType] = ${next.ttsVoiceType},
+            [autoPlay] = ${next.autoPlay ? 1 : 0},
+            [titleDisplayMode] = ${next.titleDisplayMode},
+            [lineHeight] = ${next.lineHeight},
+            [readerTheme] = ${next.readerTheme},
+            [karaokeEnabled] = ${next.karaokeEnabled ? 1 : 0}
+        WHEN NOT MATCHED THEN
+          INSERT ([id], [userId], [theme], [fontSize], [fontFamily], [ttsVoiceType], [autoPlay], [titleDisplayMode], [lineHeight], [readerTheme], [karaokeEnabled])
+          VALUES (${newId}, ${userId}, ${next.theme}, ${next.fontSize}, ${next.fontFamily}, ${next.ttsVoiceType}, ${next.autoPlay ? 1 : 0}, ${next.titleDisplayMode}, ${next.lineHeight}, ${next.readerTheme}, ${next.karaokeEnabled ? 1 : 0});
+      `;
+      return next;
+    });
 
     return NextResponse.json({
       success: true,
-      settings: next,
+      settings: saved,
     });
   } catch (error: any) {
+    if (typeof error?.message === "string" && error.message.startsWith("VALIDATION:")) {
+      return NextResponse.json({ error: error.message.slice("VALIDATION:".length) }, { status: 400 });
+    }
     console.error("[PATCH /api/user/settings] Error:", error?.message);
     return NextResponse.json({ error: "Không thể lưu cài đặt người dùng" }, { status: 500 });
   }

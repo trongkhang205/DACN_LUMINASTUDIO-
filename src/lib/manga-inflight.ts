@@ -1,4 +1,7 @@
 export interface InFlightPageResult {
+  status: "COMPLETE" | "NO_DIALOGUE" | "PARTIAL" | "FAILED" | "STALE";
+  failedBubbleIds?: string[];
+  message?: string;
   finalUrl: string | null;
   inpaintedUrl: string | null;
   bubbles: any[];
@@ -33,14 +36,14 @@ export function registerInFlightPage(key: string): {
   const entry: DeferredEntry = { promise, resolve: resolveFn, settled: false };
   inFlightMap.set(key, entry);
 
-  // Failsafe tự giải phóng sau 130s chống rò bộ nhớ hoặc kẹt waiter
+  // Three bounded inference attempts plus backoff and file I/O.
   const guardTimer = setTimeout(() => {
     if (!entry.settled) {
       entry.settled = true;
-      inFlightMap.delete(key);
+      if (inFlightMap.get(key) === entry) inFlightMap.delete(key);
       entry.resolve(null);
     }
-  }, 130_000);
+  }, 320_000);
   if (typeof (guardTimer as any).unref === "function") {
     (guardTimer as any).unref();
   }
@@ -50,7 +53,7 @@ export function registerInFlightPage(key: string): {
       if (entry.settled) return;
       entry.settled = true;
       clearTimeout(guardTimer);
-      inFlightMap.delete(key);
+      if (inFlightMap.get(key) === entry) inFlightMap.delete(key);
       entry.resolve(result);
     },
   };

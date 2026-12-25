@@ -19,6 +19,7 @@ model User {
   providerId     String?
   avatar         String?
   role           Int              @default(0) // 0: User, 1: Manager, 2: Owner
+  tokenVersion   Int              @default(0) // [V37-H06] Thu hồi JWT ngay khi đổi/reset mật khẩu
   createdAt      DateTime         @default(now())
   refreshTokens  RefreshToken[]
   bookmarks      Bookmark[]
@@ -27,8 +28,15 @@ model User {
   comments       Comment[]
   settings       UserSettings?
   wallet         Wallet?
-  notifications  Notification[]
-  ratings        StoryRating[] // [V18-GĐ1] Bảng lưu đánh giá sao bền vững thay cho Map trên RAM
+  notifications       Notification[]
+  ratings             StoryRating[] // [V18-GĐ1] Bảng lưu đánh giá sao bền vững thay cho Map trên RAM
+  studioProjects      StudioProject[]
+  studioCharacters    StudioCharacter[]
+  studioComicChapters StudioComicChapter[]
+  studioComicPages    StudioComicPage[]
+  studioNovelChapters StudioNovelChapter[]
+  studioShowcaseLikes StudioShowcaseLike[]
+  studioRenderJobs    StudioRenderJob[]
 }
 
 // [Phase 2 Extension] Bảng quản lý Refresh Token khi chuyển từ NextAuth JWT sang Rotating Session DB
@@ -45,6 +53,8 @@ model RefreshToken {
 }
 
 model Story {
+  // SQL-managed revisions. Read via V39ChapterText, keep legacy Prisma projections compatible.
+  glossaryRevision Int @default(1) @ignore
   id             String           @id @default(uuid())
   title          String
   originalTitle  String?          // [V18-Title] Tên gốc ngoại ngữ cho chế độ hiển thị & tìm kiếm song ngữ
@@ -71,6 +81,7 @@ model Story {
   transactions   Transaction[]
   glossaries     StoryGlossary[]
   ratings        StoryRating[] // [V18-GĐ1]
+  studioProjects StudioProject[]
 
   @@index([title])
   @@index([author])
@@ -83,6 +94,9 @@ model Story {
 }
 
 model Chapter {
+  contentRevision Int @default(1) @ignore
+  translatedContentRevision Int? @ignore
+  translatedGlossaryRevision Int? @ignore
   id                String           @id @default(uuid())
   storyId           String
   chapterNumber     Int
@@ -98,6 +112,7 @@ model Chapter {
   readingHistory    ReadingHistory[]
   audioUrl          String?          @db.NVarChar(Max)
   images            ChapterImage[]
+  crawlCommit       CrawlChapterCommit?
   comments          Comment[]
   transactions      Transaction[]
   translationJobs   MangaTranslationJob[]
@@ -108,7 +123,20 @@ model Chapter {
 }
 
 // ═══ [V19-DB] Cache bản dịch chương đa ngôn ngữ bền vững trên SQL Server ═══
+model CrawlChapterCommit {
+  chapterId   String   @id(map: "PK_CrawlChapterCommit")
+  jobId       String   @db.NVarChar(64)
+  runKey      String   @db.Char(64)
+  finished    Boolean  @default(false)
+  committedAt DateTime @default(dbgenerated("SYSUTCDATETIME()"))
+  chapter     Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade, map: "FK_CrawlChapterCommit_Chapter")
+
+  @@index([runKey, finished], map: "IX_CrawlChapterCommit_runKey")
+}
+
 model ChapterTranslation {
+  contentRevision Int? @ignore
+  glossaryRevision Int? @ignore
   id        String   @id @default(uuid())
   chapterId String
   lang      String
@@ -191,12 +219,16 @@ model ChapterImage {
 }
 
 model ReadingHistory {
-  id             String   @id @default(uuid())
-  userId         String
-  storyId        String
-  chapterId      String
-  scrollPosition Float    @default(0)
-  lastReadAt     DateTime @default(now())
+  id              String   @id @default(uuid())
+  userId          String
+  storyId         String
+  chapterId       String
+  scrollPosition  Float    @default(0)
+  progressAnchor  String?  @db.NVarChar(200)
+  audioPositionMs Int      @default(0)
+  contentVersion  Int      @default(0)
+  progressVersion Int      @default(1)
+  lastReadAt      DateTime @default(now())
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   story          Story    @relation(fields: [storyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   chapter        Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -321,4 +353,173 @@ model AITranslationLog {
   status       String   @default("SUCCESS")
   errorMessage String?  @db.NVarChar(Max)
   createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// ═══ [Lumina Creative Comic Studio] Bộ Truyện Tranh, Nhân Vật & Chuyển Thể Tiểu Thuyết ═══
+model StudioProject {
+  id               String               @id @default(uuid())
+  userId           String
+  sourceStoryId    String?
+  publishedStoryId String?              // [V37-A04] Liên kết 1-1 tới Story trên Kho Truyện Chính
+  title            String
+  description      String?              @db.NVarChar(Max)
+  workType         String               @default("COMIC_ORIGINAL") // COMIC_ADAPTATION | COMIC_ORIGINAL | NOVEL_ORIGINAL | CHARACTER_PACK
+  sourceType       String               @default("PROMPT")         // NOVEL | PROMPT | MANUAL
+  artStyle         String               @default("manhwa_color")
+  coverUrl         String?              @db.NVarChar(Max)
+  isPublic         Boolean              @default(false)
+  views            Int                  @default(0)
+  likesCount       Int                  @default(0)
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceStory      Story?               @relation(fields: [sourceStoryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  characters       StudioCharacter[]
+  comicChapters    StudioComicChapter[]
+  pages            StudioComicPage[]
+  novelChapters    StudioNovelChapter[]
+  likes            StudioShowcaseLike[]
+  renderJobs       StudioRenderJob[]
+
+  @@index([userId, updatedAt])
+  @@index([isPublic, likesCount])
+  @@index([sourceStoryId, isPublic])
+  @@index([publishedStoryId])
+  @@index([workType, isPublic])
+}
+
+// ═══ [V37-A01] Thực Thể Chap Truyện Tranh Chuẩn Xuất Bản Thực Tế (4 Tầng) ═══
+model StudioComicChapter {
+  id                   String            @id @default(uuid())
+  projectId            String
+  userId               String
+  chapterNumber        Float             @default(1) // Hỗ trợ Chap 0 (Prologue), 1, 2, 3, và 1.5 / 2.1 / 2.2
+  chapterKind          String            @default("MAIN") // PROLOGUE | MAIN | EXTRA | SPECIAL
+  arcTitle             String?           @db.NVarChar(255) // Nhóm mục lục theo Hồi / Arc / Phần
+  readingMode          String            @default("manga_page") // manga_page | webtoon_scroll
+  title                String
+  summaryVi            String?           @db.NVarChar(Max)
+  sourcePromptVi       String?           @db.NVarChar(Max)
+  colorMood            String?           @db.NVarChar(255)
+  plannedPages         Int               @default(1)
+  thumbnailUrl         String?           @db.NVarChar(Max)
+  status               String            @default("DRAFT") // DRAFT | STORYBOARDED | RENDERING | COMPLETED | PUBLISHED
+  continuityLedgerJson String?           @db.NVarChar(Max) // Trí nhớ nối tiếp cuối Chap sang Chap N+1
+  publishedChapterId   String?           // Liên kết 1-1 với Chapter trên Kho Chính
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+  project              StudioProject     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user                 User              @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  pages                StudioComicPage[]
+
+  @@unique([projectId, chapterNumber])
+  @@index([projectId, status])
+  @@index([userId])
+}
+
+model StudioCharacter {
+  id                 String        @id @default(uuid())
+  projectId          String
+  userId             String
+  name               String
+  alias              String?
+  role               String        @default("Protagonist")
+  userPromptVi       String        @db.NVarChar(Max)
+  personality        String?       @db.NVarChar(Max)
+  catchphrase        String?       @db.NVarChar(Max)
+  appearancePromptEn String        @db.NVarChar(Max)
+  negativePromptEn   String?       @db.NVarChar(Max)
+  avatarUrl          String?       @db.NVarChar(Max)
+  variantsJson       String?       @db.NVarChar(Max) // JSON: [{ label, prompt, imageUrl, seed }]
+  seed               Int           @default(42)
+  allowRemix         Boolean       @default(true)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  project            StudioProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user               User          @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([projectId, createdAt])
+  @@index([userId])
+}
+
+model StudioComicPage {
+  id               String              @id @default(uuid())
+  projectId        String
+  chapterId        String?             // [V37-A01] Thuộc về 1 StudioComicChapter cụ thể (NoAction tránh Multiple Cascade Paths SQL Server)
+  chapterNumber    Float               @default(1)
+  userId           String
+  pageNumber       Int                 @default(1)
+  title            String
+  sourceChapterId  String?
+  sourceExcerpt    String?             @db.NVarChar(Max)
+  layoutTemplate   String              @default("webtoon_vertical")
+  panelsJson       String              @db.NVarChar(Max) // JSON: ComicPanelData[]
+  composedImageUrl String?             @db.NVarChar(Max)
+  status           String              @default("DRAFT") // DRAFT | RENDERED | PUBLISHED
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  project          StudioProject       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  chapter          StudioComicChapter? @relation(fields: [chapterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user             User                @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([projectId, pageNumber])
+  @@index([projectId, chapterNumber, pageNumber])
+  @@index([chapterId, pageNumber])
+  @@index([userId])
+}
+
+// Truyện chữ / Tiểu thuyết tự sáng tác từ Prompt hoặc tự viết bởi độc giả (bấm 1 nút chuyển thể sang Truyện tranh!)
+model StudioNovelChapter {
+  id            String        @id @default(uuid())
+  projectId     String
+  userId        String
+  chapterNumber Int           @default(1)
+  title         String
+  promptVi      String?       @db.NVarChar(Max)
+  content       String        @db.NVarChar(Max)
+  summaryVi     String?       @db.NVarChar(Max)
+  wordCount     Int           @default(0)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  project       StudioProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([projectId, chapterNumber])
+  @@index([userId])
+}
+
+model StudioShowcaseLike {
+  id        String        @id @default(uuid())
+  userId    String
+  projectId String
+  createdAt DateTime      @default(now())
+  user      User          @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  project   StudioProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, projectId])
+  @@index([projectId])
+}
+
+// Hàng đợi tác vụ vẽ truyện tranh bền vững (chống timeout, sẵn sàng mở rộng Multi-Worker GPU Pool)
+model StudioRenderJob {
+  id           String   @id @default(uuid())
+  userId       String
+  projectId    String?
+  jobType      String   @default("one_prompt_comic") // one_prompt_comic | novel_to_comic | character | audio_visual
+  status       String   @default("QUEUED") // QUEUED | SCRIPTING | CASTING | RENDERING | COMPOSING | COMPLETED | FAILED
+  progressPct  Int      @default(0)
+  stageMessage String?  @db.NVarChar(500)
+  payloadJson  String   @db.NVarChar(Max)
+  resultJson   String?  @db.NVarChar(Max)
+  errorMessage String?  @db.NVarChar(Max)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project      StudioProject? @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([userId, createdAt])
+  @@index([projectId])
+  @@index([status, createdAt])
 }

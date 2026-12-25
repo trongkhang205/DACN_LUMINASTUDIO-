@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { safeDeleteLocalUpload } from '@/lib/story-delete';
 
 export async function PUT(req: Request) {
   try {
@@ -10,14 +11,23 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Dữ liệu không hợp lệ' }, { status: 400 });
+    }
     const { avatar, username } = body;
 
+    const userId = (session.user as any).id as string;
+    const safeUserPrefix = userId.replace(/[^a-zA-Z0-9_-]/g, "");
     const dataToUpdate: any = {};
     if (avatar !== undefined) {
       let validAvatar = false;
       if (typeof avatar === 'string') {
-        if ((avatar.startsWith('/uploads/avatars/') || avatar.startsWith('/api/uploads/avatars/')) && !avatar.includes('..')) {
+        const cleanAvatar = avatar.split('?')[0].trim();
+        const ownedLocalPrefix =
+          cleanAvatar.startsWith(`/uploads/avatars/${safeUserPrefix}-`) ||
+          cleanAvatar.startsWith(`/api/uploads/avatars/${safeUserPrefix}-`);
+        if (ownedLocalPrefix && !cleanAvatar.includes('..') && !cleanAvatar.includes('\\')) {
           validAvatar = true;
         } else {
           try {
@@ -29,7 +39,7 @@ export async function PUT(req: Request) {
         }
       }
       if (!validAvatar) {
-        return NextResponse.json({ error: 'Đường dẫn ảnh đại diện không hợp lệ (chỉ chấp nhận /uploads/avatars/ hoặc https://)' }, { status: 400 });
+        return NextResponse.json({ error: 'Đường dẫn ảnh đại diện không hợp lệ (chỉ chấp nhận ảnh đại diện của bạn hoặc https://)' }, { status: 400 });
       }
       dataToUpdate.avatar = avatar;
     }
@@ -52,10 +62,28 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: 'Không có dữ liệu gì để cập nhật' }, { status: 400 });
     }
 
+    const prevUser = avatar !== undefined
+      ? await prisma.user.findUnique({ where: { id: userId }, select: { avatar: true } })
+      : null;
+
     const updatedUser = await prisma.user.update({
-      where: { id: (session.user as any).id },
+      where: { id: userId },
       data: dataToUpdate,
     });
+
+    // [V37-H08 + V39.1] Chỉ dọn ảnh đại diện cũ thuộc đúng userId và không còn ai tham chiếu
+    if (
+      prevUser?.avatar &&
+      avatar !== undefined &&
+      prevUser.avatar !== avatar &&
+      (prevUser.avatar.startsWith(`/uploads/avatars/${safeUserPrefix}-`) ||
+        prevUser.avatar.startsWith(`/api/uploads/avatars/${safeUserPrefix}-`))
+    ) {
+      const refCount = await prisma.user.count({ where: { avatar: prevUser.avatar } });
+      if (refCount === 0) {
+        await safeDeleteLocalUpload(prevUser.avatar);
+      }
+    }
 
     return NextResponse.json({
       message: 'Cập nhật hồ sơ thành công',
