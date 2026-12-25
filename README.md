@@ -1,6 +1,6 @@
-# 🌟 Lumina Studio (LuminaNovel) — Nền tảng Đọc, Dịch AI Truyện Chữ/Truyện Tranh & Audio Karaoke Đa Ngôn Ngữ
+# 🌟 LuminaNovel & Lumina Creative Studio — Nền tảng Đọc, Dịch AI, Audio Karaoke & Sáng tác Truyện Tranh Đa Tầng
 
-Đồ án Chuyên ngành xây dựng hệ thống đọc truyện chữ (Light Novel / Web Novel) và truyện tranh (Manga / Manhwa / Manhua) tích hợp **AI dịch thuật bản địa hóa trực tiếp trên khung tranh (RTX 4060 CUDA ONNX + Gemini Vision Multi-Key)**, **Lumina Manga Studio chỉnh sửa/xuất bản**, **Audio đọc truyện đồng bộ Karaoke theo từng từ (Kokoro-VI 24kHz ONNX + Multi-Tier TTS)** và **hệ thống quản trị nội dung**.
+Đồ án Chuyên ngành xây dựng hệ thống đọc truyện chữ (Light Novel / Web Novel), truyện tranh (Manga / Manhwa / Manhua) và **Xưởng Sáng Tạo Truyện Tranh AI cục bộ (`Lumina Creative Studio`)** tối ưu cho phần cứng phổ thông (**RTX 4060 Laptop 8GB VRAM / 16GB RAM**). Hệ thống kết hợp **AI dịch thuật bản địa hóa trực tiếp trên khung tranh**, **Audio đọc truyện Karaoke đồng bộ từng từ**, **vẽ truyện tranh đa trang có khóa nhân vật & checkpoint nối Chap**, cùng **Trung tâm hướng dẫn Lumina Guide** hoạt động ngay cả khi AI tắt.
 
 ---
 
@@ -8,54 +8,63 @@
 
 | STT | Họ và Tên | Vai trò | Email GitHub | Phần việc phụ trách chính |
 | :---: | :--- | :--- | :--- | :--- |
-| 1 | **Lê Trọng Khang** | **Nhóm trưởng** | `trongkhang07112019@gmail.com` | Kiến trúc hệ thống, CSDL SQL Server & Prisma ORM, Backend API, NextAuth RBAC, Bảo mật (SSRF/Rate-limit), Triển khai hệ thống |
-| 2 | **Trần Quốc Huy** | Thành viên | `tranquochuy0714@gmail.com` | Giao diện Frontend (Next.js / React 19 / Tailwind CSS), Trình đọc Truyện chữ & Truyện tranh (Light/Dark Mode), Lumina Manga Studio UI, Trang Quản trị Admin |
-| 3 | **Phạm Minh Thư** | Thành viên | `loveyouru62228@gmail.com` | Microservice AI Python (FastAPI), Pipeline nhận diện/xóa chữ/dịch truyện tranh đa ngôn ngữ (CTD + RT-DETR + LaMa + Gemini Vision), Hệ thống Audio Karaoke TTS, Kiểm thử & Tài liệu |
+| 1 | **Lê Trọng Khang** | **Nhóm trưởng** | `trongkhang07112019@gmail.com` | Kiến trúc 4 tầng, CSDL SQL Server & Prisma ORM (27 mô hình), Backend API & Hàng đợi sản xuất Chap nền, NextAuth RBAC, Bảo mật (SSRF/Rate-limit), Launcher & Triển khai |
+| 2 | **Trần Quốc Huy** | Thành viên | `tranquochuy0714@gmail.com` | Microservice AI Python (`:8001` OCR/LaMa/TTS), Điều phối GPU Single-Flight & Background Services (`SlidingPrefetch`, `MangaTranslation`), Bộ kiểm thử tự động (`374` Vitest + `18` Python), QA E2E & Đo hiệu năng thực tế |
+| 3 | **Phạm Minh Thư** | Thành viên | `loveyouru62228@gmail.com` | Giao diện Frontend (Next.js / React 19 / Tailwind CSS v4), Trình đọc & Audio Karaoke Mobile 390px, Studio Cơ bản/Nâng cao, Phòng Biên tập Canvas, Trung tâm Lumina Guide, Hướng dẫn tương tác & Trợ lý có căn cứ |
 
 ---
 
-## 🌐 Triển khai Online & Tài khoản Thử nghiệm
+## 🏗️ Kiến trúc 4 Dịch vụ Cục bộ & Công nghệ Sử dụng
 
-- **Đường dẫn truy cập Online:** `https://luminatruyen.click` *(triển khai qua Cloudflare Tunnel kết nối máy chủ chạy trực tiếp Next.js Production + SQL Server 2025 + AI Service GPU)*
-- **Tài khoản thử nghiệm cục bộ (chỉ dùng cho môi trường dev/demo nội bộ):**
-  - Chạy `SEED_ADMIN_PASSWORD=<mật_khẩu_mạnh> SEED_USER_PASSWORD=<mật_khẩu_mạnh> node prisma/seed.js` để tự khởi tạo tài khoản Admin và Reader trên máy cục bộ. *(Không lưu mật khẩu môi trường chạy thật trong tài liệu công khai.)*
+### 1. Fullstack Web (`Next.js 16.5.1` — Cổng `:3000`)
+- **Framework:** Next.js 16.5.1 (App Router, `next build --webpack`, **74 route**), React 19.2.4, TypeScript 5.
+- **UI & Styling:** Tailwind CSS v4, Lucide Icons, `motion/react` (`motion` v12), hỗ trợ **Light/Dark Mode** không chớp trắng, tương thích màn hình hẹp `360px/390px` và `prefers-reduced-motion`.
+- **Xác thực & Bảo mật:** NextAuth.js v4 (Credentials + RBAC), `bcrypt`, chống SSRF (`url-security.ts`), Sliding Window Rate Limiter (`rate-limit.ts`), In-Flight Deduplication (`manga-inflight.ts`).
 
----
+### 2. Cơ sở dữ liệu & ORM (`SQL Server` — Cổng `:1433`)
+- **Database:** Microsoft SQL Server (TCP/IP port `1433`), **27 mô hình nghiệp vụ** trong `prisma/schema.prisma` (truyện chữ, truyện tranh, từ điển nhân vật `StoryGlossary`, dự án Studio, nhân vật khóa, Chap/Trang truyện tranh, hàng đợi checkpoint `StudioRenderJob`).
+- **ORM:** Prisma 5.22 (`prisma/seed.js` khởi tạo dữ liệu mẫu và tài khoản thử nghiệm).
 
-## 🛠️ Công nghệ Sử dụng
+### 3. AI Microservice (`Python 3.12 + FastAPI` — Cổng `:8001`)
+- **Phát hiện bóng thoại & chữ:** Dual-ONNX CUDA 12 (`Comic Text Detector` + `RT-DETR-v2` FP32 + Adaptive 2-Slice HD).
+- **Tẩy chữ giữ nguyên tranh:** Adaptive Oval-Aware Inpainting + `LaMa-Manga Dynamic ONNX` (tự xả VRAM khi nhàn rỗi).
+- **Dịch thuật ngữ cảnh đa ngôn ngữ:** Hybrid AI Router 3 tầng (`Ollama lumina-story:4b` cục bộ → `Gemini Multi-Key Round-Robin` → `Groq Cloud` fallback), hỗ trợ 11 ngôn ngữ kèm `StoryGlossary` và tự giữ bản gốc cho trang lỗi.
+- **Audio đọc truyện Karaoke:** `Kokoro-Vietnamese 24kHz ONNX` (chạy nội bộ) + Multi-Tier Failover (`Piper ONNX` → `Edge-TTS` → `Google TTS`) + chuẩn hóa phát âm tiếng Việt.
 
-### 1. Frontend & Fullstack Web (`Next.js 16`)
-- **Framework:** Next.js 16.2.2 (App Router, Webpack Production Build), React 19, TypeScript 5.
-- **UI & Styling:** Tailwind CSS 4, Lucide Icons, Framer Motion, hỗ trợ **Light/Dark Mode** không chớp trắng khi tải trang.
-- **Xác thực & Bảo mật:** NextAuth.js (Credentials + RBAC), `bcrypt`, chống SSRF (`url-security.ts`), Sliding Window Rate Limiter (`rate-limit.ts`), In-Flight Request Deduplication (`manga-inflight.ts`).
-
-### 2. Cơ sở dữ liệu & ORM
-- **Database:** Microsoft SQL Server 2025 (TCP/IP port `1433`, 17 bảng nghiệp vụ trong `database/` và `prisma/schema.prisma`).
-- **ORM:** Prisma Client (`prisma/seed.js` tạo sẵn dữ liệu mẫu truyện chữ, truyện tranh, từ điển nhân vật Glossary và tài khoản thử nghiệm).
-
-### 3. AI Microservice (`Python 3.12 + FastAPI`)
-- **Phát hiện bóng thoại & chữ:** Dual-ONNX trên GPU CUDA 12 (`Comic Text Detector` + `RT-DETR-v2` FP32 + Adaptive 2-Slice HD cho ảnh dài ghép 2 trang).
-- **Tẩy chữ giữ nguyên tranh:** Adaptive Oval-Aware Inpainting + `LaMa-Manga Dynamic ONNX` (RTX 4060 CUDA, mặt nạ bám nét chữ `Precision Stroke-Aware Mask`, tự xả VRAM sau 180s nhàn rỗi).
-- **Dịch thuật ngữ cảnh đa ngôn ngữ:** Google Gemini Vision Multi-Key Round-Robin (10+ bể `(key, model)` độc lập, Structured JSON Schema, Series Glossary, hỗ trợ 11 ngôn ngữ: Việt, Nhật, Hàn, Trung, Anh, Thái, Pháp, Đức, Tây Ban Nha, Nga, Indonesia).
-- **Audio đọc truyện Karaoke:** `Kokoro-Vietnamese 24kHz ONNX` (6 giọng Việt chạy nội bộ độ trễ thấp) + Multi-Tier Failover (`Piper ONNX` → `Edge-TTS WordBoundary` → `Google TTS`) + Disk Cache NDJSON.
+### 4. Động cơ Vẽ Truyện Tranh GPU & Local LLM (`:8002` & `:11434`)
+- **Local Comic Renderer (`:8002`):** `Animagine XL 4.0` + `Hyper-SD` + `IP-Adapter Plus SDXL` + `Dual-CLIP` + `ONNX Face Refine` — nạp lười `0 MiB` VRAM khi chờ, khóa **Single-Flight GPU Mutex** (1 tác vụ/lần), sàn độ phân giải SDXL `>= 0,52 MP`, nghỉ nhiệt `1,5 s` và **Thermal Guard (`>= 82°C` nghỉ về `<= 76°C`)**.
+- **Ollama Local LLM (`:11434` qua GPU Relay `:18093`):** Mô hình `lumina-story:4b` hỗ trợ dịch thuật, biên kịch Beat Sheet và tự xả VRAM trước khi bật động cơ vẽ GPU.
 
 ---
 
 ## ✨ Các Chức năng Chính
 
-1. **Đọc Truyện Chữ (Light Novel / Web Novel):**
-   - Tùy chỉnh phông chữ, cỡ chữ, chiều rộng trang, màu nền đọc (Sáng / Kem / Tối), lưu vị trí đọc tự động.
-   - **Dịch đa ngôn ngữ & AI Ngữ cảnh** theo từ điển nhân vật (`StoryGlossary`).
-   - **Nghe Audio Karaoke:** Tự đồng bộ tô sáng theo từng từ (Word-level highlight), bấm vào bất kỳ từ nào để tua tới đúng giây đó, tự động chuyển chương kế tiếp.
-2. **Đọc & Dịch Truyện Tranh AI Trực tiếp (Manga / Webtoon V14.2):**
-   - Quét, xóa chữ cũ và chèn bản dịch trực tiếp vào khung tranh theo 11 ngôn ngữ.
-   - **Luồng tiên phong 2 trang đầu** (~2–3s hiển thị ngay) kết hợp 5 luồng nền song song + dịch đón đầu chương kế tiếp.
-   - **Cache 2 tầng theo chương (`_chapters/<chapterId>.json`):** F5 hoặc quay lại chương đã dịch tự động nạp tức thì `< 0.1s` theo ngôn ngữ riêng từng người đọc, kèm thanh chọn nhanh **`Sẵn sàng (0s)`** cho tất cả ngôn ngữ đã dịch song song.
-   - **Trợ lý AI Đọc truyện (`ReaderAICompanion`):** Tóm tắt nhanh chương, giải thích tình tiết/nhân vật.
-3. **Lumina Manga Studio (`/studio/[chapterId]`):**
-   - Cho phép dịch giả chỉnh sửa lại từng bóng thoại, quản lý **Từ điển nhân vật (`StoryGlossary`)**, **So sánh Trước/Sau** bằng thanh trượt, và **Xuất bản** bản dịch chính thức cho độc giả.
+1. **Lumina Creative Studio (`/create`, `/my-works`, `/studio`, `/showcase`):**
+   - **Chế độ Cơ bản (4 bước) & Nâng cao:** Dùng chung một nguồn dữ liệu; luồng Cơ bản ẩn thuật ngữ kỹ thuật, dự toán rõ số khung/thời gian/nơi lưu; quay về từ Nâng cao không tự mất giá trị Seed/chất lượng đã chọn.
+   - **3 Phong cách & Sản xuất Chap dài:** Hỗ trợ **Webtoon** (cuộn dọc thoáng), **Manga** (nhiều khung nhịp nhanh) và **Comic**; lập dàn ý **Beat Sheet**, chạy hàng đợi nền có **checkpoint nguyên tử từng trang**, **tạm dừng / tiếp tục** và **nối thêm trang (`+1/+3/+5`)** không vẽ lại trang cũ.
+   - **Đúc & Khóa Nhân Vật (`Character Forge`):** Khóa khuôn mặt và trang phục bằng ảnh tham chiếu (`IP-Adapter`).
+   - **Phòng Biên tập Canvas (`/studio`):** Chỉnh sửa trực tiếp bóng thoại, cỡ chữ, hoàn tác (Undo), so sánh Trước/Sau và xuất bản an toàn (chặn xuất bản Chap rỗng `HTTP 422`).
+2. **Đọc, Dịch AI & Nghe Audio Karaoke (`/read/[novelId]/[chapterId]`, `/translate`):**
+   - Tùy chỉnh phông chữ, cỡ chữ, màu nền, tự đồng bộ vị trí đọc giữa thiết bị/xoay màn hình.
+   - Dịch văn bản & dịch truyện tranh trực tiếp trên khung tranh (11 ngôn ngữ), cửa sổ trượt prefetch thích ứng theo tốc độ đọc & RAM trống (`SlidingPrefetchManager`).
+   - Nghe Audio Karaoke tô sáng theo từng từ, bấm vào từ để tua nhanh, giữ vị trí khi chuyển chương.
+3. **Trung tâm Lumina Guide & Trợ giúp tại chỗ (`/guide`, `/guide/[slug]`):**
+   - **10 nhóm bài hướng dẫn thực hành** kèm ảnh minh họa sạch, tìm kiếm tiếng Việt có/không dấu & từ đồng nghĩa (`chap/chương`, `khung/panel`, `vẽ tiếp/nối trang`), hoạt động 100% cả khi AI tắt.
+   - **Trợ giúp tại chỗ (`HelpHint`)** mở bài đầy đủ trong tab mới không làm mất bản nháp; **5 lộ trình tương tác lần đầu (`GuideTour`)** có fallback hướng dẫn chữ cho màn hình nhỏ; **Trợ lý hướng dẫn có căn cứ (`GuideAssistant`)** tra cứu cục bộ `0 GPU`, không bịa nút, kiểm tra phân quyền.
 4. **Hệ thống Quản trị (`/admin`):**
-   - Quản lý truyện, chương, người dùng, theo dõi tiến trình dịch Manga (`manga-jobs`), công cụ quét/nhập nguồn truyện có bảo vệ SSRF.
+   - Quản lý truyện, chương, người dùng, theo dõi hàng đợi dịch Manga (`manga-jobs`), ẩn/khôi phục tác phẩm và công cụ quét/nhập nguồn có bảo vệ SSRF.
+
+---
+
+## 📊 Kết quả Kiểm thử & Đo đạc Thực tế (Mốc V40)
+
+Toàn bộ kết quả dưới đây được đo trực tiếp trên máy **Windows · RTX 4060 Laptop 8GB VRAM · 16GB RAM** (chi tiết trong `docs/qa/v40/`):
+
+- **Biên dịch & Kiểm thử tự động:** `npx tsc --noEmit` = **0 lỗi** · `ESLint` = **0 lỗi** (`81` cảnh báo tối ưu không ảnh hưởng runtime) · **`374/374` Vitest PASS** (`57/57` tệp) · **`18/18` Python unit test OK** · Production Build (`next build --webpack`) = **`74/74` route**.
+- **Kiểm thử trình duyệt Chromium thật (3 vai trò Tác giả / Độc giả / Quản trị):** Đủ kịch bản nối Chap 3 phong cách (`15 → 20 → 30 → 33` trang, 133 số trang nguyên tử 0 trùng), tạm dừng/khôi phục checkpoint, tìm kiếm tiếng Việt, `prefers-reduced-motion`, màn hình `1366px` & `390px/360px` (`0` PageError, `0` HTTP 5xx).
+- **Sản xuất thực tế 33 trang Webtoon trên GPU thật (*Chuyến tàu lúc 0 giờ 17* — G14):** 2 nhân vật khóa (`An`, `Minh`) + Chap 1 (15 trang) + Chap 2 (15 trang nền + nối `+3` trang có `PAUSED`/`RESUME` sau trang 31) = **35 khung SDXL thật**, đỉnh VRAM **`6.438 MiB / 8.188 MiB`** (0 rò rỉ), đỉnh nhiệt **`78°C`**, **`0` retry / `0` OOM**, bảo toàn 100% ID & ảnh 30 trang đầu.
+- **Diễn tập chuyển đổi & quay lui (`v39-release.mjs`):** Chuyển bản dựng **`697 ms`** / Quay lui **`695 ms`**, toàn vẹn dữ liệu SQL Server.
+- **Ghi chú trung thực:** Mục đánh giá tính dễ dùng thực tế với 5 người dùng mới (`G11.5`) hiện chưa có phiên đo người thật và được ghi nhận tách biệt với E2E tự động.
 
 ---
 
@@ -64,37 +73,23 @@
 ```text
 .
 ├── src/
-│   ├── app/                  # Next.js App Router (Pages & API Routes)
-│   │   ├── api/              # REST API (auth, assistant, translate, manga, admin, user)
-│   │   ├── admin/            # Giao diện Quản trị viên & Cào đa truyện
-│   │   ├── translate/        # Lumina Translate & Phòng luyện phát âm AI
-│   │   ├── read/             # Trang đọc truyện chữ & truyện tranh (SSR)
-│   │   └── studio/           # Lumina Manga Studio
-│   ├── components/           # Component dùng chung (Header, MobileBottomNav, AudioPlayer, GlobalAIChatbot...)
-│   ├── views/                # Giao diện các màn hình chính (Home, ChapterReadView, TranslateView, MangaStudioView...)
-│   ├── lib/                  # Tiện ích cốt lõi (auth, prisma, gemini, rate-limit, url-security, story-ai-enricher...)
-│   ├── services/             # Lớp nghiệp vụ (CrawlJobManager, MangaTranslationService, PuppeteerService...)
-│   └── controllers/          # Bộ điều khiển truy vấn truyện/chương
-├── ai-service/               # Python FastAPI AI Microservice (port 8001)
-│   ├── main.py               # API Gateway nội bộ (bảo vệ bằng X-Internal-API-Key)
-│   ├── crawler_engine.py     # Động cơ cào HTTP/2 + Trafilatura + 4-Layer pHash Banner Filter + Playwright
-│   ├── pipeline.py           # Luồng xử lý 1 trang & Contact-Sheet Batch
-│   ├── manga_onnx_detector.py# Dual-ONNX Detector (Multi-Scale Overlap Tiling + WBF)
-│   ├── inpainter.py          # Pole of Inaccessibility + 2px Alpha-Feathered LaMa Inpainter
-│   ├── translator.py         # Multi-Key Gemini Vision Contact-Sheet Translator
-│   ├── typesetter.py         # Bộ vẽ chữ đa ngôn ngữ chống lỗi font (Zero-Tofu)
-│   ├── tts_engine.py         # Audio TTS đa tầng (Kokoro-VI / Piper / Edge-TTS)
-│   └── key_router.py         # Bộ định tuyến xoay vòng chéo đa API Key & Cooldown
-├── docs/                     # Tài liệu kỹ thuật hệ thống (TECHNICAL_DOCUMENTATION.md)
-├── prisma/                   # Prisma Schema & Seed dữ liệu mẫu (seed.js)
-├── database/                 # Các script SQL khởi tạo CSDL SQL Server
-├── scripts/                  # Công cụ quản trị & bảo trì phân tầng
-│   ├── db/                   # Script CLI quản trị DB (elevate, seed, seed-accounts, wipe-data)
-│   ├── maintenance/          # Dọn dẹp cache tự động V16 (cleanup-cache.js)
-│   └── windows/              # Script .bat phụ (backup_db, fix_admin, open_database, run, run_ai_service...)
-├── .env.example              # File mẫu cấu hình biến môi trường
-├── start_production.bat      # Khởi động đồng bộ Web (:3000) & AI Service (:8001)
-└── setup_cloudflare_tunnel.bat # Triển khai tên miền Online qua Cloudflare Tunnel
+│   ├── app/                  # Next.js App Router (74 Pages & API Routes: /create, /studio, /guide, /my-works, /read, /admin...)
+│   ├── components/           # UI dùng chung (Header, AudioPlayer, studio/*, guide/*, translate/*)
+│   ├── views/                # Màn hình chính (HomeView, CreateHubView, MyWorksView, ChapterReadView, MangaStudioView...)
+│   ├── lib/                  # Lõi nghiệp vụ (studio/*, guide/*, auth, prisma, gemini, rate-limit, url-security...)
+│   ├── services/             # Dịch vụ nền (SlidingPrefetchManager, MangaTranslationService, CrawlJobManager...)
+│   ├── hooks/                # Custom hooks (useCanvasHistory, useCastSelection, usePlaybackController, useReadingProgressSync)
+│   └── __tests__/            # 57 tệp kiểm thử Vitest (374 ca kiểm thử)
+├── ai-service/               # Python FastAPI AI Microservice (cổng :8001 — OCR, LaMa, Translation, Kokoro-VI TTS)
+├── docs/                     # Kế hoạch V38–V40 & hồ sơ bằng chứng kiểm thử (docs/qa/v40/)
+├── prisma/                   # Prisma Schema (27 mô hình) & seed.js
+├── public/guide/v40/         # 10 ảnh minh họa hướng dẫn sạch cho Lumina Guide
+├── scripts/                  # Bộ script QA E2E (scripts/qa/), bảo trì & điều khiển Windows (scripts/windows/)
+├── launchers/                # Trình khởi chạy & giám sát dịch vụ nền
+├── start_production.bat      # Khởi động đồng bộ toàn hệ thống + mở bảng trạng thái
+├── status_production.bat     # Xem trực tiếp trạng thái 7 thành phần & nhiệt độ/VRAM GPU
+├── stop_production.bat       # Tắt sạch toàn bộ dịch vụ & giải phóng VRAM về 0%
+└── setup_cloudflare_tunnel.bat # Mở truy cập Internet qua Cloudflare Tunnel
 ```
 
 ---
@@ -102,9 +97,9 @@
 ## 🚀 Hướng dẫn Cài đặt & Chạy Chương trình
 
 ### Yêu cầu môi trường
-- **Node.js** >= 20.x và **npm**
-- **Python** 3.12 (khuyến nghị GPU NVIDIA có CUDA 12 cho AI Service; máy không có GPU vẫn chạy được ở chế độ CPU)
-- **Microsoft SQL Server** (bật TCP/IP cổng `1433` trong SQL Server Configuration Manager)
+- **Node.js** `>= 20.x` và **npm**
+- **Python 3.12** (khuyến nghị GPU NVIDIA CUDA 12 cho AI Service & Comic Renderer; vẫn chạy được chế độ đọc/quản lý/Guide khi tắt AI)
+- **Microsoft SQL Server** (bật TCP/IP cổng `1433`)
 
 ### Bước 1: Clone kho mã nguồn & cài đặt thư viện Web
 ```bash
@@ -114,25 +109,18 @@ npm install
 ```
 
 ### Bước 2: Cấu hình biến môi trường (`.env`)
-Sao chép file mẫu `.env.example` thành `.env` và điền thông tin kết nối SQL Server + API Key của bạn:
 ```bash
 copy .env.example .env
 ```
-Các biến quan trọng trong `.env`:
-- `DATABASE_URL`: Chuỗi kết nối SQL Server (`LuminaNovel`).
-- `NEXTAUTH_SECRET` & `AI_SERVICE_SECRET`: Chuỗi bí mật ngẫu nhiên (tối thiểu 32 ký tự).
-- `GEMINI_API_KEYS`: Danh sách Gemini API Key (ngăn cách bởi dấu phẩy để xoay vòng chia tải).
-- `AI_SERVICE_URL="http://127.0.0.1:8001"`
+Điền chuỗi kết nối SQL Server (`DATABASE_URL`), khóa bí mật (`NEXTAUTH_SECRET`, `AI_SERVICE_SECRET`) và khóa API (`GEMINI_API_KEYS` / `GROQ_API_KEYS` nếu dùng tầng Cloud dự phòng).
 
 ### Bước 3: Khởi tạo Cơ sở dữ liệu & Dữ liệu mẫu
 ```bash
-# 1. Tạo bảng theo Prisma Schema (hoặc chạy các script SQL trong thư mục database/)
 npx prisma generate
 npx prisma db push
-
-# 2. Nạp dữ liệu mẫu (tài khoản Admin/Reader, truyện chữ, truyện tranh & từ điển mẫu)
-node prisma/seed.js
+SEED_ADMIN_PASSWORD=<mat_khau_manh> SEED_USER_PASSWORD=<mat_khau_manh> node prisma/seed.js
 ```
+*(Không lưu mật khẩu môi trường chạy thật trong tài liệu công khai.)*
 
 ### Bước 4: Cài đặt Python AI Microservice (`ai-service/`)
 ```bash
@@ -140,23 +128,18 @@ cd ai-service
 python -m venv venv
 .\venv\Scripts\activate
 pip install -r requirements.txt
-# Tùy chọn: nếu máy có GPU NVIDIA CUDA 12, cài thêm onnxruntime-gpu để tăng tốc 10x
 cd ..
 ```
-*(Ghi chú: Thư mục `ai-service/models/` chứa các trọng số `.onnx` dung lượng >100 MB không lưu trực tiếp trên GitHub — chạy các script `download_*.py` trong `ai-service/` để tự động tải model về máy trước khi chạy.)*
+*(Trọng số `.onnx` dung lượng lớn trong `ai-service/models/` không lưu trên GitHub — chạy các script cài đặt model trong `ai-service/` trước khi chạy lần đầu.)*
 
-### Bước 5: Chạy Hệ thống
-- **Chế độ Production (khuyến nghị — khởi động song song Web `:3000` & AI `:8001`):**
+### Bước 5: Chạy & Quản lý Hệ thống
+- **Chạy bản Production đầy đủ (1 nút):**
   ```bash
   npm run build
   start_production.bat
   ```
-- **Chế độ Development:**
-  ```bash
-  # Terminal 1 — AI Service
-  scripts\windows\run_ai_service.bat
+- **Xem bảng trạng thái toàn hệ thống & GPU:** chạy `status_production.bat`
+- **Tắt sạch toàn bộ dịch vụ & giải phóng VRAM:** chạy `stop_production.bat`
+- **Chế độ Development:** chạy `scripts\windows\run_ai_service.bat` ở Terminal 1 và `npm run dev` ở Terminal 2.
 
-  # Terminal 2 — Next.js Web
-  npm run dev
-  ```
-Mở trình duyệt tại **http://localhost:3000** (hoặc chạy `setup_cloudflare_tunnel.bat` để mở truy cập Internet).
+Mở trình duyệt tại **http://localhost:3000** (hoặc **http://localhost:3000/guide** để xem Trung tâm Hướng dẫn Lumina Guide).
