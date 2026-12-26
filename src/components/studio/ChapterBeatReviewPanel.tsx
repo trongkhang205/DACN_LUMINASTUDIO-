@@ -485,8 +485,22 @@ export function ChapterBeatReviewPanel(props: Props) {
   function update(i: number, patch: Partial<BeatScene>) {
     if (!sheet) return;
     const scenes = sheet.scenes.map((s, j) => {
-      if (j === i) return { ...s, ...patch };
-      if (j === i + 1 && patch.pageEnd !== undefined) return { ...s, pageStart: patch.pageEnd + 1 };
+      if (j === i) {
+        const next = { ...s, ...patch };
+        if (next.heroSplashPage !== null && (next.heroSplashPage < next.pageStart || next.heroSplashPage > next.pageEnd)) {
+          next.heroSplashPage = Math.max(next.pageStart, Math.min(next.pageEnd, next.heroSplashPage));
+        }
+        return next;
+      }
+      if (j === i + 1 && patch.pageEnd !== undefined) {
+        const nextStart = patch.pageEnd + 1;
+        const nextEnd = Math.max(nextStart, s.pageEnd);
+        const clampedHero =
+          s.heroSplashPage !== null && (s.heroSplashPage < nextStart || s.heroSplashPage > nextEnd)
+            ? nextStart
+            : s.heroSplashPage;
+        return { ...s, pageStart: nextStart, pageEnd: nextEnd, heroSplashPage: clampedHero };
+      }
       return s;
     });
     const pagePlan = buildPlan(format, { ...sheet, scenes }, sheet.pagePlan);
@@ -1056,7 +1070,25 @@ export function ChapterBeatReviewPanel(props: Props) {
             </fieldset>
           ))}
           {!validSheet && (
-            <p role="alert">Kiểm tra tên nhân vật, nội dung, phạm vi trang và trang cao trào của mỗi cảnh.</p>
+            <p role="alert" className="font-semibold text-amber-700 dark:text-amber-300">
+              {(() => {
+                const bad = sheet?.scenes.find(
+                  (sc) =>
+                    sc.heroSplashPage !== null &&
+                    (sc.heroSplashPage < sc.pageStart || sc.heroSplashPage > sc.pageEnd)
+                );
+                if (bad) {
+                  return `Cảnh ${bad.sceneIndex}: Trang cao trào (${bad.heroSplashPage}) phải nằm trong khoảng Trang ${bad.pageStart}–${bad.pageEnd} (hoặc để trống).`;
+                }
+                const emptyText = sheet?.scenes.find(
+                  (sc) => !sc.sceneTitleVi.trim() || !sc.summaryVi.trim() || !/[a-zA-Z]{3}/.test(sc.locationAnchorEn)
+                );
+                if (emptyText) {
+                  return `Cảnh ${emptyText.sceneIndex}: Vui lòng điền đủ tiêu đề, tóm tắt và khóa bối cảnh tiếng Anh.`;
+                }
+                return "Kiểm tra tên nhân vật, nội dung, phạm vi trang và trang cao trào của mỗi cảnh.";
+              })()}
+            </p>
           )}
           <label className="flex items-center gap-2 font-bold">
             <input

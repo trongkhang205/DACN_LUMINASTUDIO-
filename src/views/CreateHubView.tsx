@@ -4,6 +4,7 @@ import { ChapterProductionQueueBar } from "@/components/studio/ChapterProduction
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { hasUnsavedPages } from "@/lib/studio/editor-chapter";
 import { canvasDraftKey } from "@/lib/studio/canvas-quality";
 import { useSession } from "next-auth/react";
 import {
@@ -295,12 +296,18 @@ export function CreateHubView() {
       pageResults: pages,
     };
     try {
+      const key=canvasDraftKey((session?.user as {id?:string})?.id);
+      const draft=sessionStorage.getItem(key) || localStorage.getItem(key);
+      if(draft && hasUnsavedPages(JSON.parse(draft)) && !window.confirm("Bàn biên tập có trang chưa lưu. Thay bản nháp bằng trang vừa ghép? Nếu hủy, trang vừa lưu vẫn nằm trong Kho.")) return;
       const serialized = JSON.stringify(jobPayload);
-      sessionStorage.setItem(canvasDraftKey((session?.user as {id?:string})?.id), serialized);
-      localStorage.setItem(canvasDraftKey((session?.user as {id?:string})?.id), serialized);
-      sessionStorage.setItem(canvasDraftKey((session?.user as {id?:string})?.id)+":title", title);
+      sessionStorage.setItem(key, serialized);
+      try {
+        localStorage.setItem(key, serialized);
+        sessionStorage.setItem(key+":title", title);
+      } catch { toast.info("Đã mở trong tab này. Trình duyệt không đủ chỗ lưu bản nháp dài hạn."); }
     } catch {
-      // ignore
+      toast.error("Không mở được bản nháp. Hãy mở trang đã lưu từ Kho của tôi.");
+      return;
     }
     router.push("/studio");
   };

@@ -79,6 +79,7 @@ export function StudioDubbingPlayer({
   const cacheRef = useRef<Map<string, SynthesizedAudioEntry>>(new Map());
   const inFlightRef = useRef<Map<string, Promise<SynthesizedAudioEntry | null>>>(new Map());
   const playSessionRef = useRef(0);
+  const requests = useRef(new AbortController());
   const mountedRef = useRef(true);
 
   const voiceStorageKey = useMemo(
@@ -147,6 +148,9 @@ export function StudioDubbingPlayer({
 
   const stopPlayback = useCallback(() => {
     playSessionRef.current += 1;
+    requests.current.abort();
+    requests.current = new AbortController();
+    inFlightRef.current.clear();
     if (pauseTimerRef.current) {
       clearTimeout(pauseTimerRef.current);
       pauseTimerRef.current = null;
@@ -233,9 +237,11 @@ export function StudioDubbingPlayer({
       const pending = inFlightRef.current.get(cacheKey);
       if (pending) return pending;
 
+      const controller=requests.current;
       const reqPromise = (async (): Promise<SynthesizedAudioEntry | null> => {
         try {
           const res = await fetch("/api/studio/dubbing", {
+            signal: AbortSignal.any([controller.signal,AbortSignal.timeout(40_000)]),
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -272,7 +278,7 @@ export function StudioDubbingPlayer({
         } catch {
           return null;
         } finally {
-          inFlightRef.current.delete(cacheKey);
+          if(requests.current===controller) inFlightRef.current.delete(cacheKey);
         }
       })();
 
@@ -316,24 +322,21 @@ export function StudioDubbingPlayer({
       setErrorMsg(null);
       onActiveSectionChange?.(line.sectionIndex);
 
-      // Tự động prefetch trước câu tiếp theo để chuyển vai mượt không trễ!
-      const nextLine = lines[idx + 1];
-      if (nextLine) {
-        void fetchAudioForLine(nextLine, targetSpeed, targetEngine);
-      }
-
       const entry = await fetchAudioForLine(line, targetSpeed, targetEngine);
       if (!mountedRef.current || playSessionRef.current !== sessionId) return;
       setIsLoadingLine(false);
 
       if (!entry) {
-        const msg = "Không kết nối được dịch vụ giọng đọc (:8001).";
+        const msg = "Chưa nhận được âm thanh. Nhấn phát để thử lại câu này.";
         setErrorMsg(msg);
         setPlaybackLedger((prev) => markDubbingSegmentFailed(prev, line.id, msg));
         setIsPlaying(false);
         return;
       }
 
+      // Kokoro serializes inference. Only prefetch once the active line is ready.
+      const nextLine = lines[idx + 1];
+      if (nextLine) void fetchAudioForLine(nextLine, targetSpeed, targetEngine);
       setLastProvider(
         entry.provider.startsWith("kokoro:")
           ? "Kokoro-VI Offline"
@@ -496,7 +499,7 @@ export function StudioDubbingPlayer({
             )}
             <span>
               {isLoadingLine
-                ? "Đang tổng hợp..."
+                ? "Đang tạo giọng · Dừng"
                 : isPlaying
                   ? "Tạm dừng"
                   : mode === "comic"

@@ -774,11 +774,14 @@ export default function ChapterReadView({
         if (lines?.length) context = lines.join(" | ");
       }
     };
-    // One batch at a time. The first two visible pages have priority.
+    // Show the visible page without waiting for the rest of a batch.
+    let firstBatch=true;
+    let interruption:ReaderMangaPage["interruption"];
     while (indices.length && current()) {
       const prior = activeScan?.lang === targetLang ? activeScan.pages : undefined;
       const before = prior?.[indices[0]]?.context ?? context;
-      const limit = indices.length === mangaImages.length ? 2 : 4;
+      const limit = firstBatch ? 1 : 4;
+      firstBatch=false;
       const batch = [indices.shift()!];
       // Restyling and retries must preserve the original per-page translation context.
       while (indices.length && batch.length < limit && (prior?.[indices[0]]?.context ?? context) === before) {
@@ -786,11 +789,16 @@ export default function ChapterReadView({
       }
       await scan(batch,before);
       if (!current()) return;
+      interruption=pages[batch[0]]?.interruption;
+      if(interruption) break;
       const missing = batch.filter(i => pages[i]?.status === "FAILED");
       if (missing.length && retryPage === undefined && navigator.onLine) {
         await new Promise(resolve => setTimeout(resolve,1200));
         if (!current()) return;
         await scan(missing,before);
+        if(!current()) return;
+        interruption=pages[missing[0]]?.interruption;
+        if(interruption) break;
       }
     }
     if (!current()) return;
@@ -798,6 +806,11 @@ export default function ChapterReadView({
     setIsAutoTranslatingManga(false);
     setTranslatingPageIndices([]);
     const done = Object.values(pages).filter(p => p.url).length;
+    if(interruption){
+      const reason={timeout:"Quá thời gian dịch",offline:"Mất kết nối",limited:"Đã chạm giới hạn yêu cầu",service:"Dịch vụ chưa phản hồi đúng"}[interruption];
+      toast.warning(reason+". Đã giữ "+done+"/"+mangaImages.length+" trang. Bấm dịch tiếp để thử lại.");
+      return;
+    }
     if (done === mangaImages.length) {
       toast.success(`Đã xử lý ${done}/${mangaImages.length} trang. Hãy đối chiếu chữ và số với bản gốc.`);
     } else if (retryPage !== undefined && pages[retryPage]?.url) {
@@ -1718,7 +1731,7 @@ export default function ChapterReadView({
               onClick={() =>
                 isAutoTranslatingManga
                   ? handleStopAutoTranslateManga()
-                  : handleStartAutoTranslateManga()
+                  : handleStartAutoTranslateManga(undefined,false,undefined,Boolean(activeScan && autoProgress.done<autoProgress.total))
               }
               className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 rounded-xl font-black text-[11px] sm:text-xs uppercase tracking-wide sm:tracking-wider transition-all border shadow-sm active:scale-95 cursor-pointer ${
                 isAutoTranslatingManga
@@ -1745,8 +1758,10 @@ export default function ChapterReadView({
               ) : (
                 <>
                   <Languages size={14} />
-                  <span className="hidden sm:inline">Tự động dịch</span>
-                  <span className="sm:hidden">Dịch AI</span>
+                  {activeScan && autoProgress.done < autoProgress.total ? <span>Dịch tiếp</span> : <>
+                    <span className="hidden sm:inline">Tự động dịch</span>
+                    <span className="sm:hidden">Dịch AI</span>
+                  </>}
                 </>
               )}
             </button>

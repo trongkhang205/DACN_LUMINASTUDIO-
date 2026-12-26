@@ -231,6 +231,21 @@ export function NovelToComicPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProject?.id,targetComicChapterId]);
   const projectComicChapters = activeProject?.comicChapters || [];
+  const selectedComicChapter = projectComicChapters.find(ch=>ch.id===targetComicChapterId);
+  const savedPage = activeProject?.pages.find(pg=>pg.id===savedPageId);
+  const saveBookTitle = activeProject?.title || comicTitle.trim() || "Bộ Truyện Tranh AI";
+  const saveChapterLabel = selectedComicChapter
+    ? "Chương "+selectedComicChapter.chapterNumber+" · "+selectedComicChapter.title
+    : targetComicChapterId ? "Hãy chọn lại chương" : "Chương "+(episodeNumber || 1)+" (tạo khi lưu)";
+  const saveTarget = saveBookTitle+" › "+saveChapterLabel;
+  const resetPageTarget = () => {
+    setSavedPageId(null);
+    savedVersion.current = undefined;
+    setComposedUrl(null);
+    setRawComposedUrl(null);
+    setComposedBounds([]);
+    setHasPreviousSnapshot(false);
+  };
 
   // Tự động chọn đúng Chap nếu vừa bấm "Vẽ tiếp Chap này" từ /my-works hoặc mặc định Chap mới nhất của bộ truyện
   useEffect(() => {
@@ -286,6 +301,7 @@ export function NovelToComicPanel({
       const data = await res.json();
       if (currentTarget.current.project!==activeProject.id || currentTarget.current.chapter!==targetComicChapterId) return;
       if (res.ok && data.success && data.chapter?.id) {
+        resetPageTarget();
         setTargetComicChapterId(data.chapter.id);
         setEpisodeNumber(nextNum);
         await onProjectsChanged();
@@ -1485,7 +1501,8 @@ export function NovelToComicPanel({
       setRawComposedUrl(data.rawComposedUrl || data.composedImageUrl);
       setComposedBounds(data.panelBounds || []);
       await onProjectsChanged();
-      toast.success("Đã ghép khung, in bong bóng thoại & tự động lưu vào Kho!");
+      const storedChapterLabel = selectedComicChapter ? saveChapterLabel : "Chương "+(data.page?.chapterNumber ?? episodeNumber ?? 1);
+      toast.success("Đã lưu vào Kho · "+saveBookTitle+" › "+storedChapterLabel+" › Trang "+data.page.pageNumber);
 
       if (openCanvasAfter) {
         pushToCanvasEditor(
@@ -1494,6 +1511,10 @@ export function NovelToComicPanel({
           targetPanels,
           {
             studioPageId: returnedPageId || undefined,
+            studioPageNumber: data.page.pageNumber,
+            studioChapterId: returnedChapterId,
+            studioChapterLabel: storedChapterLabel,
+            existingBubbles: data.canvasBubbles,
             studioProjectId: projectId,
             finalComposedUrl: data.composedImageUrl,
           }
@@ -1519,6 +1540,7 @@ export function NovelToComicPanel({
       toast.error("Không thể khởi tạo bộ truyện.");
       return;
     }
+    if(savedPageId && !window.confirm("Cập nhật "+saveTarget+" › Trang "+(savedPage?.pageNumber ?? "đã lưu")+"? Bản mới sẽ thay bản hiện tại trong Kho.")) return;
     await composeAndSavePageInternal(projectId, comicTitle, panels, openCanvasAfter);
   };
 
@@ -1529,6 +1551,9 @@ export function NovelToComicPanel({
     meta?: {
       studioPageId?: string;
       studioPageVersion?: string;
+      studioPageNumber?: number;
+      studioChapterId?: string;
+      studioChapterLabel?: string;
       studioProjectId?: string;
       finalComposedUrl?: string | null;
       existingBubbles?: TextBubble[] | null;
@@ -1541,7 +1566,14 @@ export function NovelToComicPanel({
         : mapPanelsToCanvasBubbles(rendered, bounds);
 
     const jobKey = meta?.studioProjectId ? `job_comic_${meta.studioProjectId}` : `job_comic_${Date.now()}`;
+    const chapterMeta = {
+      studioProjectTitle: saveBookTitle,
+      studioChapterId: meta?.studioChapterId ?? (targetComicChapterId || undefined),
+      studioChapterLabel: meta?.studioChapterLabel || saveChapterLabel,
+    };
     const composedPage: MangaPageResultData = {
+      ...chapterMeta,
+      studioPageNumber: meta?.studioPageNumber ?? savedPage?.pageNumber,
       id: meta?.studioPageId ? `comic_saved_${meta.studioPageId}` : `comic_composed_${Date.now()}`,
       jobId: jobKey,
       studioPageVersion: meta?.studioPageVersion ?? savedVersion.current,
@@ -1557,6 +1589,7 @@ export function NovelToComicPanel({
     };
 
     const singlePanelPages: MangaPageResultData[] = rendered.map((p, idx) => ({
+      ...chapterMeta,
       id: `comic_panel_${Date.now()}_${idx}`,
       jobId: jobKey,
       studioProjectId: meta?.studioProjectId || activeProject?.id || undefined,
@@ -1583,7 +1616,7 @@ export function NovelToComicPanel({
         tail: b.tail || (b.shape === "caption" || b.shape === "sfx" ? "none" : "bottom-left"),
         speaker: b.speaker,
       })),
-      isDirty: true,
+      isDirty: false,
       status: "COMPLETED",
     }));
 
@@ -1628,6 +1661,9 @@ export function NovelToComicPanel({
       if (openCanvasImmediately && cleanBg) {
         pushToCanvasEditor(cleanBg, bounds, safePanels, {
           studioPageId: page.id,
+          studioPageNumber: page.pageNumber,
+          studioChapterId: page.chapterId ?? undefined,
+          studioChapterLabel: page.chapterId ? "Chương "+(projectComicChapters.find(c=>c.id===page.chapterId)?.chapterNumber ?? page.chapterNumber ?? "cũ") : "Trang chưa phân chương",
           studioProjectId: activeProject?.id,
           finalComposedUrl: page.composedImageUrl,
           existingBubbles: payload.canvasBubbles,
@@ -2036,12 +2072,14 @@ export function NovelToComicPanel({
                   Chap đang sáng tác:
                 </span>
                 <select
+                  aria-label="Chương truyện tranh đích"
+                  disabled={composing || renderingAll}
                   value={targetComicChapterId}
                   onChange={(e) => {
                     const id = e.target.value;
+                    if (savedPageId && !window.confirm("Đổi chương sẽ giữ nguyên trang đã lưu. Nếu lưu tiếp, các khung hiện tại sẽ được ghép vào chương mới. Tiếp tục?")) return;
                     setTargetComicChapterId(id);
-                    setSavedPageId(null);
-                    savedVersion.current = undefined;
+                    resetPageTarget();
                     setContinuityLedger(null);
                     const ch = projectComicChapters.find((c) => c.id === id);
                     if (ch) {
@@ -2721,7 +2759,7 @@ export function NovelToComicPanel({
                   )}
                 </h2>
                 <p className={`text-xs ${isDark ? "text-slate-400" : "text-[#6B2D50]"}`}>
-                  Chỉnh tự do lời thoại hoặc bấm vẽ lại riêng từng ô (~10–14s), rồi bấm {savedPageId ? "Cập nhật lại trang này" : "Lưu trang vào Bộ truyện"}.
+                  Chỉnh tự do lời thoại hoặc bấm vẽ lại riêng từng ô (~10–14s), rồi bấm {savedPageId ? "Cập nhật trang trong Kho" : "Lưu trang vào Kho"}.
                   {scriptModelUsed && (
                     <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-pink-500/15 text-[#E91E8C]">
                       Biên kịch: {scriptModelUsed}
@@ -3164,6 +3202,12 @@ export function NovelToComicPanel({
                 ))}
               </div>
 
+              <div role="status" className="rounded-xl border border-pink-400/50 p-3 text-xs leading-5">
+                <p className="font-bold">Lưu vào Kho · {saveTarget}</p>
+                <p>{savedPageId ? "Cập nhật trang "+(savedPage?.pageNumber ?? "đã chọn") : "Ghép các khung đã vẽ thành một trang"}.
+                  {" "}Cả hai nút đều lưu vào Kho. Chọn “Lưu và biên tập” để chỉnh lời thoại ngay sau khi lưu.</p>
+                <p>Tải ảnh chỉ lưu tệp về máy. Bản nháp trên trình duyệt chưa đồng bộ vào Kho.</p>
+              </div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
@@ -3172,7 +3216,7 @@ export function NovelToComicPanel({
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-extrabold bg-[#E91E8C] hover:bg-[#d1177c] text-white shadow-md disabled:opacity-50 cursor-pointer"
                 >
                   {composing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paintbrush className="w-4 h-4" />}
-                  {composing ? "Đang ghép trang..." : "Ghép Trang & Mở Canvas Chỉnh Bóng Thoại"}
+                  {composing ? "Đang lưu vào Kho…" : "Lưu và biên tập"}
                 </button>
 
                 <button
@@ -3186,7 +3230,7 @@ export function NovelToComicPanel({
                   }`}
                 >
                   <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                  {savedPageId ? "Cập nhật lại trang này" : "Lưu trang vào Bộ truyện"}
+                  {savedPageId ? "Cập nhật trang trong Kho" : "Lưu trang vào Kho"}
                 </button>
 
                 {clientCaps?.canCanvasCompose && (
@@ -3275,7 +3319,7 @@ export function NovelToComicPanel({
                   Thư Viện Trang Truyện Đã Lưu ({activeProject.pages.length} trang)
                 </h2>
                 <p className={`text-xs mt-0.5 ${isDark ? "text-slate-400" : "text-[#6B2D50]"}`}>
-                  Mọi trang bạn đã vẽ được tự động lưu an toàn vào cơ sở dữ liệu — bấm để mở lại chỉnh sửa hoặc đưa thẳng sang Canvas.
+                  Các trang dưới đây đã lưu vào Kho. Mở lại để sửa khung tranh hoặc biên tập lời thoại.
                 </p>
               </div>
             </div>
@@ -3295,7 +3339,7 @@ export function NovelToComicPanel({
                   </div>
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <p className={`text-xs font-extrabold truncate ${isDark ? "text-white" : "text-[#1A0A14]"}`}>
-                      #{pg.pageNumber} • {pg.title}
+                      {pg.chapterId ? "Chương "+(projectComicChapters.find(c=>c.id===pg.chapterId)?.chapterNumber ?? pg.chapterNumber ?? "cũ") : "Chưa phân chương"} · Trang {pg.pageNumber} • {pg.title}
                     </p>
                     <p className={`text-[10px] ${isDark ? "text-slate-400" : "text-[#9D5E7B]"}`}>
                       Bố cục: {pg.layoutTemplate}

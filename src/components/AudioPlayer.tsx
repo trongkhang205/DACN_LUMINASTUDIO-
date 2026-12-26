@@ -263,6 +263,7 @@ export function AudioPlayer({
   const hotSwappingRef = useRef(false);
   const hotSwapDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeLoadSigRef = useRef<string>("");
+  const retryChunkRef = useRef<{key:string; index:number} | null>(null);
   const handlePlayRef = useRef<(opts?: { hotSwapFromChunk?: number }) => Promise<void>>(async () => {});
   const blobUrlRef = useRef<string | null>(null);
   const preloadedChunk0Ref = useRef<{ key: string; chunk: any; blobUrl: string } | null>(null);
@@ -531,15 +532,12 @@ export function AudioPlayer({
     };
   }, [chapterId, voice, activeVoiceOption.gender, engine, emotionMode, multiVoice, language, content, isTranslating, isPlaying, isLoading, currentPrewarmKey]);
 
-  // ── Smart Bounded Preload (V15): Trong lúc đang nghe giọng mặc định, tải ngầm Chunk 0 của 2 giọng thay thế gần nhất
-  //    (nối tiếp nhau, 0 nghẽn CPU, tự Abort nếu user spam đổi cài đặt!) để mở Cài đặt đổi giọng phát liền < 50ms! ──
+  // Kokoro has one inference slot. Reserve it for the selected voice and its next chunk.
   useEffect(() => {
-    if (!isPlaying || isTranslating || !chapterId || !content || content.trim().length < 20) return;
+    if (useKokoroViVoices || !isPlaying || isTranslating || !chapterId || !content || content.trim().length < 20) return;
     let cancelled = false;
     const ac = new AbortController();
-    const altCandidates = useKokoroViVoices
-      ? KOKORO_VI_VOICE_OPTIONS.filter((v) => v.id !== voice).slice(0, 2).map((v) => ({ id: v.id, gender: v.gender }))
-      : [gender === "male" ? voicePair.female : voicePair.male];
+    const altCandidates = [gender === "male" ? voicePair.female : voicePair.male];
 
     const timer = setTimeout(async () => {
       for (const alt of altCandidates) {
@@ -1004,10 +1002,11 @@ export function AudioPlayer({
 
   // ── Fetch audio và phát (hỗ trợ cả phát mới lẫn đổi giọng liền mạch giữa chương!) ──
   const handlePlay = async (opts?: { hotSwapFromChunk?: number }) => {
+    const retry=retryChunkRef.current;
     const hotSwapChunk =
       typeof opts?.hotSwapFromChunk === "number" && opts.hotSwapFromChunk >= 0
         ? opts.hotSwapFromChunk
-        : -1;
+        : retry?.key===currentPrewarmKey ? retry.index : -1;
     const isHotSwap = hotSwapChunk >= 0;
     const loadSig = `${chapterId}|${voice}|${engine}|${emotionMode}|${language}|${content.length}|${hotSwapChunk}`;
 
@@ -1028,16 +1027,24 @@ export function AudioPlayer({
     // Luôn ngắt hoàn toàn phiên phát / stream cũ trước khi mở phiên mới!
     claimExclusiveAudioStream(GLOBAL_AUDIO_STREAM_SOURCE_ID);
     stopActiveSession(false);
+    retryChunkRef.current=null;
     activeLoadSigRef.current = loadSig;
     const sessionId = playSessionIdRef.current;
 
     let spinnerTimer: ReturnType<typeof setTimeout> | null = null;
     let streamFinished = false;
+    let streamTimer:ReturnType<typeof setTimeout> | undefined;
+    let timedOut=false;
     try {
       setSettingsChanged(false);
 
       const abortController = new AbortController();
       (window as any)._audioAbortController = abortController;
+      const armStreamTimeout=()=>{
+        clearTimeout(streamTimer);
+        streamTimer=setTimeout(()=>{timedOut=true;abortController.abort();},40_000);
+      };
+      abortController.signal.addEventListener("abort",()=>clearTimeout(streamTimer),{once:true});
 
       let accumulatedMetadata: any[] = [];
       const allChunks: any[] = [];
@@ -1075,6 +1082,18 @@ export function AudioPlayer({
         return rawChunk;
       };
 
+      const stopAtMissingChunk = (index:number) => {
+        if (sessionId !== playSessionIdRef.current) return;
+        retryChunkRef.current={key:currentPrewarmKey,index};
+        stopActiveSession(true);
+        setIsLoading(false);
+        setIsPlaying(false);
+        isLoadingRef.current=false;
+        isPlayingRef.current=false;
+        hotSwappingRef.current=false;
+        toast.error("Không phát được đoạn "+(index+1)+". Nhấn phát để thử lại từ đoạn này.");
+      };
+
       const playChunk = async (index: number, startTimeSec: number = 0) => {
         if (sessionId !== playSessionIdRef.current) return;
 
@@ -1089,29 +1108,10 @@ export function AudioPlayer({
         }
         
         if (targetChunk.failed || !targetChunk.audio) {
-           console.warn(`Chunk ${index} failed, advancing cleanly...`);
-           currentPlayingIndex = index;
-           currentPlayingIndexRef.current = index;
-           (window as any)._currentPlayingIndex = index;
-           const nextIndex = index + 1;
-           if (nextIndex >= targetChunk.totalChunks) {
-              setIsLoading(false);
-              setIsPlaying(false);
-              isLoadingRef.current = false;
-              isPlayingRef.current = false;
-              toast.error("Một số đoạn âm thanh không tải được.");
-           } else if (allChunks.some(c => c.chunkIndex === nextIndex)) {
-              playChunk(nextIndex);
-           } else {
-              waitingForChunkIndex = nextIndex;
-              if (!streamFinished) {
-                setIsLoading(true);
-                isLoadingRef.current = true;
-              }
-           }
+           stopAtMissingChunk(index);
            return;
         }
-        
+
         waitingForChunkIndex = -1;
         hotSwappingRef.current = false;
         if (spinnerTimer) {
@@ -1239,21 +1239,7 @@ export function AudioPlayer({
 
         audio.onerror = () => {
           if (sessionId !== playSessionIdRef.current) return;
-          console.warn(`Audio element error on chunk ${index}, advancing...`);
-          const nextIndex = currentPlayingIndex + 1;
-          if (allChunks.some(c => c.chunkIndex === nextIndex)) {
-            playChunk(nextIndex);
-          } else if (nextIndex >= targetChunk.totalChunks || streamFinished) {
-            setIsLoading(false);
-            setIsPlaying(false);
-            isLoadingRef.current = false;
-            isPlayingRef.current = false;
-            toast.error("Lỗi phát đoạn âm thanh, vui lòng bấm Play lại.");
-          } else {
-            waitingForChunkIndex = nextIndex;
-            setIsLoading(true);
-            isLoadingRef.current = true;
-          }
+          stopAtMissingChunk(index);
         };
 
         audio.onended = () => {
@@ -1261,13 +1247,15 @@ export function AudioPlayer({
           const nextIndex = currentPlayingIndex + 1;
           if (allChunks.some(c => c.chunkIndex === nextIndex)) {
             playChunk(nextIndex);
-          } else if (nextIndex >= targetChunk.totalChunks || streamFinished) {
+          } else if (nextIndex >= targetChunk.totalChunks) {
             localStorage.removeItem(`nebula_audio_progress_${chapterId}`);
             setIsLoading(false);
             setIsPlaying(false);
             isLoadingRef.current = false;
             isPlayingRef.current = false;
             onEndedRef.current?.();
+          } else if(streamFinished) {
+            stopAtMissingChunk(nextIndex);
           } else {
             waitingForChunkIndex = nextIndex;
             setIsLoading(true);
@@ -1610,6 +1598,7 @@ export function AudioPlayer({
         }
       } catch {}
 
+      armStreamTimeout();
       const response = await fetch(`/api/translation/audio/${chapterId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1718,6 +1707,7 @@ export function AudioPlayer({
       // Đọc Stream
       let streamBuffer = "";
       while (true) {
+        armStreamTimeout();
         const { done, value } = await reader.read();
         if (sessionId !== playSessionIdRef.current) {
           try { reader.cancel(); } catch {}
@@ -1735,12 +1725,9 @@ export function AudioPlayer({
               localStorage.removeItem(`nebula_audio_progress_${chapterId}`);
               playChunk(allChunks[0].chunkIndex, 0);
            } else if (waitingForChunkIndex !== -1 && !allChunks.some(c => c.chunkIndex === waitingForChunkIndex)) {
-              waitingForChunkIndex = -1;
-              setIsLoading(false);
-              setIsPlaying(false);
-              isLoadingRef.current = false;
-              isPlayingRef.current = false;
-              onEndedRef.current?.();
+              stopAtMissingChunk(waitingForChunkIndex);
+           } else if (currentPlayingIndex===-1 && !allChunks.length) {
+              stopAtMissingChunk(startFromChunk);
            }
            break;
         }
@@ -1764,12 +1751,17 @@ export function AudioPlayer({
 
     } catch (error: any) {
       streamFinished = true;
-      if (error?.name === "AbortError" || sessionId !== playSessionIdRef.current) {
+      if ((!timedOut && error?.name === "AbortError") || sessionId !== playSessionIdRef.current) {
         return;
       }
       console.error("Audio Error:", error);
-      toast.error("Không thể khởi động Engine AI.");
+      if (audioRef.current?.paused !== false) {
+        setIsPlaying(false);
+        isPlayingRef.current=false;
+      }
+      toast.error(timedOut ? "Quá thời gian tải giọng đọc. Nhấn phát để thử lại." : "Không thể tải âm thanh. Hãy thử lại.");
     } finally {
+      clearTimeout(streamTimer);
       if (spinnerTimer) {
         clearTimeout(spinnerTimer);
         spinnerTimer = null;
@@ -1799,7 +1791,7 @@ export function AudioPlayer({
       });
       return;
     }
-    if (isLoading && !isPlaying) {
+    if (isLoading) {
       stopActiveSession(true);
       hotSwappingRef.current = false;
       setIsLoading(false);
@@ -2053,6 +2045,7 @@ export function AudioPlayer({
                   <SkipBack size={18} />
                 </button>
                 <button
+                  data-testid="reader-play"
                   onClick={togglePlay}
                   className={`w-12 h-12 sm:w-13 sm:h-13 rounded-full flex items-center justify-center transition-all shadow-lg active:scale-95 cursor-pointer ${
                     pendingPlayOnTranslate

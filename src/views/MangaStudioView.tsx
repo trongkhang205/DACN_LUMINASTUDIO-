@@ -1,5 +1,7 @@
 "use client";
 
+import { EditorChapterPicker } from "@/components/studio/EditorChapterPicker";
+import { hasUnsavedPages, needsSave } from "@/lib/studio/editor-chapter";
 import NextImage from "next/image";
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useSession } from "next-auth/react";
@@ -104,6 +106,12 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
   const [preview,setPreview]=useState<{src:string;before?:string;warnings:string[];blocked:boolean;page:MangaPageResultData;save:boolean}>();
   const previewDialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{if(preview) previewDialog.current?.showModal();},[preview]);
+  const [picker, setPicker] = useState<{project?:string; chapter?:string}>();
+  useEffect(()=>{
+    if(!embedded || chapterId) return;
+    const project=new URLSearchParams(window.location.search).get("editProject");
+    if(project) setPicker({project});
+  },[embedded,chapterId]);
   const [job, setJob] = useState<MangaTranslationJobData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
@@ -113,6 +121,20 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
   const [isBatchScanning, setIsBatchScanning] = useState<boolean>(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; failed: number } | null>(null);
   const batchAbortRef = useRef<AbortController | null>(null);
+  const pageAbortRef = useRef<AbortController | null>(null);
+  const [scanSeconds,setScanSeconds]=useState(0);
+  const [scanMessage,setScanMessage]=useState("");
+  const [scanError,setScanError]=useState("");
+  useEffect(()=>()=>{
+    pageAbortRef.current?.abort();
+    batchAbortRef.current?.abort();
+  },[]);
+  useEffect(()=>{
+    if(!isScanningCurrentPage && !isBatchScanning) return;
+    const start=Date.now();
+    const interval=setInterval(()=>setScanSeconds(Math.floor((Date.now()-start)/1000)),1000);
+    return ()=>clearInterval(interval);
+  },[isScanningCurrentPage,isBatchScanning]);
   const [isApplyingRender, setIsApplyingRender] = useState<boolean>(false);
   const [rewritingMode, setRewritingMode] = useState<string | null>(null);
   const [undoStack, setUndoStack] = useState<TextBubble[][]>([]);
@@ -511,6 +533,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
   useEffect(() => {
     let scrollTimer: ReturnType<typeof setTimeout> | null = null;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if(document.querySelector("dialog[open]")) return;
       const activeEl = document.activeElement;
       if (
         activeEl &&
@@ -624,7 +647,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
     redoStackRef.current = [];
     setUndoStack([]);
     setRedoStack([]);
-  }, [currentPageIndex]);
+  }, [currentPageIndex, currentPage?.id]);
 
   const handleUndo = useCallback(() => {
     const prevStack = undoStackRef.current;
@@ -746,7 +769,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
     const baseSrc = getSafeImageUrl(page.inpaintedUrl || page.originalUrl);
     if (!baseSrc) return null;
     const bubbles = page.bubbles || [];
-    if (bubbles.length === 0 && page.finalUrl && !page.isDirty) {
+    if (bubbles.length === 0 && page.finalUrl && !page.isDirty && !page.studioPageId) {
       return getSafeImageUrl(page.finalUrl);
     }
     return renderBubblesToDataUrl(baseSrc, bubbles, {
@@ -801,6 +824,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
   // Phím tắt biên tập: Ctrl+Z (Undo), Ctrl+Y / Ctrl+Shift+Z (Redo), Delete (Xóa khung), Ctrl+D (Nhân bản)
   useEffect(() => {
     const onShortcut = (e: KeyboardEvent) => {
+      if(document.querySelector("dialog[open]")) return;
       const activeEl = document.activeElement;
       const isTyping =
         activeEl &&
@@ -983,6 +1007,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
   const translatePageBubblesDirectly = async (
     page: MangaPageResultData,
     pageIdx: number,
+    signal: AbortSignal,
     onlyIds?: string[]
   ): Promise<{ ok: boolean; isComplete: boolean; translatedCount: number; missingCount: number }> => {
     const allBubbles = page.bubbles || [];
@@ -1001,6 +1026,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
     // [V43-G12] Mặc định lấy nguyên văn gốc (originalText) trước để tránh dịch nối cầu sai nghĩa; chỉ dùng translatedText khi chưa có originalText
     const snapshotBubblesJson = JSON.stringify(allBubbles.map((b) => [b.id, b.translatedText]));
     const res = await fetch("/api/studio/translate-bubbles", {
+      signal,
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1020,6 +1046,8 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
       }),
     });
     const data = await res.json();
+    signal.throwIfAborted();
+    if (jobRef.current?.pageResults?.[pageIdx]?.id!==page.id) throw new Error("Trang đã thay đổi.");
     if (!res.ok || (!data.success && !data.partial) || !Array.isArray(data.translations)) {
       toast.error(data.message || "Không thể dịch các bóng thoại sang ngôn ngữ đã chọn.");
       return { ok: false, isComplete: false, translatedCount: 0, missingCount: targetBubbles.length };
@@ -1092,14 +1120,22 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
   };
 
   // Quét OCR hoặc Dịch bóng thoại hiện có của trang đang mở
-  const handleScanAndTranslateCurrentPage = async (forceOcr: boolean = false) => {
-    if (!currentPage || isScanningCurrentPage) return;
+  const handleScanAndTranslateCurrentPage = async (forceOcr = false, onlyIds?:string[]) => {
+    if (!currentPage || pageAbortRef.current || batchAbortRef.current || isScanningCurrentPage || isBatchScanning) return;
+    const direct = !forceOcr && shouldTranslateExistingBubbles(currentPage, jobRef.current);
+    const ac = new AbortController();
+    pageAbortRef.current=ac;
+    const limit = direct ? 65 : 110;
+    const signal = AbortSignal.any([ac.signal,AbortSignal.timeout(limit*1000)]);
+    setScanSeconds(0);
+    setScanError("");
+    setScanMessage((direct ? "Dịch bóng thoại" : "Quét OCR, dịch và dàn chữ")+" · trang "+(currentPageIndex+1));
     setIsScanningCurrentPage(true);
 
     try {
       // Nếu là trang truyện tranh AI sinh ra HOẶC người dùng đã chỉnh sửa/thêm thoại -> Dịch thẳng bóng thoại hiện có!
-      if (!forceOcr && shouldTranslateExistingBubbles(currentPage, jobRef.current)) {
-        const resBubble = await translatePageBubblesDirectly(currentPage, currentPageIndex);
+      if (direct) {
+        const resBubble = await translatePageBubblesDirectly(currentPage, currentPageIndex, signal, onlyIds);
         if (resBubble.ok && resBubble.isComplete) {
           toast.success(
             `Đã dịch đủ ${currentPage.bubbles.length}/${currentPage.bubbles.length} bóng thoại sang ${targetLang.toUpperCase()}!`
@@ -1109,6 +1145,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
       }
 
       const res = await fetch("/api/manga/translate/scan-page", {
+        signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1123,7 +1160,12 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
       });
 
       const data = await res.json();
-      if (data.success && Array.isArray(data.bubbles)) {
+      signal.throwIfAborted();
+      if (jobRef.current?.pageResults?.[currentPageIndex]!==currentPage) {
+        toast.info("Trang đã thay đổi. Đã giữ bản sửa mới nhất.");
+        return;
+      }
+      if (res.ok && data.success && Array.isArray(data.bubbles)) {
         // Cập nhật đồng thời bubbles + ảnh đã tẩy chữ (inpaintedUrl) + ảnh đã chèn chữ hoàn chỉnh (finalUrl)
         setJob((prevJob) => {
           if (!prevJob) return prevJob;
@@ -1164,6 +1206,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
           !shouldTranslateExistingBubbles(nextPage, jobRef.current)
         ) {
           fetch("/api/manga/translate/scan-page", {
+            signal:AbortSignal.timeout(110_000),
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -1179,10 +1222,15 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
       } else {
         toast.error(data.message || "Không thể quét và nhận diện được bóng thoại trên trang này.");
       }
-    } catch (err: any) {
-      console.error("Lỗi quét trang:", err);
-      toast.error("Có lỗi xảy ra khi kết nối máy chủ dịch thuật AI.");
+    } catch {
+      if (ac.signal.aborted) toast.info("Đã dừng dịch. Giữ nguyên trang.");
+      else {
+        const message = signal.aborted ? "Đã chờ "+limit+" giây. Hãy thử lại trang này." : "Mất kết nối dịch vụ dịch. Hãy thử lại.";
+        setScanError(message);
+        toast.error(message);
+      }
     } finally {
+      pageAbortRef.current=null;
       setIsScanningCurrentPage(false);
     }
   };
@@ -1224,6 +1272,10 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
 
       const newPages: MangaPageResultData[] = data.urls.map((url: string, i: number) => ({
         id: `page_upload_${Date.now()}_${i}`,
+        studioProjectId: currentPage?.studioProjectId,
+        studioProjectTitle: currentPage?.studioProjectTitle,
+        studioChapterId: currentPage?.studioChapterId,
+        studioChapterLabel: currentPage?.studioChapterLabel,
         jobId: effectiveJobId,
         pageIndex: 0,
         originalUrl: url,
@@ -1256,6 +1308,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
 
       const newJobData: MangaTranslationJobData = {
         id: effectiveJobId,
+        studioProjectId: job?.studioProjectId,
         chapterId: chapterId || "standalone",
         storyId: job?.storyId || initialStoryId,
         status: job?.status || "PENDING",
@@ -1522,6 +1575,9 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
 
     const ac = new AbortController();
     batchAbortRef.current = ac;
+    setScanError("");
+    setScanMessage("Dịch hàng loạt");
+    setScanSeconds(0);
     setIsBatchScanning(true);
     setBatchProgress({ done: 0, total: targetIndices.length, failed: 0 });
 
@@ -1554,14 +1610,17 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
 
         let pageOk = false;
         try {
-          if (shouldTranslateExistingBubbles(page, jobRef.current)) {
-            const r = await translatePageBubblesDirectly(page, i);
+          const direct=shouldTranslateExistingBubbles(page,jobRef.current);
+          const signal=AbortSignal.any([ac.signal,AbortSignal.timeout(direct ? 65_000 : 110_000)]);
+          setScanMessage((direct ? "Dịch bóng thoại" : "Quét OCR, dịch và dàn chữ")+" · trang "+(i+1)+"/"+pages.length);
+          if (direct) {
+            const r = await translatePageBubblesDirectly(page, i, signal);
             pageOk = r.ok && r.isComplete;
           } else {
             const res = await fetch("/api/manga/translate/scan-page", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              signal: ac.signal,
+              signal,
               body: JSON.stringify({
                 imageUrl: page.originalUrl,
                 sourceLang,
@@ -1572,6 +1631,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
               }),
             });
             const data = await res.json().catch(() => ({}));
+            signal.throwIfAborted();
             if (res.ok && data.success && Array.isArray(data.bubbles)) {
               pageOk = true;
               setJob((prevJob) => {
@@ -1599,7 +1659,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
         } catch (err: any) {
           if (err?.name === "AbortError" || ac.signal.aborted) {
             aborted = true;
-            markPageStatus(i, page.finalUrl ? "COMPLETED" : "PENDING");
+            markPageStatus(i, page.status);
             break;
           }
           console.warn(`[Batch Scan] Page ${i + 1} error:`, err);
@@ -1690,10 +1750,23 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
     setSaveSuccess(false);
 
     // Luôn kết xuất ảnh mới nhất chứa trọn vẹn bong bóng thoại vừa sửa trên Canvas
-    const renderedDataUrl = await handleApplyRenderToPage(true);
+    let renderedDataUrl:string|null;
+    try {
+      const overflow:string[]=[];
+      renderedDataUrl = await buildCurrentRenderedDataUrl(currentPage, overflow);
+      if (overflow.length || !renderedDataUrl || !renderedDataUrl.startsWith("data:image/")) {
+        toast.error(overflow.length ? "Chữ tràn khung. Hãy tăng kích thước bóng hoặc giảm cỡ chữ." : "Chưa có nội dung mới để lưu.");
+        setSaving(false);
+        return;
+      }
+    } catch {
+      toast.error("Không thể ghép trang. Các chỉnh sửa vẫn được giữ trên bàn biên tập.");
+      setSaving(false);
+      return;
+    }
     const latestJob = jobRef.current;
     const latestPage = latestJob?.pageResults?.[currentPageIndex];
-    if (!renderedDataUrl || !latestPage || !latestJob || latestPage.id!==currentPage.id ||
+    if (!renderedDataUrl || !latestPage || !latestJob || latestPage!==currentPage ||
         currentPageIndexRef.current!==currentPageIndex) {
       setSaving(false);
       return;
@@ -1721,6 +1794,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               pageId: inferredPageId,
+              chapterId: latestPage.studioChapterId,
               expectedUpdatedAt: latestPage.studioPageVersion,
               projectId: inferredProjectId,
               title: inferredPageId ? (externalTitle?.trim() || undefined) : (externalTitle || `Trang ${currentPageIndex + 1}`),
@@ -1743,6 +1817,8 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
               updatedPages[currentPageIndex] = {
                 ...updatedPages[currentPageIndex],
                 studioPageVersion: data.page?.updatedAt,
+                studioPageNumber: data.page?.pageNumber ?? latestPage.studioPageNumber,
+                studioChapterId: data.page?.chapterId ?? latestPage.studioChapterId,
                 studioPageId: data.page?.id || inferredPageId,
                 studioProjectId: data.projectId || inferredProjectId,
                 finalUrl: data.composedImageUrl,
@@ -1811,6 +1887,12 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
       });
       const data = await res.json();
       if (data.success || !chapterId) {
+        if (jobRef.current?.pageResults?.[currentPageIndex]===latestPage) {
+          const pages=[...(latestJob.pageResults || [])];
+          pages[currentPageIndex]={...latestPage,finalUrl:renderedDataUrl,isDirty:false,status:"COMPLETED"};
+          jobRef.current={...latestJob,pageResults:pages};
+          setJob(jobRef.current);
+        }
         setSaveSuccess(true);
         toast.success("Đã lưu trang và đồng bộ chữ mới lên hệ thống!");
         setTimeout(() => setSaveSuccess(false), 2500);
@@ -1869,11 +1951,74 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
     }
   };
 
+  const switchingBlocked = loading || saving || restoringSnapshot || uploading || translating ||
+    isApplyingRender || isBatchScanning || isScanningCurrentPage || !!rewritingMode;
+  const openPicker = () => setPicker({project:currentPage?.studioProjectId ?? job?.studioProjectId,chapter:currentPage?.studioChapterId});
+  const closePicker = () => {
+    setPicker(undefined);
+    if(new URLSearchParams(window.location.search).has("editProject")) router.replace("/studio",{scroll:false});
+  };
+  const switchChapter = (next:MangaTranslationJobData,index:number) => {
+    if(switchingBlocked) { toast.info("Hãy chờ thao tác hiện tại kết thúc."); return; }
+    if(hasUnsavedPages(jobRef.current) && !window.confirm("Bàn biên tập có trang chưa lưu vào Kho. Mở chương khác sẽ thay bản nháp hiện tại. Bỏ thay đổi và tiếp tục?")) return;
+    jobRef.current=next;
+    currentPageIndexRef.current=index;
+    setJob(next);
+    setCurrentPageIndex(index);
+    setSelectedBubbleId(null);
+    setPartialMissingByPage({});
+    setBatchProgress(null);
+    setStudioViewMode("clean");
+    setSaveSuccess(false);
+    setSourceLang(next.sourceLang);
+    setTargetLang(next.targetLang);
+    setShowMangaDubbing(false);
+    persistStandaloneJob(next);
+    closePicker();
+  };
+  const destination = [currentPage?.studioProjectTitle,currentPage?.studioChapterLabel,
+    currentPage?.studioPageNumber!=null ? "Trang "+currentPage.studioPageNumber : currentPage?.studioProjectId && !currentPage.studioPageId ? "Trang mới" : ""].filter(Boolean).join("  ›  ");
+  const unsaved = currentPage && needsSave(currentPage);
+  const separatePanel = currentPage?.id.startsWith("comic_panel_") && !currentPage.studioPageId;
+
+  const saveButton = (
+          <button
+            data-testid="canvas-save"
+            onClick={()=>currentPage?.studioPageId ? void inspectPage(true) : void handleSavePage()}
+            disabled={switchingBlocked || !currentPage}
+            className="flex shrink-0 items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-pink-600 hover:bg-pink-500 text-white shadow-lg shadow-pink-900/30 transition-all disabled:opacity-50 cursor-pointer"
+          >
+            {saving ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : saveSuccess ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+            ) : (
+              <Save className="w-4 h-4" />
+            )}
+            {saving ? "Đang lưu…" : separatePanel ? "Lưu khung thành trang mới" : saveSuccess && (!embedded || !unsaved) ? "Đã lưu!" : currentPage?.studioPageId ? "Xem lại & lưu trang" : "Lưu trang"}
+          </button>
+  );
+
   return (
     <div
       className={`flex flex-col ${embedded ? "h-[calc(100dvh-46px)]" : "h-[100dvh]"} select-none overflow-hidden font-sans`}
       style={{ backgroundColor: "var(--bg-page)", color: "var(--text-main)" }}
     >
+      {embedded && !chapterId && <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs sm:px-5" style={{borderColor:"var(--border-default)",backgroundColor:"var(--bg-secondary)"}}>
+        <button type="button" disabled={switchingBlocked} onClick={openPicker} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-pink-400 px-3 py-2 font-bold disabled:opacity-50">
+          <FolderHeart size={15}/>Chọn truyện &amp; chương
+        </button>
+        <span className="min-w-0 flex-1 basis-40 break-words font-semibold">{destination || (currentPage ? "Bàn biên tập" : "Mở một chương đã lưu hoặc tải ảnh lên")}</span>
+        {currentPage && <span role="status" className="font-semibold">{saving ? "Đang lưu vào Kho…" : unsaved ? "Chưa lưu vào Kho" : separatePanel ? "Khung tách từ trang" : "Đã lưu vào Kho"}</span>}
+        {currentPage && saveButton}
+        {picker && <EditorChapterPicker owner={owner} initialProject={picker.project} initialChapter={picker.chapter} close={closePicker} open={switchChapter}/>}
+      </div>}
+      {(isScanningCurrentPage || isBatchScanning) && <div className="flex shrink-0 items-center justify-between gap-2 bg-pink-50 px-3 py-2 text-xs text-pink-950 dark:bg-slate-900 dark:text-white">
+        <span role="status">{scanMessage} · {scanSeconds}s{scanSeconds>=15?" · Đang chờ dịch vụ AI":""}</span>
+        <button type="button" className="shrink-0 rounded-lg border border-pink-400 px-3 py-1.5 font-bold" data-testid="studio-stop-page"
+          onClick={()=>isBatchScanning ? handleStopBatchScan() : pageAbortRef.current?.abort()}>Dừng dịch</button>
+      </div>}
+      {scanError && <div role="alert" className="flex items-center justify-between gap-2 px-3 py-2 text-xs">{scanError}<button type="button" onClick={()=>setScanError("")}>Đóng</button></div>}
       {/* 1. Header Toolbar (gọn 1 hàng, cuộn ngang mượt trên điện thoại, không lặp tiêu đề khi nhúng trong /studio) */}
       <header className="flex items-center justify-between px-3 sm:px-5 py-1.5 sm:py-2 border-b backdrop-blur-md z-30 gap-2 overflow-x-auto shrink-0" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-default)' }}>
         <div className="flex items-center gap-2.5 shrink-0">
@@ -1902,9 +2047,9 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
             <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border whitespace-nowrap ${
               isDark ? "bg-slate-900 border-slate-700 text-slate-300" : "bg-[#FDF2F8] border-pink-200 text-[#6B2D50]"
             }`}>
-              Trang <strong className="text-[#E91E8C]">#{currentPageIndex + 1}</strong>/{job?.totalPages || 0}
+              {currentPage ? (currentPage.studioChapterLabel ? "Trong chương" : "Trang") : "Chưa có trang"} {currentPage && <strong className="text-[#E91E8C]">{currentPageIndex + 1}/{job?.totalPages}</strong>}
             </span>
-            {currentPage?.isDirty && (
+            {!embedded && currentPage?.isDirty && (
               <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 font-semibold text-[10px] whitespace-nowrap">
                 Chưa lưu
               </span>
@@ -2052,6 +2197,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
           {/* NÚT QUÉT & DỊCH TRANG CHÍNH HIỆN TẠI (Tự thông minh: dịch bóng thoại hiện có nếu là truyện tranh AI hoặc vừa sửa thoại; quét OCR nếu là ảnh Manga gốc) */}
           <button
             type="button"
+            data-testid="studio-translate-page"
             onClick={() => handleScanAndTranslateCurrentPage(false)}
             disabled={isScanningCurrentPage || isBatchScanning || !currentPage}
             className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white shadow-md shadow-pink-900/30 transition-all disabled:opacity-50 cursor-pointer"
@@ -2357,27 +2503,13 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
 
           {currentPage && <button type="button" className="px-2 text-xs font-bold" disabled={isApplyingRender}
             data-testid="canvas-preview" onClick={()=>void inspectPage(false)}>Xem thử 360 px</button>}
-          {/* Save Button */}
-          <button
-            data-testid="canvas-save"
-            onClick={()=>currentPage?.studioPageId ? void inspectPage(true) : void handleSavePage()}
-            disabled={saving || !currentPage}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold bg-pink-600 hover:bg-pink-500 text-white shadow-lg shadow-pink-900/30 transition-all disabled:opacity-50 cursor-pointer"
-          >
-            {saving ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : saveSuccess ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-            ) : (
-              <Save className="w-4 h-4" />
-            )}
-            {saveSuccess ? "Đã lưu!" : "Lưu trang"}
-          </button>
+          {(!embedded || chapterId) && saveButton}
         </div>
       </header>
       {preview && <dialog ref={previewDialog} onClose={()=>setPreview(undefined)} aria-label="Đối chiếu trang"
           className="m-auto max-h-[90dvh] w-[min(96vw,800px)] overflow-auto rounded-xl bg-white p-4 text-sm text-slate-900 backdrop:bg-black/60 dark:bg-[#0B0D17] dark:text-white">
-        <h2 className="font-bold">Đối chiếu trang {currentPageIndex+1}</h2>
+        <h2 className="font-bold">{preview.save ? "Xác nhận cập nhật" : "Xem thử"} · {destination || "Trang "+(currentPageIndex+1)}</h2>
+        {preview.save && <p className="my-2">Chỉ thay đổi trang này trong Kho. Các trang khác giữ nguyên.</p>}
         {preview.warnings.map((w,i)=><p role="alert" key={i} className="my-2 text-amber-800 dark:text-amber-300">{w}</p>)}
         <div className="flex flex-wrap justify-center gap-3">
           {preview.before && <figure className="w-full max-w-[360px]"><figcaption>Đã lưu</figcaption>
@@ -2579,7 +2711,10 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
                   )}
                 </div>
                 <div className="w-full mt-1.5 flex items-center justify-between text-[11px]">
-                  <span className={`font-semibold ${isDark ? "text-slate-200" : "text-[#1A0A14]"}`}>Trang {idx + 1}</span>
+                  <span className={`font-semibold ${isDark ? "text-slate-200" : "text-[#1A0A14]"}`}>
+                    {page.id.startsWith("comic_panel_") && !page.studioPageId ? "Khung "+(Number(page.id.split("_").at(-1))+1) : "Trang "+(page.studioPageNumber ?? idx+1)}
+                    {page.isDirty && " · Chưa lưu"}
+                  </span>
                   <span
                     className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
                       page.status === "FAILED"
@@ -2670,7 +2805,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => router.push("/my-works")}
+                  onClick={embedded && !chapterId ? openPicker : () => router.push("/my-works")}
                   className={`p-4 rounded-2xl border transition-all cursor-pointer space-y-2 hover:border-[#E91E8C] ${
                     isDark ? "bg-slate-900 border-slate-800" : "bg-white border-pink-200 shadow-sm"
                   }`}
@@ -2678,7 +2813,7 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
                   <div className="w-10 h-10 rounded-xl bg-emerald-500/12 text-emerald-500 flex items-center justify-center">
                     <FolderHeart className="w-5 h-5" />
                   </div>
-                  <p className="text-xs font-extrabold">2. Mở từ Kho của tôi</p>
+                  <p className="text-xs font-extrabold">2. Chọn truyện và chương</p>
                   <p className="text-[11px] opacity-75">Tiếp tục chỉnh lời thoại, đổi kiểu bóng &amp; lồng tiếng truyện đã vẽ.</p>
                 </button>
                 <button
@@ -2848,18 +2983,8 @@ const CanvasWorkspace: React.FC<MangaStudioViewProps & {owner?:string}> = ({
                   </span>
                   <button
                     type="button"
-                    disabled={isScanningCurrentPage}
-                    onClick={async () => {
-                      setIsScanningCurrentPage(true);
-                      try {
-                        const r = await translatePageBubblesDirectly(currentPage, currentPageIndex, partialMissingByPage[currentPageIndex]);
-                        if (r.ok && r.isComplete) {
-                          toast.success(`Đã dịch bù đủ ${currentPage.bubbles.length}/${currentPage.bubbles.length} bóng (giữ nguyên các bóng cũ).`);
-                        }
-                      } finally {
-                        setIsScanningCurrentPage(false);
-                      }
-                    }}
+                    disabled={isScanningCurrentPage || isBatchScanning}
+                    onClick={()=>void handleScanAndTranslateCurrentPage(false,partialMissingByPage[currentPageIndex])}
                     className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-[11px] shrink-0 cursor-pointer disabled:opacity-50"
                   >
                     Thử lại bóng thiếu

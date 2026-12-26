@@ -4,7 +4,6 @@ import { ChapterProductionQueueBar } from "@/components/studio/ChapterProduction
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { canvasDraftKey } from "@/lib/studio/canvas-quality";
 import { useSession } from "next-auth/react";
 import {
   ArrowLeft,
@@ -36,16 +35,10 @@ import {
   inferProjectWorkType,
 } from "@/lib/studio/work-types";
 import { classifyProjectScale } from "@/lib/studio/chapter-rules";
-import {
-  computeFallbackPanelBounds,
-  mapPanelsToCanvasBubbles,
-  parseStudioPagePayload,
-} from "@/lib/studio/page-payload";
 import { getArtStyleById } from "@/lib/studio/styles";
 import { StudioChapterReaderModal } from "@/components/studio/StudioChapterReaderModal";
 import { ProjectChapterManagerModal } from "@/components/studio/ProjectChapterManagerModal";
 import { GuideTour } from "@/components/guide/GuideTour";
-import { MangaPageResultData, MangaTranslationJobData, TextBubble } from "@/models/mangaStudio";
 
 export function MyWorksView() {
   const router = useRouter();
@@ -182,75 +175,6 @@ export function MyWorksView() {
       // ignore
     }
     router.push(`/create?tab=${tab}`);
-  };
-
-  const handleOpenComicInEditor = (proj: StudioProjectDTO) => {
-    const validPages = proj.pages.filter((pg) => Boolean(pg.composedImageUrl));
-    if (validPages.length === 0) {
-      try {
-        localStorage.setItem("lumina_studio_active_proj_prompt_v2", proj.id);
-      } catch {}
-      router.push("/create?tab=prompt-comic");
-      return;
-    }
-    const canvasPages: MangaPageResultData[] = validPages.map((pg, idx) => {
-      const payload = parseStudioPagePayload(pg.panelsJson);
-      const bounds =
-        payload.panelBounds && payload.panelBounds.length > 0
-          ? payload.panelBounds
-          : computeFallbackPanelBounds(payload.panels.length, pg.layoutTemplate);
-      const bubbles: TextBubble[] =
-        payload.canvasBubbles
-          ? payload.canvasBubbles
-          : mapPanelsToCanvasBubbles(payload.panels, bounds);
-      // Luôn dùng ảnh nền sạch (chưa in bóng thoại) khi mở lại Canvas để không bao giờ bị in đè 2 lớp chữ!
-      const cleanBg = payload.rawComposedUrl || pg.composedImageUrl!;
-
-      return {
-        id: `comic_saved_${pg.id}`,
-        jobId: `job_comic_${proj.id}`,
-        studioPageId: pg.id,
-        studioPageVersion: pg.updatedAt,
-        faceBoxes:payload.panels.flatMap((panel,i)=>{
-          const r=bounds[i];
-          return !r ? [] : (panel.faces ?? []).map(f=>({
-            x:r.xPct+r.wPct*f.xPct/100,y:r.yPct+r.hPct*f.yPct/100,
-            width:r.wPct*f.wPct/100,height:r.hPct*f.hPct/100
-          }));
-        }),
-        studioProjectId: proj.id,
-        pageIndex: idx,
-        originalUrl: cleanBg,
-        inpaintedUrl: cleanBg,
-        finalUrl: pg.composedImageUrl || null,
-        hasPreviousSnapshot: Boolean(payload.previousSnapshot),
-        bubbles,
-        isDirty: false,
-        status: "COMPLETED",
-      };
-    });
-
-    const jobPayload: MangaTranslationJobData = {
-      id: `job_comic_${proj.id}`,
-      chapterId: "comic_studio",
-      storyId: proj.sourceStoryId || undefined,
-      studioProjectId: proj.id,
-      status: "COMPLETED",
-      totalPages: canvasPages.length,
-      donePages: canvasPages.length,
-      sourceLang: "vi",
-      targetLang: "en",
-      pageResults: canvasPages,
-    };
-    try {
-      const raw = JSON.stringify(jobPayload);
-      sessionStorage.setItem(canvasDraftKey((session?.user as {id?:string})?.id), raw);
-      localStorage.setItem(canvasDraftKey((session?.user as {id?:string})?.id), raw);
-      sessionStorage.setItem(canvasDraftKey((session?.user as {id?:string})?.id)+":title", proj.title);
-    } catch {
-      // ignore
-    }
-    router.push("/studio");
   };
 
   const handleAdaptNovelProject = (proj: StudioProjectDTO) => {
@@ -558,7 +482,7 @@ export function MyWorksView() {
                           {comicImages > 0 && (
                             <button
                               type="button"
-                              onClick={() => void select(proj.id,handleOpenComicInEditor)}
+                              onClick={() => router.push("/studio?editProject=" + encodeURIComponent(proj.id))}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer"
                               style={{ borderColor: "var(--border-default)" }}
                             >

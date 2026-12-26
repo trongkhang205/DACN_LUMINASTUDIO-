@@ -6,6 +6,7 @@ export type ReaderMangaPage = {
   bubbles: BatchPageOutput["bubbles"];
   failedBubbleIds: string[];
   context: string;
+  interruption?: "timeout" | "offline" | "limited" | "service";
 };
 
 type Scan = {
@@ -26,18 +27,21 @@ export async function scanReaderPages(
 ): Promise<Record<number,ReaderMangaPage> | null> {
   if (signal.aborted) return null;
   let results: BatchPageOutput[] = [];
+  let interruption: ReaderMangaPage["interruption"];
+  const deadline=AbortSignal.timeout(110_000);
   try {
     const response = await request("/api/manga/translate/scan-batch", {
       method:"POST", headers:{"Content-Type":"application/json"}, cache:"no-store",
-      signal:AbortSignal.any([signal, AbortSignal.timeout(320_000)]),
+      signal:AbortSignal.any([signal,deadline]),
       body:JSON.stringify({...input,sourceLang:"auto",qualityMode:"fast",forceRefresh:false}),
     });
     if (response.ok) {
       const data = await response.json();
       if (Array.isArray(data?.results)) results = data.results;
-    }
+      else interruption="service";
+    } else interruption=response.status===429 ? "limited" : "service";
   } catch {
-    // An incomplete batch keeps the original pages available for a targeted retry.
+    interruption=deadline.aborted ? "timeout" : "offline";
   }
   if (signal.aborted) return null;
 
@@ -56,6 +60,7 @@ export async function scanReaderPages(
       bubbles: complete && Array.isArray(item.bubbles) ? item.bubbles : [],
       failedBubbleIds,
       context: input.prevContext,
+      ...(interruption ? {interruption} : {}),
     };
   }
   return output;

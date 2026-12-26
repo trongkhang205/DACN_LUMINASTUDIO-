@@ -36,6 +36,10 @@ export interface MangaPageResultData {
   faceBoxes?: Pick<TextBubble,'x'|'y'|'width'|'height'>[];
   studioPageId?: string;
   studioPageVersion?: string;
+  studioProjectTitle?: string;
+  studioChapterId?: string;
+  studioChapterLabel?: string;
+  studioPageNumber?: number;
   studioProjectId?: string;
   originalUrl: string;
   inpaintedUrl?: string | null;
