@@ -162,9 +162,10 @@ it("rejects moved or missing chapter pages and stale Ultra revisions", () => {
 });
 
 it("cannot fall through to local scripting after renderer refuses to release GPU",async()=>{
+  vi.stubEnv("COMIC_RENDERER_WORKERS", "http://127.0.0.1:8002");
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null,{status:503})));
   try {await expect(unloadLocalComicRenderer(true)).rejects.toThrow();}
-  finally {vi.unstubAllGlobals();}
+  finally {vi.unstubAllGlobals(); vi.unstubAllEnvs();}
 });
 
 it("cleans narrator prefixes and markdown from panel dialogue", () => {
