@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compileAnimePrompt, estimateClipTokens } from "@/lib/studio/styles";
 import { auditAndPolishMangakaBubbles, ComicScriptResult } from "@/lib/studio/comic-ai";
+import { resolveEffectiveWorkerQuality } from "@/lib/studio/image-gen";
 
 describe("V36 — Fast, Accurate & Sharp Mangaka Engine", () => {
   it("preserves full outfit, weapon, lighting, and lineart details when maxClipTokens=145 while keeping default <=75 backward-compatible", () => {
@@ -171,5 +172,36 @@ describe("V36 — Fast, Accurate & Sharp Mangaka Engine", () => {
     expect(shout!.text.length).toBeLessThanOrEqual(135);
     // SFX preserved untouched
     expect(audited[0].bubbles.find((b) => b.shape === "sfx")?.text).toBe("KENG—!!");
+  });
+
+  it("V43.3: promotes default fast mode to ultra (22-step DPM++ + Face Detailer) on >=16GB Cloud GPU while protecting 8GB local RTX 4060", () => {
+    expect(resolveEffectiveWorkerQuality("fast", { vramTotalMb: 20019 })).toBe("ultra");
+    expect(resolveEffectiveWorkerQuality("draft", { vramTotalMb: 20019 })).toBe("draft");
+    expect(resolveEffectiveWorkerQuality("ultra", { vramTotalMb: 20019 })).toBe("ultra");
+    expect(resolveEffectiveWorkerQuality("fast", { vramTotalMb: 8188 })).toBe("fast");
+    expect(resolveEffectiveWorkerQuality("fast", null)).toBe("fast");
+  });
+
+  it("V43.3: prioritizes concrete action before long character description in combat scenes so CLIP Chunk 1 preserves the action", () => {
+    const longCharDesc =
+      "long flowing silver hair, intricate golden embroidered white hanfu robe with jade waist pendant and embroidered silk sleeves";
+    const actionCore = "leaping midair slashing downward with glowing purple lightning sword";
+    const compiled = compileAnimePrompt(
+      actionCore,
+      "manhua_xianxia",
+      longCharDesc,
+      "male",
+      "combat",
+      "1boy",
+      "snowy temple roof at night",
+      [],
+      { maxClipTokens: 145 }
+    ).toLowerCase();
+
+    const actionPos = compiled.indexOf("leaping midair slashing downward");
+    const charPos = compiled.indexOf("long flowing silver hair");
+    expect(actionPos).toBeGreaterThan(-1);
+    expect(charPos).toBeGreaterThan(-1);
+    expect(actionPos).toBeLessThan(charPos);
   });
 });

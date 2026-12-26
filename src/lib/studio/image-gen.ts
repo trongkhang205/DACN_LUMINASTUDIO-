@@ -53,10 +53,27 @@ interface WorkerHealth {
   available: boolean;
   gpuName?: string;
   modelName?: string;
+  vramTotalMb?: number;
   hyperSdReady?: boolean;
   ipAdapterReady?: boolean;
   faceDetectorReady?: boolean;
   checkedAt: number;
+}
+
+/**
+ * [V43.3] Tự động mở khóa 22 bước chuẩn DPM++ 2M SDE Karras + 2-Pass Face Detailer
+ * khi người dùng chạy chế độ mặc định ("fast") trên Cloud GPU >= 16GB VRAM (vd RunPod RTX 4000 Ada 20GB).
+ * - Giữ nguyên "draft" cho nhu cầu phác thảo nhanh ~8s.
+ * - Giữ nguyên "fast" trên RTX 4060 8GB cục bộ để bảo vệ VRAM tuyệt đối.
+ */
+export function resolveEffectiveWorkerQuality(
+  requested: RenderQualityMode,
+  worker?: Pick<WorkerHealth, "vramTotalMb"> | null
+): RenderQualityMode {
+  if (requested === "fast" && typeof worker?.vramTotalMb === "number" && worker.vramTotalMb >= 16_000) {
+    return "ultra";
+  }
+  return requested;
 }
 
 const _workerHealthMap = new Map<string, WorkerHealth>();
@@ -235,6 +252,7 @@ async function probeWorker(url: string, force = false): Promise<WorkerHealth> {
         model_ready?: boolean;
         gpu_name?: string;
         model?: string;
+        vram_total_mb?: number;
         hyper_sd_available?: boolean;
         ip_adapter_available?: boolean;
         face_detector_available?: boolean;
@@ -244,6 +262,7 @@ async function probeWorker(url: string, force = false): Promise<WorkerHealth> {
         available: data.model_ready !== false,
         gpuName: data.gpu_name,
         modelName: data.model,
+        vramTotalMb: typeof data.vram_total_mb === "number" ? data.vram_total_mb : undefined,
         hyperSdReady: Boolean(data.hyper_sd_available),
         ipAdapterReady: Boolean(data.ip_adapter_available),
         faceDetectorReady: Boolean(data.face_detector_available),
@@ -327,6 +346,7 @@ async function tryLocalComicRendererPool(
 } | { error: string; workerOnline: boolean }> {
   const worker = await pickHealthyWorker();
   if (!worker) return { error: "offline", workerOnline: false };
+  const effectiveQuality = resolveEffectiveWorkerQuality(quality, worker);
 
   if (worker.url.includes("127.0.0.1") && !(globalThis as { __luminaComicRendererWarm?: boolean }).__luminaComicRendererWarm) {
     await releaseOllamaVramIfNeeded();
@@ -346,7 +366,7 @@ async function tryLocalComicRendererPool(
         negative_prompt: negativePrompt,
         width,
         height,
-        quality,
+        quality: effectiveQuality,
         seed,
         steps: options?.steps ?? null,
         scene_category: options?.sceneCategory || "character",

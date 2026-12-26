@@ -764,21 +764,37 @@ export function compileAnimePrompt(
     .slice(0, isLongClip ? 2 : 1)
     .join(", ");
 
-  // [V36-G2] Sắp xếp 2 tầng ưu tiên cho Dual-CLIP:
-  // Tầng 1 (Chunk 1: tokens 1-75): Chủ thể + Hướng nhìn + Ngoại hình đặc trưng + Hành động + Vũ khí/Đạo cụ cố định
-  // Tầng 2 (Chunk 2: tokens 76-150): Nhịp thở chiến đấu + Ánh sáng & Bối cảnh + Chất lượng lineart anime
-  const parts = [
-    leadingCategoryTags,
-    facingTag,
-    subjectHint?.trim() || "",
-    cleanedCore,
-    propTag,
-    breathTag,
-    cleanEnvAnchor,
-    lightTag && lightTag !== cleanEnvAnchor ? lightTag : "",
-    style.stylePrefix,
-    style.promptSuffix,
-  ].filter((part) => Boolean(part && part.trim()));
+  // [V43.3] Sắp xếp 2 tầng ưu tiên cho Dual-CLIP:
+  // - Giới hạn subjectHint gọn để không đẩy hành động chính ra ngoài 45 token đầu của Chunk 1.
+  // - Với cảnh giao tranh ("combat"), đặt HÀNH ĐỘNG & VŨ KHÍ (cleanedCore + propTag) NGAY SAU tag chủ thể/hướng nhìn
+  //   để SDXL bám chặt động tác thay vì chỉ vẽ nhân vật đứng yên theo mô tả ngoại hình dài!
+  const compactSubjectHint = (subjectHint?.trim() || "").slice(0, isLongClip ? 165 : 115);
+  const parts =
+    category === "combat"
+      ? [
+          leadingCategoryTags,
+          facingTag,
+          cleanedCore,
+          propTag,
+          compactSubjectHint,
+          breathTag,
+          cleanEnvAnchor,
+          lightTag && lightTag !== cleanEnvAnchor ? lightTag : "",
+          style.stylePrefix,
+          style.promptSuffix,
+        ].filter((part) => Boolean(part && part.trim()))
+      : [
+          leadingCategoryTags,
+          facingTag,
+          compactSubjectHint,
+          cleanedCore,
+          propTag,
+          breathTag,
+          cleanEnvAnchor,
+          lightTag && lightTag !== cleanEnvAnchor ? lightTag : "",
+          style.stylePrefix,
+          style.promptSuffix,
+        ].filter((part) => Boolean(part && part.trim()));
 
   return compactPromptForClip75(parts.join(", "), clipBudget);
 }

@@ -82,8 +82,9 @@ const RenderPanelSchema = z.object({
 });
 
 /**
- * [V35-G4] Tính cường độ khóa mặt IP-Adapter động theo cỡ khung & loại cảnh trên Animagine XL 4.0:
- * - Cận cảnh: 0.52 | Trung cảnh: 0.42 | Giao tranh: 0.34 (0.30 nếu dị tượng cực lớn) | Toàn cảnh có người: 0.26 | Cảnh vật: 0.0
+ * [V43.3] Tính cường độ khóa mặt IP-Adapter động chống cứng dáng trên Animagine XL 4.0:
+ * - Cận cảnh: 0.50 | Trung cảnh: 0.38 | Giao tranh: 0.24 (0.20 nếu dị tượng lớn) | Toàn cảnh có người: 0.20 | Cảnh vật: 0.0
+ * Giảm nhẹ IP-Adapter ở cảnh giao tranh & toàn cảnh để ảnh chân dung mẫu KHÔNG kéo nhân vật về dáng đứng thẳng mặt!
  */
 function resolveDynamicIpScale(opts: {
   sceneCategory: string;
@@ -97,18 +98,18 @@ function resolveDynamicIpScale(opts: {
   if (typeof opts.explicitScale === "number") return opts.explicitScale;
   const shot = `${opts.cameraShot || ""} ${opts.promptEn}`.toLowerCase();
   if (/\b(extreme close-up|close-up|closeup|portrait|face focus)\b/.test(shot)) {
-    return 0.52;
+    return 0.50;
   }
   if (/\b(wide shot|establishing|full body|long shot|extreme wide)\b/.test(shot)) {
-    return opts.sceneCategory === "combat" ? 0.28 : 0.26;
+    return 0.20;
   }
   if (opts.sceneCategory === "combat") {
-    return opts.hasMajorEffect ? 0.30 : 0.34;
+    return opts.hasMajorEffect ? 0.20 : 0.24;
   }
   if (opts.hasMajorEffect) {
-    return 0.30;
+    return 0.24;
   }
-  return 0.42;
+  return 0.38;
 }
 
 const RATIO_DIMENSIONS: Record<string, { w: number; h: number }> = {

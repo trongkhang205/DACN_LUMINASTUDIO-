@@ -70,7 +70,12 @@ $useRemoteRenderer = $false
 if ($configuredWorkers -and ($configuredWorkers -notmatch '^https?://(127\.0\.0\.1|localhost)(:\d+)?/?$')) {
     $firstRemote = $configuredWorkers.Split(',')[0].Trim().TrimEnd('/')
     try {
-        $probe = Invoke-RestMethod -Uri ($firstRemote + '/health') -TimeoutSec 3 -ErrorAction Stop
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
+    } catch {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    }
+    try {
+        $probe = Invoke-RestMethod -Uri ($firstRemote + '/health') -TimeoutSec 5 -ErrorAction Stop
         if ($probe -and $probe.model_ready -eq $true) {
             $useRemoteRenderer = $true
         }
