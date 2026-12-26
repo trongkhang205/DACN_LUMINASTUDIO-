@@ -233,7 +233,35 @@ Trả về DUY NHẤT một đối tượng JSON hợp lệ (không thêm markdo
       }
     }
 
-    const failed=checkTranslation(paragraphs(text),paragraphs(translatedText),targetLang);
+    let failed = checkTranslation(paragraphs(text), paragraphs(translatedText), targetLang);
+    // [V43.2] Nếu NMT nhanh chỉ bị lọt 1–3 dòng trên đoạn dài, dùng AI vá cục bộ đúng các dòng đó thay vì ném 422 cả đoạn!
+    if (failed.length > 0 && failed.length <= 3 && usedMode === "fast") {
+      try {
+        const srcParas = paragraphs(text);
+        const outParas = paragraphs(translatedText);
+        if (srcParas.length === outParas.length) {
+          const sysRescue = `Bạn là dịch giả đa ngôn ngữ chuyên nghiệp. Dịch chính xác câu sau từ ${sourceMeta.label} sang ${targetMeta.label} theo ${TONE_PROMPTS[tone]}. Giữ đầy đủ sắc thái phủ định, số đếm và đơn vị; tuyệt đối không để sót chữ gốc, chỉ trả về duy nhất 1 đoạn dịch hoàn chỉnh.`;
+          for (const idx of failed) {
+            const fixed = await askGemini(srcParas[idx], [], {
+              onProvider,
+              systemPrompt: sysRescue,
+              targetLang,
+              maxOutputTokens: 600,
+            }).catch(() => "");
+            if (fixed && fixed.trim()) {
+              outParas[idx] = fixed.trim().replace(/\s*\r?\n+\s*/g, " ");
+            }
+          }
+          const rechecked = checkTranslation(srcParas, outParas, targetLang);
+          if (rechecked.length === 0) {
+            translatedText = outParas.join("\n\n");
+            failed = [];
+          }
+        }
+      } catch {
+        // Giữ nguyên lỗi 422 bên dưới nếu AI cứu hộ không khả dụng
+      }
+    }
     if(failed.length) return NextResponse.json({
       error:"Bản dịch thiếu hoặc cần kiểm tra nghĩa. Hãy thử lại các dòng "+failed.map(i=>i+1).join(", ")+".",
       code:"PARTIAL_TRANSLATION",failedIds:failed.map(i=>"line-"+(i+1)),
