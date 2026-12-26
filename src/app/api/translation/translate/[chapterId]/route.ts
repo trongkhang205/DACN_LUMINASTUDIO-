@@ -463,13 +463,56 @@ export async function POST(
               );
               if (closed || request.signal?.aborted) break;
 
-              if(invalid(batch,batchResult)) throw Error("Lô dịch thiếu hoặc sai nghĩa.");
-              succeededBatches++;
-              allTranslatedParagraphs.push(...batchResult);
-              send({
-                segmentIds, chunk: batchResult.join("\n\n") + "\n\n",
-                progress,
-              });
+              const badIdxs = checkTranslation(batch, batchResult, targetLang);
+              if (badIdxs.length === 0) {
+                succeededBatches++;
+                allTranslatedParagraphs.push(...batchResult);
+                send({
+                  segmentIds, chunk: batchResult.join("\n\n") + "\n\n",
+                  progress,
+                });
+              } else if (batchResult.length === batch.length && badIdxs.length <= 5) {
+                // Giữ nguyên các đoạn NMT đã dịch đúng, CHỈ gửi đúng 1–5 đoạn lỗi sang AI cứu hộ (prompt gọn, không dính 413!)
+                const merged = [...batchResult];
+                const badSource = badIdxs.map((idx) => batch[idx]);
+                try {
+                  const aiFixText = await askGemini(
+                    `Dịch chính xác từng đoạn sau sang '${targetLang}' (giữ đúng ${badSource.length} dòng tương ứng, giữ đủ số liệu và phủ định, không sót chữ gốc, chỉ trả về bản dịch thuần túy):\n\n${badSource.join("\n\n")}`,
+                    [],
+                    { targetLang }
+                  );
+                  if (closed || request.signal?.aborted) break;
+                  const fixedLines = aiFixText ? paragraphs(aiFixText) : [];
+                  if (fixedLines.length === badIdxs.length) {
+                    badIdxs.forEach((origIdx, k) => {
+                      const cand = fixedLines[k]?.trim();
+                      if (cand) merged[origIdx] = cand;
+                    });
+                    rescuedByAI = true;
+                  }
+                } catch {
+                  // Nếu AI cứu hộ tạm lỗi, kiểm tra tiếp xem bản NMT có bị sót ký tự ngoại ngữ nặng hay không
+                }
+                if (closed || request.signal?.aborted) break;
+                const stillHardBroken = merged.some((line, idx) => {
+                  const t = (line || "").trim();
+                  if (!t || (/\p{L}/u.test(batch[idx]) && t === batch[idx].trim())) return true;
+                  if (targetLang === "vi" && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(t)) return true;
+                  return false;
+                });
+                if (!stillHardBroken) {
+                  succeededBatches++;
+                  allTranslatedParagraphs.push(...merged);
+                  send({
+                    segmentIds, chunk: merged.join("\n\n") + "\n\n",
+                    progress,
+                  });
+                } else {
+                  throw Error("Lô dịch thiếu hoặc sai nghĩa.");
+                }
+              } else {
+                throw Error("Lô dịch thiếu hoặc sai nghĩa.");
+              }
             } catch (batchErr: any) {
               if (closed || request.signal?.aborted) break;
               // [V18-Fix3] Thử cứu hộ batch qua AI (kèm targetLang cho QualityGate) trước khi đành giữ nguyên text gốc

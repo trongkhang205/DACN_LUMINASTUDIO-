@@ -1,7 +1,15 @@
 LUMINA STUDIO - HUONG DAN KHOI DONG & TAT HE THONG
 ==================================================
 
-1) CACH DUNG CHUAN (CHI CAN 3 FILE O THU MUC GOC):
+1) CAC FILE O THU MUC GOC:
+   - status_production.bat        : Mở bảng thông số và 4 ô log, không khởi động lại dịch vụ.
+   - logs_production.bat          : Mở rộng phần log. Nhấn M để hiện bảng dịch vụ.
+   - start_production.bat tự mở bảng giám sát. Đóng bảng không tắt dịch vụ.
+     P dừng hoặc tiếp tục log, ↑ ↓ cuộn, 1–4 phóng to một ô, 0 thu lại, Q đóng bảng.
+     G chuyển giữa log ứng dụng và Ollama, GPU Relay, sự kiện GPU, Supervisor.
+     Dấu ! chỉ luồng stderr. Giờ trên ô là lần ghi tệp gần nhất đã đọc, có thể từ phiên cũ.
+     Giữ tối đa 160 dòng mỗi ô, đọc tối đa 32 KiB cuối mỗi lần. Log đầy đủ nằm trong backups\service.
+     Bảng WPF dự phòng chạy bằng powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts\windows\lumina_open_split.ps1 -Classic
    - start_production.bat          : Bat tron goi ca he thong (SQL check + Ollama + AI :8001 + Comic :8002 + Web :3000)
    - stop_production.bat           : Tat sach tat ca dich vu va tra GPU RTX 4060 + RAM ve 0%
    - setup_cloudflare_tunnel.bat   : Mo duong ham Online https://luminatruyen.click (khi can chia se internet)

@@ -15,6 +15,7 @@
 
 # next.js
 /.next/
+/.next_old*/
 /out/
 
 # production
@@ -47,6 +48,8 @@ next-env.d.ts
 ai-service/venv/
 ai-service/models/
 ai-service/__pycache__/
+**/__pycache__/
+*.pyc
 public/uploads/manga/*
 !public/uploads/manga/.gitkeep
 public/uploads/avatars/*

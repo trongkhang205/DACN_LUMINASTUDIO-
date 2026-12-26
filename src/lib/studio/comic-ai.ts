@@ -613,7 +613,7 @@ async function polishComicScriptDialogues(
       preferredLocalModel: process.env.OLLAMA_MODEL || "lumina-story:4b",
       priorityOverride: useCloudFirst ? "cloud_first" : "local_first",
       forceLocalOnly: !useCloudFirst,
-      cloudBudgetMs: useCloudFirst ? 8_000 : undefined,
+      cloudBudgetMs: useCloudFirst ? 22_000 : undefined,
     });
     const parsed = extractJsonObject(raw);
     const polishedPanels = Array.isArray(parsed?.panels) ? parsed.panels : null;

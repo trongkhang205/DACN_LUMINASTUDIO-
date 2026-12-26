@@ -53,11 +53,41 @@ $env:OLLAMA_MAX_LOADED_MODELS='1'
 $env:OLLAMA_FLASH_ATTENTION='1'
 $env:OLLAMA_KV_CACHE_TYPE='q8_0'
 $env:OLLAMA_BASE_URL='http://127.0.0.1:18093'
-$env:COMIC_RENDERER_URL=$env:LOCAL_COMIC_RENDERER_URL=$env:COMIC_RENDERER_WORKERS='http://127.0.0.1:8002'
+# Đọc COMIC_RENDERER_WORKERS từ .env nếu người dùng trỏ sang Cloud GPU (RunPod / Vast.ai).
+# Tự động kiểm tra /health trong 3s: nếu RunPod đang bật -> dùng RunPod và tắt :8002 cục bộ;
+# nếu RunPod đang Stop / tắt -> tự động quay về dùng RTX 4060 cục bộ (:8002) không cần sửa tay .env!
+$configuredWorkers = ''
+$envFile = Join-Path $root '.env'
+if (Test-Path -LiteralPath $envFile) {
+    foreach ($line in Get-Content -LiteralPath $envFile -ErrorAction SilentlyContinue) {
+        if ($line -match '^\s*COMIC_RENDERER_WORKERS\s*=\s*(.+?)\s*$') {
+            $configuredWorkers = $matches[1].Trim().Trim('"').Trim("'")
+            break
+        }
+    }
+}
+$useRemoteRenderer = $false
+if ($configuredWorkers -and ($configuredWorkers -notmatch '^https?://(127\.0\.0\.1|localhost)(:\d+)?/?$')) {
+    $firstRemote = $configuredWorkers.Split(',')[0].Trim().TrimEnd('/')
+    try {
+        $probe = Invoke-RestMethod -Uri ($firstRemote + '/health') -TimeoutSec 3 -ErrorAction Stop
+        if ($probe -and $probe.model_ready -eq $true) {
+            $useRemoteRenderer = $true
+        }
+    } catch {
+        $useRemoteRenderer = $false
+    }
+}
+if ($useRemoteRenderer) {
+    $env:COMIC_RENDERER_URL = $env:LOCAL_COMIC_RENDERER_URL = $env:COMIC_RENDERER_WORKERS = $configuredWorkers
+} else {
+    $env:COMIC_RENDERER_URL = $env:LOCAL_COMIC_RENDERER_URL = $env:COMIC_RENDERER_WORKERS = 'http://127.0.0.1:8002'
+}
 $env:AI_SERVICE_URL='http://127.0.0.1:8001'
 $env:COMIC_IDLE_UNLOAD_SEC='45'
 $env:PYTHONIOENCODING='utf-8'
 $env:PYTHONUTF8='1'
+$env:PYTHONUNBUFFERED='1'
 $env:HF_HOME='D:\MyLocalAIGateway\models\comic\hf_cache'
 $env:TORCH_HOME='D:\MyLocalAIGateway\models\comic\torch_cache'
 $node=(Get-Command node.exe).Source
@@ -70,7 +100,9 @@ if(!(Test-LuminaListener 11434)){
 }
 $services.relay=@($python,"-B $hostScript relay 18093",$root,18093)
 $services.ai=@($python,'-m uvicorn main:app --host 127.0.0.1 --port 8001',$ai,8001)
-$services.renderer=@('D:\MyLocalAIGateway\venv_comic\Scripts\python.exe',"-B $hostScript renderer 8002",'D:\MyLocalAIGateway\comic_renderer',8002)
+if (-not $useRemoteRenderer) {
+    $services.renderer=@('D:\MyLocalAIGateway\venv_comic\Scripts\python.exe',"-B $hostScript renderer 8002",'D:\MyLocalAIGateway\comic_renderer',8002)
+}
 $services.web=@($node,'node_modules\next\dist\bin\next start -H 127.0.0.1 -p 3000',$root,3000)
 $services.worker=@($node,'scripts\windows\chapter-worker.mjs',$root,0)
 $children=@{}
@@ -100,6 +132,7 @@ try{
             $mp=Join-Path $gpuStateDir $marker
             if(Test-Path -LiteralPath $mp){ Remove-Item -LiteralPath $mp -Force -ErrorAction SilentlyContinue }
         }
+        Get-ChildItem -LiteralPath $gpuStateDir -Filter '*.waiting' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
         Get-ChildItem -LiteralPath $gpuStateDir -Filter '*.waiting' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     }
     Save-LuminaState
@@ -150,6 +183,7 @@ try{
             $mp=Join-Path $gpuStateDir $marker
             if(Test-Path -LiteralPath $mp){ Remove-Item -LiteralPath $mp -Force -ErrorAction SilentlyContinue }
         }
+        Get-ChildItem -LiteralPath $gpuStateDir -Filter '*.waiting' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     }
     $mutex.ReleaseMutex()
     $mutex.Dispose()

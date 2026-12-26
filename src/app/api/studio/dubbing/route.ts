@@ -191,7 +191,7 @@ export async function POST(req: Request) {
           pitch,
           prefer_local: preferLocal,
         },
-        { timeout: 18000, headers }
+        { timeout: preferLocal ? 28_000 : 18_000, headers, signal:req.signal }
       );
       if (res.data?.audio_base64) {
         return {

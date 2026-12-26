@@ -78,10 +78,13 @@ class MangaLocalizationPipeline:
             b["id"] = f"bubble_{idx}"
             b["readingOrder"] = idx
 
-        # 3. Hybrid OCR: BỎ QUA với bubble từ V11-ONNX (vì Set-of-Mark Vision sẽ đọc + dịch toàn trang chỉ trong 1 lượt ~1.2s, không gọi lẻ từng bóng!)
+        # 3. Hybrid OCR: chỉ bỏ qua với bubble từ V11-ONNX khi có sẵn Gemini Vision (Set-of-Mark đọc + dịch 1 lượt);
+        # nếu chạy offline (AI_LOCAL_ONLY=1) hoặc hết key Gemini -> BẮT BUỘC chạy RapidOCR cục bộ để Ollama có chữ gốc mà dịch!
         s3 = time.perf_counter()
+        from key_router import get_rotated_gemini_pairs, is_local_only_mode
+        can_use_vision_som = (not is_local_only_mode()) and bool(get_rotated_gemini_pairs())
         all_v11 = bool(sorted_bubbles) and all(str(b.get("detector", "")).startswith("v11-onnx:") for b in sorted_bubbles)
-        ocr_bubbles = sorted_bubbles if all_v11 else extract_text_from_bubbles(image_input, sorted_bubbles, lang=source_lang)
+        ocr_bubbles = sorted_bubbles if (all_v11 and can_use_vision_som) else extract_text_from_bubbles(image_input, sorted_bubbles, lang=source_lang)
         timings["ocr_ms"] = int((time.perf_counter() - s3) * 1000)
 
         # 4 & 5. CHẠY SONG SONG: Dịch ngữ cảnh (Cloud API) + Xóa chữ Inpaint (GPU RTX 4060 LaMa-Manga ONNX)

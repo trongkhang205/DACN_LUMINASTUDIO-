@@ -479,7 +479,7 @@ export async function POST(
                 prefer_local: preferLocal,
                 ...(forceSkipTier ? { force_skip_tier: forceSkipTier } : {}),
               },
-              { timeout: 22000, headers }
+              { timeout: preferLocal ? 30_000 : 22_000, headers }
             );
             if (res.data?.audio_base64) {
               const payload: SynthChunkResult = {
@@ -531,7 +531,7 @@ export async function POST(
       // Chế độ Pre-warm: sinh & cache Chunk 0 tức thì, trả kèm inline audio cho Blob URL RAM trình duyệt (<15ms Play!) + làm nóng ngầm Chunk 1
       if (isPrewarm) {
         const c0 = await synthOne(0);
-        if (c0.audioBase64 && totalChunks > 1) {
+        if (!preferLocal && c0.audioBase64 && totalChunks > 1 && !request.signal.aborted) {
           void synthOne(1).catch(() => {});
         }
         return NextResponse.json({
@@ -635,13 +635,16 @@ export async function POST(
               emitChunk(firstIdx, firstResult);
             }
 
-            if (preferLocal) {
+            if (!firstResult.audioBase64) {
+              allSucceeded=false;
+            } else if (preferLocal) {
               // Với ONNX cục bộ (nhanh gấp 5-7x thời gian thực): chạy tuần tự 1-1 để tại mọi thời điểm chỉ có tối đa 1 job CPU -> đổi giọng giữa chừng phản hồi tức thì ~1.2-2.0s!
               for (let i = firstIdx + 1; i < totalChunks; i++) {
                 if (streamAbort.signal.aborted) break;
                 const result = await synthOne(i, streamAbort.signal);
                 if (streamAbort.signal.aborted) break;
                 emitChunk(i, result);
+                if (!result.audioBase64) break;
               }
             } else {
               // Với mạng online (Edge-TTS): giữ lookahead 1 chunk để bù độ trễ mạng
@@ -657,6 +660,7 @@ export async function POST(
                 inflight.delete(i);
                 if (streamAbort.signal.aborted) break;
                 emitChunk(i, result);
+                if (!result.audioBase64) break;
 
                 const nextIdx = i + 1;
                 if (nextIdx < totalChunks && !inflight.has(nextIdx) && !streamAbort.signal.aborted) {

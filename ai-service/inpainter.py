@@ -29,6 +29,39 @@ def _get_lama():
     return _lama_instance
 
 
+def _is_genuine_dark_bubble(roi: np.ndarray) -> bool:
+    """
+    Xác minh đây thực sự là bóng thoại NỀN ĐEN CHỮ TRẮNG (tránh nhận nhầm tiêu đề chữ đen nét dày
+    nằm trên nền sáng/screentone hoặc sát khung viền đen là bóng nền đen -> gây tô mảng đen!).
+    """
+    if roi is None or roi.size == 0:
+        return False
+    bh, bw = roi.shape[:2]
+    if bh < 8 or bw < 8:
+        return False
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    ring = np.zeros((bh, bw), dtype=np.uint8)
+    border = 2
+    ring[:border, :] = 255
+    ring[max(0, bh - border):, :] = 255
+    ring[:, :border] = 255
+    ring[:, max(0, bw - border):] = 255
+    ring_g = gray[ring > 0]
+    if ring_g.size == 0:
+        return False
+
+    # Vành ngoài phải thực sự tối đồng nhất (>= 70% pixel <= 72 và gần như không có nền sáng >= 180)
+    ring_dark_ratio = float(np.mean(ring_g <= 72))
+    ring_bright_ratio = float(np.mean(ring_g >= 180))
+    if ring_dark_ratio < 0.70 or ring_bright_ratio > 0.12:
+        return False
+
+    # Bên trong phải có đủ nền đen (>= 45% pixel <= 75) VÀ có nét chữ sáng tương phản (p96 >= 145)
+    inner_dark_ratio = float(np.mean(gray <= 75))
+    inner_p96 = float(np.percentile(gray, 96))
+    return inner_dark_ratio >= 0.45 and inner_p96 >= 145.0
+
+
 def _classify_roi_background(roi: np.ndarray):
     """
     Lấy mẫu màu nền từ viền ngoài 2px của vùng chữ.
@@ -56,8 +89,11 @@ def _classify_roi_background(roi: np.ndarray):
         bg_color = np.percentile(samples, 15, axis=0).astype(np.uint8)
 
     border_std = float(np.mean(np.std(samples.astype(np.float32), axis=0)))
-    # [V18-GĐ4] Nới nhẹ ngưỡng nén JPG (32 -> 38) để bong bóng trắng/kem dùng tô phẳng sạch tuyệt đối thay vì LaMa lem xám
-    is_simple = border_std < 38.0 and (lum > 170.0 or lum < 78.0)
+    # [V18-GĐ4 + Safe-M2] Nới nhẹ ngưỡng nén JPG cho nền sáng (lum > 170), nhưng SIẾT CHẶT điều kiện nền đen
+    # bằng _is_genuine_dark_bubble() để tuyệt đối không tô đen tiêu đề chữ đậm trên nền sáng/viền khung!
+    is_simple_light = border_std < 38.0 and lum > 170.0
+    is_simple_dark = border_std < 34.0 and lum < 78.0 and _is_genuine_dark_bubble(roi)
+    is_simple = is_simple_light or is_simple_dark
     return bg_color, border_std, is_simple
 
 
@@ -128,8 +164,9 @@ def _find_closed_bubble_interior(
     largest = max(contours, key=cv2.contourArea)
     cv2.drawContours(filled, [largest], -1, 255, thickness=cv2.FILLED)
 
-    # [V18-GĐ4] Co biên 5x5 thay vì 7x7 để xóa sạch nét chữ sát viền bong bóng mà vẫn bảo vệ trọn viền đen
-    erode_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    # [Safe-M2] Co biên 3x3 (1px bên trong vùng đã tách nền diff<34) để tẩy sạch nét chữ sát mép trong bóng oval
+    # mà vẫn giữ nguyên vẹn viền đen bong bóng thoại.
+    erode_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     safe_interior = cv2.erode(filled, erode_k, iterations=1)
     if not np.any(safe_interior):
         return None
@@ -338,15 +375,20 @@ def _build_precision_lama_mask(
             return precise
 
         # Chữ nổi thường trên da/nền tối/speedline (như '限界…', 'あ', '처음엔...', '맹수의 힘.'):
-        # Giữ chặt nét chữ thật nằm bên trong vùng dẫn hướng CTD + nới đúng 3px -> xóa tàng hình, 0% quầng lem!
+        # Giữ chặt nét chữ thật nằm bên trong vùng dẫn hướng CTD + nới 3-4px -> xóa tàng hình, không bỏ rỗng lõi chữ nét dày!
         refined = cv2.bitwise_and(stroke_diff, guide_wide)
-        # Bảo đảm không bỏ sót lõi chữ đồng màu nằm giữa nét dày (nơi medianBlur gần bằng màu chữ)
-        ctd_core = cv2.erode(ctd_guide, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)), iterations=1)
-        refined = cv2.bitwise_or(refined, ctd_core)
+        # Với chữ tiêu đề nét đậm (chiếm diện tích lớn), giữ nguyên lõi CTD thay vì erode để tránh sót ruột đen
+        if has_dark_in_guide and float(np.mean(ctd_guide > 0)) >= 0.20:
+            refined = cv2.bitwise_or(refined, ctd_guide)
+            dil_size = 9
+        else:
+            ctd_core = cv2.erode(ctd_guide, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)), iterations=1)
+            refined = cv2.bitwise_or(refined, ctd_core)
+            dil_size = 7
         if np.any(refined):
             k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
             refined = cv2.morphologyEx(refined, cv2.MORPH_CLOSE, k3)
-            k_dil = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+            k_dil = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (dil_size, dil_size))
             refined = cv2.dilate(refined, k_dil, iterations=1)
             return refined
         return ctd_guide
@@ -629,11 +671,11 @@ def inpaint_bubbles(image_input, bubbles: List[Dict[str, Any]], quality_mode: st
                     p15 = float(np.percentile(igray, 15))
                     bright_ratio = float(np.mean(igray >= 200))
                     dark_ratio = float(np.mean(igray <= 55))
-                    if p85 >= 205.0 and bright_ratio >= 0.22:
+                    if p85 >= 200.0 and bright_ratio >= 0.20:
                         has_semantic_bubble = True
                         is_simple = True
                         bg_color = np.percentile(inner_roi[igray >= 200], 85, axis=0).astype(np.uint8)
-                    elif p15 <= 50.0 and dark_ratio >= 0.22:
+                    elif p15 <= 50.0 and dark_ratio >= 0.55 and bright_ratio <= 0.35 and _is_genuine_dark_bubble(roi):
                         has_semantic_bubble = True
                         is_simple = True
                         bg_color = np.percentile(inner_roi[igray <= 55], 20, axis=0).astype(np.uint8)
@@ -663,22 +705,42 @@ def inpaint_bubbles(image_input, bubbles: List[Dict[str, Any]], quality_mode: st
                 my_interior, is_shared = _clip_interior_for_shared_bubbles(
                     safe_interior, wx1, wy1, all_orig_boxes[b_idx], all_orig_boxes, b_idx
                 )
+                # [Safe-M2b] Chữ sát mép/furigana chạm viền bóng tạo vết lõm trên `my_interior` ->
+                # dùng Convex Hull của lòng bóng (khóa chặt trong `bubble_box` co 3px và vùng bbox chữ)
+                # để lấp đúng vết lõm do nét chữ gây ra mà tuyệt đối không chạm viền cong bên ngoài!
+                erase_interior = my_interior
+                if not is_shared and bubble_box and len(bubble_box) == 4:
+                    pts = cv2.findNonZero(my_interior)
+                    if pts is not None and len(pts) >= 8:
+                        hull = cv2.convexHull(pts)
+                        hull_mask = np.zeros_like(my_interior)
+                        cv2.drawContours(hull_mask, [hull], -1, 255, thickness=cv2.FILLED)
+                        hull_mask = cv2.erode(hull_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)), iterations=1)
+                        bb_inner = np.zeros_like(my_interior)
+                        ibx1 = max(0, int(bubble_box[0]) + 3 - wx1)
+                        iby1 = max(0, int(bubble_box[1]) + 3 - wy1)
+                        ibx2 = min(ww, int(bubble_box[2]) - 3 - wx1)
+                        iby2 = min(wh, int(bubble_box[3]) - 3 - wy1)
+                        if ibx2 > ibx1 and iby2 > iby1:
+                            bb_inner[iby1:iby2, ibx1:ibx2] = 255
+                            erase_interior = cv2.bitwise_or(my_interior, cv2.bitwise_and(hull_mask, bb_inner))
+
                 win = inpainted[wy1:wy2, wx1:wx2].copy()
                 diff = np.linalg.norm(win.astype(np.float32) - bg_color.astype(np.float32), axis=2)
-                fg_inside = ((diff > 20.0) & (my_interior > 0)).astype(np.uint8) * 255
+                fg_inside = ((diff > 20.0) & (erase_interior > 0)).astype(np.uint8) * 255
 
                 # Hợp nhất thêm CTD pixel seg_mask + polygon OCR để tẩy sạch 100% dấu thanh tiếng Việt & nét nghiêng!
                 ctd_win = _extract_ctd_seg_mask_in_roi(b, wx1, wy1, ww, wh, thresh=75, dilate_px=3)
                 if ctd_win is not None:
-                    fg_inside = cv2.bitwise_or(fg_inside, cv2.bitwise_and(ctd_win, my_interior))
+                    fg_inside = cv2.bitwise_or(fg_inside, cv2.bitwise_and(ctd_win, erase_interior))
                 poly_win = _build_polygon_mask_in_roi(polygons, wx1, wy1, ww, wh, dilate_px=4)
                 if poly_win is not None:
-                    fg_inside = cv2.bitwise_or(fg_inside, cv2.bitwise_and(poly_win, my_interior))
+                    fg_inside = cv2.bitwise_or(fg_inside, cv2.bitwise_and(poly_win, erase_interior))
 
                 if np.any(fg_inside):
                     k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
                     fg_inside = cv2.dilate(fg_inside, k3, iterations=2)
-                    fg_inside = cv2.bitwise_and(fg_inside, my_interior)
+                    fg_inside = cv2.bitwise_and(fg_inside, erase_interior)
 
                     feather = cv2.GaussianBlur(fg_inside.astype(np.float32) / 255.0, (3, 3), 0)
                     feather = np.clip(feather * 1.5, 0.0, 1.0)[:, :, None]

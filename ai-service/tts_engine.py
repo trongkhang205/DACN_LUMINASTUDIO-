@@ -389,7 +389,8 @@ async def _try_kokoro_vi(
     if cancel_event is not None and cancel_event.is_set():
         return b"", 0, "", []
     speed_float = max(0.80, min(1.25, 1.0 + rate_pct / 100.0))
-    # [V34-B28] Dùng _CompositeCancelEvent tách biệt khỏi cancel_event cha -> timeout 10s chỉ dừng Kokoro, KHÔNG hủy fallback Edge-TTS!
+    # Fail-fast 4.5..8.5s -> nếu Kokoro-VI chậm sẽ chuyển ngay sang Piper ONNX cục bộ (~0.35s/câu) thay vì chờ 10-18s!
+    timeout_sec = min(8.5, max(4.5, len(clean_text) / 30.0))
     tier_cancel = _CompositeCancelEvent(cancel_event)
     async with _get_onnx_semaphore():
         if tier_cancel.is_set():
@@ -404,11 +405,11 @@ async def _try_kokoro_vi(
                     pitch_hz,
                     tier_cancel,
                 ),
-                timeout=10.0,
+                timeout=timeout_sec,
             )
         except asyncio.TimeoutError:
             tier_cancel.set()
-            print(f"[TTS/Kokoro-VI] Timeout (>10s) for {voice}")
+            print(f"[TTS/Kokoro-VI] Timeout (>{timeout_sec:.1f}s) for {voice}")
             return b"", 0, "", []
         except asyncio.CancelledError:
             tier_cancel.set()
@@ -588,7 +589,7 @@ async def synthesize_tts(
                     k_speed = max(0.75, min(1.30, 1.0 + rate_pct / 100.0))
                     wav, dur, vname = await asyncio.wait_for(
                         asyncio.to_thread(synthesize_kokoro_multi, clean_text, lang, k_speed, is_male),
-                        timeout=12.0,
+                        timeout=5.5,
                     )
                     if wav:
                         audio_bytes, audio_mime, max_end_ms = wav, "audio/wav", dur

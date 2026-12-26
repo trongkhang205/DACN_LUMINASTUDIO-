@@ -37,6 +37,24 @@ def _event(event, **fields):
             stream.write(json.dumps(row) + "\n")
 
 
+def _read_ai_service_secret() -> str:
+    secret = (os.getenv("AI_SERVICE_SECRET") or "").strip()
+    if secret:
+        return secret
+    env_path = Path(__file__).resolve().parent.parent / ".env"
+    if env_path.exists():
+        try:
+            for line in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                s = line.strip()
+                if s.startswith("AI_SERVICE_SECRET="):
+                    val = s.split("=", 1)[1].strip().strip('"').strip("'")
+                    if val:
+                        return val
+        except OSError:
+            pass
+    return ""
+
+
 def _try_lock(file):
     file.seek(0)
     if os.name == "nt":
@@ -92,19 +110,22 @@ def gpu_slot(kind):
                 if kind == "renderer":
                     if manga_warm.exists():
                         ai_headers = {}
-                        secret = (os.getenv("AI_SERVICE_SECRET") or "").strip()
+                        secret = _read_ai_service_secret()
                         if secret:
                             ai_headers["X-Internal-API-Key"] = secret
                         conn = http.client.HTTPConnection("127.0.0.1", int(os.getenv("LUMINA_AI_PORT", "8001")), timeout=15)
+                        released_ok = False
                         try:
                             conn.request("POST", "/api/v1/release-gpu", b"", ai_headers)
                             res = conn.getresponse()
                             res.read()
+                            released_ok = (res.status == 200)
                         except OSError:
-                            pass
+                            released_ok = True  # :8001 offline -> no VRAM held
                         finally:
                             conn.close()
-                        manga_warm.unlink(missing_ok=True)
+                        if released_ok:
+                            manga_warm.unlink(missing_ok=True)
                     warm.touch()
                 elif kind.startswith("manga"):
                     manga_warm.touch()

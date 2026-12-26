@@ -218,6 +218,9 @@ export async function POST(req: NextRequest) {
     }
 
     // [V37-A11] Dự phòng tự động sang SmartFreeTranslator (NMT) cho các bóng thoại chưa dịch được (tránh chết 502)
+    if (req.signal?.aborted) {
+      return NextResponse.json({ success: false, message: "Đã dừng dịch." }, { status: 499 });
+    }
     const missingBubbles = nonEmpty.filter((b) => !mapped.has(b.id));
     if (missingBubbles.length > 0) {
       try {

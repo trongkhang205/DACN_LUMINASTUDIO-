@@ -129,6 +129,7 @@ function getGeminiModels(): string[] {
       [
         customEnv,
         "gemini-flash-lite-latest",
+        "gemini-2.5-flash",
       ].filter(Boolean) as string[]
     )
   );
@@ -244,14 +245,17 @@ export async function askGroqText(
   const keys = getRotatedGroqKeys();
   if (keys.length === 0) return null;
 
+  const envGroq = process.env.GROQ_MODEL?.trim();
+  const safeEnvGroq =
+    envGroq && envGroq !== "llama-3.3-70b-versatile" && envGroq !== "qwen/qwen3-32b"
+      ? envGroq
+      : null;
   const models = Array.from(
     new Set(
       [
-        process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-120b",
+        safeEnvGroq || "openai/gpt-oss-120b",
         "openai/gpt-oss-120b",
         "openai/gpt-oss-20b",
-        "llama-3.3-70b-versatile",
-        "qwen/qwen3-32b",
       ].filter(Boolean)
     )
   );
@@ -770,10 +774,15 @@ export async function askGemini(
         const result = await withTimeout(chat.sendMessage(fullPrompt), attemptTimeoutMs, "Gemini");
         const response = await result.response;
         const text = response.text();
-        if (text && text.trim() && passesQualityGate(text, `gemini:${modelName}`)) {
-          options.onProvider?.(`gemini:${modelName}`);
-          gGemini.__luminaLastProviderUsed = `gemini:${modelName}`;
-          return text;
+        if (text && text.trim()) {
+          if (passesQualityGate(text, `gemini:${modelName}`)) {
+            options.onProvider?.(`gemini:${modelName}`);
+            gGemini.__luminaLastProviderUsed = `gemini:${modelName}`;
+            return text;
+          }
+          // Model lite bị QualityGate chặn (vd sót chữ Hán) -> nhảy thẳng sang model mạnh hơn (gemini-2.5-flash),
+          // không gọi lặp 4 lần cùng 1 model lite qua 4 key khác nhau gây chậm 20–40s!
+          if (isLite) break;
         }
       } catch (error: any) {
         const msg = String(error?.message || "");
